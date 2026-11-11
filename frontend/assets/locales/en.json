@@ -9855,7 +9855,7 @@
   "editor_base.author_note_updated_toast": "Author note updated",
   "editor_base.author_note_deleted_toast": "Author note deleted",
   "editor_base.author_note_delete_btn": "Delete",
-  "editor_base.author_note_btn_label": "Note",
+  "editor_base.author_note_btn_label": "Has note",
   "editor_base.author_note_tooltip": "Author note",
   "editor_base.author_note_last_modified": "Last modified: {date}",
   "editor_base.author_note_privacy_hint": "Private note: visible only to task author",

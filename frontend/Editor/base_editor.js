@@ -1409,7 +1409,7 @@ class BaseEditor {
         btn.setAttribute('aria-label', tooltipText);
         btn.innerHTML = `
             <span class="material-symbols-outlined leading-none text-[16px] text-amber-600 dark:text-amber-400" style="font-variation-settings: 'FILL' 1;">flag</span>
-            <span class="font-semibold">${wt('editor_base.author_note_btn_label', 'Заметка')}</span>
+            <span class="font-semibold" data-i18n="editor_base.author_note_btn_label">${wt('editor_base.author_note_btn_label', 'Есть заметка')}</span>
         `;
 
         btn.onclick = (e) => {

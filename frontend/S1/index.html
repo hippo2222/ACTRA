@@ -190,16 +190,42 @@
       margin-top: 0;
     }
 
+    #s1-author-note-btn {
+      border-color: rgba(245, 158, 11, 0.55);
+      background-color: rgba(245, 158, 11, 0.16);
+      color: #b45309;
+    }
+    #s1-author-note-btn:hover {
+      border-color: rgba(217, 119, 6, 0.75);
+      background-color: rgba(245, 158, 11, 0.26);
+      color: #92400e;
+    }
+    html.dark #s1-author-note-btn {
+      border-color: rgba(251, 191, 36, 0.5);
+      background-color: rgba(245, 158, 11, 0.2);
+      color: #fcd34d;
+    }
+    html.dark #s1-author-note-btn:hover {
+      border-color: rgba(251, 191, 36, 0.75);
+      background-color: rgba(245, 158, 11, 0.3);
+      color: #fde68a;
+    }
     #s1-author-note-btn.has-note {
-      border-color: rgba(245, 158, 11, 0.45);
-      background-color: rgba(245, 158, 11, 0.12);
-      color: #d97706;
+      border-color: rgba(217, 119, 6, 0.8);
+      background-color: rgba(245, 158, 11, 0.26);
+      color: #92400e;
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
     }
     html.dark #s1-author-note-btn.has-note {
-      color: #fbbf24;
-      background-color: rgba(245, 158, 11, 0.18);
+      border-color: rgba(251, 191, 36, 0.8);
+      background-color: rgba(245, 158, 11, 0.3);
+      color: #fde68a;
+      box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.25);
     }
 
+    #s1-author-note-dialog:not([open]) {
+      display: none !important;
+    }
     #s1-author-note-dialog::backdrop {
       background: rgba(15, 23, 42, 0.45);
       backdrop-filter: blur(2px);
@@ -208,7 +234,24 @@
       background: rgba(0, 0, 0, 0.65);
     }
     #s1-author-note-dialog[open] {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      display: flex;
+      flex-direction: column;
+      z-index: 1200;
+      max-height: min(90vh, calc(100dvh - 2rem));
       animation: s1DialogFadeIn 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes s1DialogFadeIn {
+      from {
+        opacity: 0;
+        transform: scale(0.97) translateY(4px);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
     }
 
     .s1-toolbar-actions {
@@ -654,13 +697,13 @@
                   </button>
                   <button id="s1-author-note-btn"
                     type="button"
-                    class="hidden shrink-0 relative inline-flex items-center justify-center size-7 rounded-lg border border-border-strong bg-surface-2 hover:bg-surface-3 active:scale-95 text-text-secondary hover:text-text-main transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
+                    class="hidden shrink-0 relative inline-flex items-center justify-center size-8 rounded-lg border border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 text-amber-700 dark:text-amber-300 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 shadow-xs s1-btn"
                     title="Заметка автора к заданию"
                     data-i18n-title="s1.author_note_title"
                     aria-label="Заметка автора к заданию"
                     data-i18n-aria="s1.author_note_title">
-                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">edit_note</span>
-                    <span id="s1-author-note-badge" class="hidden absolute -top-1 -right-1 size-2 rounded-full bg-amber-500 ring-2 ring-surface-1"></span>
+                    <span class="material-symbols-outlined text-[18px] leading-none" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">flag</span>
+                    <span id="s1-author-note-badge" class="hidden absolute -top-1 -right-1 size-2 rounded-full bg-amber-600 dark:bg-amber-400 ring-2 ring-surface-1"></span>
                   </button>
                 </div>
                 <span id="current-task-type" class="hidden">–</span>
@@ -795,13 +838,13 @@
             </div>
             <!-- Author note dialog modal -->
             <dialog id="s1-author-note-dialog"
-              class="fixed inset-0 z-[1200] m-auto flex h-fit max-h-[90vh] w-full max-w-md flex-col rounded-2xl border border-border-strong bg-surface-1 shadow-2xl backdrop:bg-scrim-weak dark:backdrop:bg-scrim backdrop:backdrop-blur-xs p-0 overflow-hidden"
+              class="m-auto h-fit w-full max-w-md rounded-2xl border border-border-strong bg-surface-1 shadow-2xl backdrop:bg-scrim-weak dark:backdrop:bg-scrim backdrop:backdrop-blur-xs p-0 overflow-hidden"
               aria-labelledby="s1-author-note-dialog-title">
               <div class="flex flex-col gap-4 p-5">
                 <div class="flex items-start justify-between gap-3">
                   <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-500">
-                      <span class="material-symbols-outlined text-xl" aria-hidden="true">edit_note</span>
+                    <div class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                      <span class="material-symbols-outlined text-xl" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">flag</span>
                     </div>
                     <div class="min-w-0">
                       <h2 id="s1-author-note-dialog-title" class="text-base font-bold text-text-main truncate" data-i18n="s1.author_note_title">

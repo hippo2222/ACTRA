@@ -132,14 +132,14 @@
         const hasOpenNote = !!(note && note.status !== 'resolved');
 
         if (hasOpenNote) {
-            els.btn.classList.add('has-note', 'border-amber-500/40', 'bg-amber-500/10', 'text-amber-600', 'dark:text-amber-400');
-            els.btn.classList.remove('bg-surface-2', 'text-text-secondary');
+            els.btn.classList.add('has-note', 'border-amber-600/70', 'bg-amber-500/25', 'text-amber-800', 'dark:text-amber-200');
+            els.btn.classList.remove('border-amber-500/50', 'bg-amber-500/15', 'text-amber-700', 'dark:text-amber-300', 'bg-surface-2', 'text-text-secondary');
             if (els.badge) els.badge.classList.remove('hidden');
             const preview = note.text.length > 50 ? note.text.slice(0, 47) + '...' : note.text;
             els.btn.setAttribute('title', `${wt('s1.author_note_title', 'Заметка автора к заданию')}: ${preview}`);
         } else {
-            els.btn.classList.remove('has-note', 'border-amber-500/40', 'bg-amber-500/10', 'text-amber-600', 'dark:text-amber-400');
-            els.btn.classList.add('bg-surface-2', 'text-text-secondary');
+            els.btn.classList.remove('has-note', 'border-amber-600/70', 'bg-amber-500/25', 'text-amber-800', 'dark:text-amber-200', 'bg-surface-2', 'text-text-secondary');
+            els.btn.classList.add('border-amber-500/50', 'bg-amber-500/15', 'text-amber-700', 'dark:text-amber-300');
             if (els.badge) els.badge.classList.add('hidden');
             els.btn.setAttribute('title', wt('s1.author_note_title', 'Заметка автора к заданию'));
         }

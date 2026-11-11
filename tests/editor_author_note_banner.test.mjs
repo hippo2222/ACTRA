@@ -185,10 +185,11 @@ describe('BaseEditor Pulsing Note Button & Accessible Modal (Remediated)', () =>
             // Tooltip contains full note text without truncation
             expect(btn.getAttribute('title')).toContain('Double check chest CT window level');
 
-            // Flag icon inside button
+            // Flag icon and "Есть заметка" label inside button
             const flag = btn.querySelector('.material-symbols-outlined');
             expect(flag).not.toBeNull();
             expect(flag.textContent.trim()).toBe('flag');
+            expect(btn.textContent).toContain('Есть заметка');
         });
 
         it('removes button and banner when note becomes resolved or empty', () => {

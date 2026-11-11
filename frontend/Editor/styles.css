@@ -1748,6 +1748,26 @@ body {
   }
 }
 
+.editor-author-note-btn {
+  background-color: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #b45309;
+}
+
+.editor-author-note-btn:hover {
+  background-color: rgba(245, 158, 11, 0.25);
+}
+
+html.dark .editor-author-note-btn {
+  background-color: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fcd34d;
+}
+
+html.dark .editor-author-note-btn:hover {
+  background-color: rgba(245, 158, 11, 0.3);
+}
+
 .author-note-btn--pulse {
   animation: authorNotePulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }

@@ -9855,7 +9855,7 @@
   "editor_base.author_note_updated_toast": "Замітку автора оновлено",
   "editor_base.author_note_deleted_toast": "Замітку автора видалено",
   "editor_base.author_note_delete_btn": "Видалити",
-  "editor_base.author_note_btn_label": "Замітка",
+  "editor_base.author_note_btn_label": "Є замітка",
   "editor_base.author_note_tooltip": "Замітка автора",
   "editor_base.author_note_last_modified": "Остання зміна: {date}",
   "editor_base.author_note_privacy_hint": "Приватна замітка: видна лише автору завдання",

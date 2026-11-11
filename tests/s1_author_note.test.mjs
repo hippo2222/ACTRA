@@ -24,7 +24,7 @@ describe("S1 AuthorNoteUI", () => {
       <div class="s1-toolbar-heading-row">
         <h1 id="current-task-title">–</h1>
         <button id="s1-author-note-btn" type="button" class="hidden">
-          <span class="material-symbols-outlined">edit_note</span>
+          <span class="material-symbols-outlined">flag</span>
           <span id="s1-author-note-badge" class="hidden"></span>
         </button>
       </div>
@@ -103,7 +103,7 @@ describe("S1 AuthorNoteUI", () => {
       expect(btn.classList.contains("hidden")).toBe(true);
     });
 
-    it("shows the button without active note styling when is_author is true and no note exists", () => {
+    it("shows the button with noticeable amber styling even when is_author is true and no note exists", () => {
       const btn = document.getElementById("s1-author-note-btn");
       const badge = document.getElementById("s1-author-note-badge");
 
@@ -116,6 +116,8 @@ describe("S1 AuthorNoteUI", () => {
 
       expect(btn.classList.contains("hidden")).toBe(false);
       expect(btn.classList.contains("has-note")).toBe(false);
+      expect(btn.classList.contains("bg-amber-500/15")).toBe(true);
+      expect(btn.classList.contains("text-amber-700")).toBe(true);
       expect(badge.classList.contains("hidden")).toBe(true);
     });
 
@@ -405,6 +407,37 @@ describe("S1 AuthorNoteUI", () => {
         "k",
         { text: "Ctrl Enter note", status: "open" }
       );
+    });
+  });
+
+  describe("S1 index.html dialog and flag button contract", () => {
+    it("does not apply flex display to closed s1-author-note-dialog and renders flag icon only on button", () => {
+      const html = fs.readFileSync(
+        path.resolve(process.cwd(), "frontend/S1/index.html"),
+        "utf8"
+      );
+
+      // Must explicitly hide dialog when not open (prevents .flex overriding UA dialog:not([open]))
+      expect(html).toContain("#s1-author-note-dialog:not([open])");
+      expect(html).toMatch(/#s1-author-note-dialog:not\(\[open\]\)\s*\{[^}]*display:\s*none\s*!important/);
+
+      // Closed <dialog> element must NOT have static flex/flex-col classes in its attribute
+      const dialogMatch = html.match(/<dialog[^>]*id="s1-author-note-dialog"[^>]*class="([^"]*)"/);
+      expect(dialogMatch).not.toBeNull();
+      const dialogClasses = dialogMatch[1].split(/\s+/);
+      expect(dialogClasses).not.toContain("flex");
+      expect(dialogClasses).not.toContain("flex-col");
+
+      // S1 button must use flag icon without extra text label and amber base classes
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, "text/html");
+      const btn = doc.getElementById("s1-author-note-btn");
+      expect(btn).not.toBeNull();
+      const icon = btn.querySelector(".material-symbols-outlined");
+      expect(icon).not.toBeNull();
+      expect(icon.textContent.trim()).toBe("flag");
+      expect(btn.textContent.trim()).toBe("flag");
+      expect(btn.className).toContain("bg-amber-500/15");
     });
   });
 });
