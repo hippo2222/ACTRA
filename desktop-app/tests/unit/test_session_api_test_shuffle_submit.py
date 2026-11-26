@@ -485,3 +485,45 @@ def test_scattered_group_submit_uses_original_order_in_controller_and_shuffled_o
     assert result.details["per_question_ui"]["split_0_0_q0"]["correct_option_ids"] == [1]
     controller_task_questions = controller.task_controller.current_task.task_data["content"]["questions"]
     assert controller_task_questions[0]["answers"][0]["text"] == "Correct"
+
+
+def test_ensure_test_shuffle_entry_persists_session_and_survives_model_dump():
+    from task_system.core.models.complex_models import ComplexSession
+
+    session = ComplexSession(
+        id="sess_shuffle_persist",
+        complex_id="c1",
+        user_id="user_1",
+        iteration=1,
+    )
+    repo = MagicMock()
+    session_manager = MagicMock()
+    session_manager.session_repository = repo
+
+    api = SessionAPI(
+        session_controller=MagicMock(),
+        adaptive_session_manager=session_manager,
+        complex_service=MagicMock(),
+        storage_service=MagicMock(),
+        statistics_service=MagicMock(),
+    )
+
+    task_data = {
+        "type": "test",
+        "settings": {"shuffle_questions": True, "shuffle_answers": True},
+        "content": {
+            "questions": [
+                {"id": 0, "answers": [{"text": "A", "correct": True}, {"text": "B", "correct": False}]},
+                {"id": 1, "answers": [{"text": "C", "correct": True}, {"text": "D", "correct": False}]},
+            ]
+        },
+    }
+
+    entry = api._ensure_test_shuffle_entry(session, "m/t/t1", task_data)
+    assert "m/t/t1@1" in session.test_shuffle
+    assert session.test_shuffle["m/t/t1@1"] == entry
+    repo.save_session.assert_called_once_with(session, "user_1")
+
+    dumped = session.model_dump(mode="python")
+    restored = ComplexSession.model_validate(dumped)
+    assert restored.test_shuffle == session.test_shuffle

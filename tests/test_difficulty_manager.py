@@ -193,12 +193,12 @@ class TestEnhanceDraw:
         assert result["content"]["mode"] == "draw_and_label"
         assert result["content"]["requires_labels"] is True
         assert result["content"]["requires_drawing"] is True
-        assert result["content"]["prompt"] == "Outline the area and name it: Draw"
+        assert result["content"]["prompt"] == "Draw and name it"
 
     def test_level2_prompts_multilingual(self, dm):
         task_ru = {"type": "draw", "content": {"type": "draw", "prompt": "Обведите очаг", "mode": "draw"}}
         res_ru = dm.enhance_task_for_level(task_ru, 2)
-        assert res_ru["content"]["prompt"] == "Обведите контур и назовите: Обведите очаг"
+        assert res_ru["content"]["prompt"] == "Обведите очаг и назовите область"
 
         task_en = {"type": "draw", "content": {"type": "draw", "prompt": "Outline the indicated areas on the image", "mode": "draw"}}
         res_en = dm.enhance_task_for_level(task_en, 2)

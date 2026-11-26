@@ -76,3 +76,17 @@ def test_sequence_names_include_tolerance_feedback_for_level_and_block_names() -
     assert result.details["block_names"]["tolerance_type"] == "typo"
     assert "опечат" in result.details["level_names"]["tolerance_explanation"].lower()
     assert "опечат" in result.details["block_names"]["tolerance_explanation"].lower()
+
+
+def test_open_answer_exact_keywords_omit_tolerance_matches() -> None:
+    service = TaskEvaluatorService()
+
+    result = service.evaluate_open_answer_task(
+        {"answer": "The liver filters blood in the human body."},
+        {"keywords": ["liver", "filters", "blood"]},
+    )
+
+    assert result.success is True
+    assert result.details["tolerance_matches"] == []
+    assert result.details["tolerance_type"] is None
+    assert result.details["tolerance_explanation"] == ""

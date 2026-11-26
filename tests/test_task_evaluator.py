@@ -410,6 +410,23 @@ class TestClickErrorDetection:
         )
         assert result.success is True
 
+    def test_false_positive_penalizes_and_fails(self, svc):
+        content = {
+            "mode": "text_errors",
+            "text": "one two three",
+            "error_spans": [{"start": 4, "end": 7, "is_correct": False}],
+        }
+        result = svc.evaluate_click_task(
+            {"selected_indices": [0, 1]},
+            {"targets": []},
+            task_data={"content": content, "settings": {}},
+        )
+        assert result.success is False
+        assert result.score < 100.0
+        assert result.details["has_false_positives"] is True
+        assert result.details["rejected_indices"] == [0]
+        assert result.details["message_key"] == "mistakes_text_errors_false_positives"
+
 
 # ═══════════════════════════════════════════════════════════════════
 # Click task: multiple clicks
@@ -456,6 +473,28 @@ class TestMultipleClicks:
         )
         assert result.success is True
         assert result.details["threshold_mode"] is True
+
+    def test_click_l2_incomplete_label_offers_user_judgement(self, svc):
+        targets = [
+            {
+                "shape": "point",
+                "point": [10, 10],
+                "tolerance_px": 10,
+                "label": "left anterior descending artery",
+            },
+        ]
+        result = svc.evaluate_click_task(
+            {
+                "clicks": [{"x": 10, "y": 10}],
+                "labels_clicks": ["left anterior artery"],
+            },
+            {"targets": targets},
+            task_data={"content": {"requires_labels": True}, "settings": {"requires_labels": True}},
+        )
+        assert result.success is False
+        assert result.details["requires_user_judgement"] is True
+        assert result.details["pending_user_judgement"] is True
+        assert len(result.details["manual_label_judgement"]["soft_mismatches"]) == 1
 
 
 # ═══════════════════════════════════════════════════════════════════

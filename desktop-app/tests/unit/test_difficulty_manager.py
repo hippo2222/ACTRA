@@ -805,6 +805,133 @@ class TestDifficultyManagerAdditional(unittest.TestCase):
         # original_type должен быть 'unknown' или определен из content
         self.assertIsNotNone(enhanced.get('_original_type'))
 
+    def test_enhance_click_l2_avoids_punctuation_seam_and_duplicate_label_instruction(self):
+        task_with_label = {
+            "type": "click",
+            "content": {"type": "click", "prompt": "Click the highlighted zone and enter its label."},
+        }
+        res_existing = self.manager.enhance_task_for_level(task_with_label, level=2)
+        self.assertEqual(
+            res_existing["content"]["prompt"],
+            "Click the highlighted zone and enter its label.",
+        )
+
+        task_with_period = {
+            "type": "click",
+            "content": {"type": "click", "prompt": "Find the left clavicle."},
+        }
+        res_period = self.manager.enhance_task_for_level(task_with_period, level=2)
+        self.assertEqual(
+            res_period["content"]["prompt"],
+            "Find the left clavicle. Name the indicated areas.",
+        )
+
+        task_ru_period = {
+            "type": "click",
+            "content": {"type": "click", "prompt": "Найдите правое легкое."},
+        }
+        res_ru = self.manager.enhance_task_for_level(task_ru_period, level=2)
+        self.assertEqual(
+            res_ru["content"]["prompt"],
+            "Найдите правое легкое. Назовите отмеченную область.",
+        )
+
+    def test_enhance_draw_l2_avoids_duplicate_verb_prefix(self):
+        cases = [
+            (
+                "Обведите контур ядра на схеме растительной клетки.",
+                "Обведите контур ядра на схеме растительной клетки. Назовите выделенную область.",
+            ),
+            (
+                "Обведіть контур ядра на схемі клітини.",
+                "Обведіть контур ядра на схемі клітини. Назвіть виділену область.",
+            ),
+            (
+                "Outline the nucleus on the plant cell diagram.",
+                "Outline the nucleus on the plant cell diagram. Name the outlined area.",
+            ),
+        ]
+        for prompt, expected in cases:
+            task = {"type": "draw", "content": {"type": "draw", "prompt": prompt}}
+            enhanced = self.manager.enhance_task_for_level(task, level=2)
+            result_prompt = enhanced["content"]["prompt"]
+            self.assertEqual(result_prompt, expected)
+            re_enhanced = self.manager.enhance_task_for_level(enhanced, level=2)
+            self.assertEqual(re_enhanced["content"]["prompt"], expected)
+
+    def test_enhance_draw_l2_keeps_colon_form_for_noun_phrases(self):
+        ru_task = {"type": "draw", "content": {"type": "draw", "prompt": "Ядро растительной клетки."}}
+        self.assertEqual(
+            self.manager.enhance_task_for_level(ru_task, level=2)["content"]["prompt"],
+            "Обведите контур и назовите: Ядро растительной клетки.",
+        )
+        en_task = {"type": "draw", "content": {"type": "draw", "prompt": "Plant cell nucleus."}}
+        self.assertEqual(
+            self.manager.enhance_task_for_level(en_task, level=2)["content"]["prompt"],
+            "Outline the area and name it: Plant cell nucleus.",
+        )
+
+    def test_enhance_click_l3_avoids_double_imperatives_and_is_idempotent(self):
+        cases = [
+            (
+                "Отметьте на схеме растительной клетки расположение митохондрии.",
+                "Отметьте на схеме растительной клетки расположение митохондрии. Обведите контур и назовите область.",
+            ),
+            (
+                "Кликните на митохондрию на схеме клетки.",
+                "Обведите митохондрию на схеме клетки. Назовите выделенную область.",
+            ),
+            (
+                "Click on the mitochondrion.",
+                "Outline the mitochondrion. Name the outlined area.",
+            ),
+            (
+                "Обведите контур митохондрии.",
+                "Обведите контур митохондрии. Назовите выделенную область.",
+            ),
+        ]
+        for prompt, expected in cases:
+            task = {"type": "click", "content": {"type": "click", "prompt": prompt}}
+            enhanced = self.manager.enhance_task_for_level(task, level=3)
+            self.assertEqual(enhanced["content"]["prompt"], expected)
+            self.assertNotIn("Обведите контур и назовите: Обведите", enhanced["content"]["prompt"])
+            self.assertNotIn("Outline the area and name it: Outline", enhanced["content"]["prompt"])
+            re_enhanced = self.manager.enhance_task_for_level(enhanced, level=3)
+            self.assertEqual(re_enhanced["content"]["prompt"], expected)
+
+    def test_enhance_draw_l3_avoids_duplicate_verb_prefix_and_is_idempotent(self):
+        cases = [
+            (
+                "Обведите контур ядра на схеме растительной клетки.",
+                "Обведите контур ядра на схеме растительной клетки. Выделите также несколько связанных структур и опишите связь между ними.",
+            ),
+            (
+                "Обведіть контур ядра на схемі клітини.",
+                "Обведіть контур ядра на схемі клітини. Виділіть також кілька пов'язаних структур та опишіть зв'язок між ними.",
+            ),
+            (
+                "Outline the nucleus on the cell diagram.",
+                "Outline the nucleus on the cell diagram. Also outline related structures and describe the relationship between them.",
+            ),
+            (
+                "Обведите контур",
+                "Обведите несколько связанных структур и опишите связь между ними.",
+            ),
+            (
+                "Строение клетки",
+                "Обведите несколько связанных структур и опишите связь между ними: Строение клетки",
+            ),
+        ]
+        for prompt, expected in cases:
+            task = {"type": "draw", "content": {"type": "draw", "prompt": prompt}}
+            enhanced = self.manager.enhance_task_for_level(task, level=3)
+            self.assertEqual(enhanced["content"]["prompt"], expected)
+            self.assertNotIn(": Обведите", enhanced["content"]["prompt"])
+            self.assertNotIn(": Обведіть", enhanced["content"]["prompt"])
+            self.assertNotIn(": Outline", enhanced["content"]["prompt"])
+            re_enhanced = self.manager.enhance_task_for_level(enhanced, level=3)
+            self.assertEqual(re_enhanced["content"]["prompt"], expected)
+
 
 if __name__ == '__main__':
     unittest.main()

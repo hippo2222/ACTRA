@@ -30,7 +30,13 @@ from task_system.core.hooks.hook_registry import hook_registry
 from task_system.core.hooks.evaluator_hooks import evaluator_hooks
 
 # Импортируем модуль толерантности к тексту
-from .text_tolerance import find_keyword_with_tolerance, normalize_text, compare_words_with_tolerance_info, extract_words_from_text
+from .text_tolerance import (
+    calculate_levenshtein_distance,
+    compare_words_with_tolerance_info,
+    extract_words_from_text,
+    find_keyword_with_tolerance,
+    normalize_text,
+)
 from .difficulty_config_loader import load_difficulty_config
 from .evaluation_messages import get_message, get_message_payload
 
@@ -575,19 +581,45 @@ class TaskEvaluatorService:
                     matched = list(accepted_indices)
                     selected_count = len(accepted_indices)
 
-                success = selected_count >= required
-                score = 100.0 if success else 0.0
+                has_false_positives = len(rejected_indices) > 0
+                success = (selected_count >= required) and not has_false_positives
+                if success:
+                    score = 100.0
+                    msg_key = "mistakes_text_errors_success"
+                    msg_params = {"selected_count": selected_count, "required": required}
+                    msg_text = "✅ Правильно"
+                elif has_false_positives:
+                    total_attempts = selected_count + len(rejected_indices)
+                    denom = max(required, total_attempts, 1)
+                    score = round(min(99.9, 100.0 * (selected_count / denom)), 1) if selected_count > 0 else 0.0
+                    msg_key = "mistakes_text_errors_false_positives"
+                    msg_params = {
+                        "selected_count": selected_count,
+                        "rejected_count": len(rejected_indices),
+                        "required": required,
+                    }
+                    msg_text = f"❌ Неправильно (лишних слов: {len(rejected_indices)})"
+                else:
+                    score = 0.0
+                    msg_key = "mistakes_text_errors_fail"
+                    msg_params = {"selected_count": selected_count, "required": required}
+                    msg_text = "❌ Неправильно"
+
                 return EvaluationResult(
                     success=success,
-                    message="✅ Правильно" if success else "❌ Неправильно",
+                    message=msg_text,
                     score=score,
                     metric="percent",
+                    message_key=msg_key,
+                    message_params=msg_params,
                     details={
                         "mode": "text_errors",
                         "selected_indices": selected_indices,
                         "selected_count": selected_count,
                         "matched_indices": matched,
                         "rejected_indices": rejected_indices,
+                        "rejected_count": len(rejected_indices),
+                        "has_false_positives": has_false_positives,
                         "out_of_range_indices": out_of_range_indices,
                         "invalid_raw_indices": invalid_raw_indices,
                         "word_count": word_count,
@@ -1169,7 +1201,43 @@ class TaskEvaluatorService:
             # 70% за нахождение целей, 30% за правильные названия
             label_score = labels_result.get('score', 0.0)
             combined_score = (click_score * 0.7) + (label_score * 0.3)
-            
+
+            manual_label_judgement = None
+            if click_success and labels_result.get('success') is not True:
+                manual_label_judgement = self._build_draw_label_user_judgement(labels_result)
+
+            if manual_label_judgement is not None:
+                judgement_msg = str(
+                    manual_label_judgement.get('message')
+                    or get_message("draw_manual_label_judgement")
+                ).strip()
+                return EvaluationResult(
+                    success=False,
+                    score=combined_score,
+                    message=judgement_msg,
+                    metric="distance",
+                    message_key="draw_manual_label_judgement",
+                    message_params={'click_score': click_score, 'label_score': label_score},
+                    details={
+                        'stage': 'labels_review',
+                        'found_targets': list(found_targets),
+                        'total_targets': total_count,
+                        'targets_info': targets_info,
+                        'found_count': found_count,
+                        'required_correct': required_correct,
+                        'threshold_mode': threshold_mode,
+                        'labels': labels_result,
+                        'level': 2,
+                        'failed_subtests': failed_subtests,
+                        'clicks': clicks,
+                        'labels_clicks': user_input.get('labels_clicks', []),
+                        'user_input': user_input,
+                        'requires_user_judgement': True,
+                        'pending_user_judgement': True,
+                        'manual_label_judgement': manual_label_judgement,
+                    }
+                )
+
             # Определяем успешность: клики И правильные labels
             # Внимание: для успеха labels должен быть success=True (т.е. все labels верны)
             # Но можно смягчить, используя порог на combined_score
@@ -2731,31 +2799,31 @@ class TaskEvaluatorService:
                 }
             return None
 
-        if use_tolerance:
-            found_keywords = []
-            keywords_set = set(kw.lower() for kw in keywords)
+        ordered_keywords = self._dedupe_keywords_preserving_order(keywords)
+        keywords_lower_set = {kw.lower() for kw in ordered_keywords}
 
-            for keyword in keywords_set:
-                if find_keyword_with_tolerance(user_text, keyword, tolerance_config):
-                    found_keywords.append(keyword)
-                    match_info = _find_keyword_match(keyword)
+        if use_tolerance:
+            found_lower = set()
+
+            for kw_lower in keywords_lower_set:
+                if find_keyword_with_tolerance(user_text, kw_lower, tolerance_config):
+                    found_lower.add(kw_lower)
+                    match_info = _find_keyword_match(kw_lower)
                     if match_info and (match_info.get('type') != 'exact' or match_info.get('normalized_kinds')):
                         tolerance_matches.append(match_info)
-
-            found_keywords_set = set(found_keywords)
         else:
             user_text_lower = user_text.strip().lower()
-            keywords_set = set(kw.lower() for kw in keywords)
-            found_keywords_set = set()
-            for keyword in keywords_set:
-                pattern = r"\b" + re.escape(keyword) + r"\b"
+            found_lower = set()
+            for kw_lower in keywords_lower_set:
+                pattern = r"\b" + re.escape(kw_lower) + r"\b"
                 if re.search(pattern, user_text_lower, re.UNICODE):
-                    found_keywords_set.add(keyword)
+                    found_lower.add(kw_lower)
 
-        missing_keywords = keywords_set - found_keywords_set
+        found_keywords_list = [kw for kw in ordered_keywords if kw.lower() in found_lower]
+        missing_keywords_list = [kw for kw in ordered_keywords if kw.lower() not in found_lower]
         total_keywords = len(keywords)
-        found_count = len(found_keywords_set)
-        success = found_count == total_keywords
+        found_count = len(found_lower)
+        success = found_count == len(keywords_lower_set)
 
         tolerance_summary = self._summarize_tolerance_matches(tolerance_matches)
         tolerance_type = tolerance_summary.get('tolerance_type')
@@ -2769,13 +2837,26 @@ class TaskEvaluatorService:
         return {
             'success': success,
             'message': message,
-            'found_keywords': list(found_keywords_set),
-            'missing_keywords': list(missing_keywords),
+            'found_keywords': found_keywords_list,
+            'missing_keywords': missing_keywords_list,
             'tolerance_matches': tolerance_summary.get('matches', []),
             'tolerance_type': tolerance_type,
             'normalization_kinds': tolerance_summary.get('normalization_kinds', []),
             'tolerance_explanation': tolerance_explanation
         }
+
+    @staticmethod
+    def _dedupe_keywords_preserving_order(keywords: Optional[List[Any]]) -> List[str]:
+        """Return unique keywords in author order with original casing preserved."""
+        ordered: List[str] = []
+        seen_lower: Set[str] = set()
+        for kw in keywords or []:
+            kw_str = str(kw)
+            kw_lower = kw_str.lower()
+            if kw_lower not in seen_lower:
+                seen_lower.add(kw_lower)
+                ordered.append(kw_str)
+        return ordered
 
     def _get_tolerance_config(self, task_data: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
         """
@@ -2894,6 +2975,142 @@ class TaskEvaluatorService:
             if text and text not in correct_texts:
                 correct_texts.append(text)
         return correct_texts
+
+    def _extract_test_question_distractor_texts(self, question: Dict[str, Any]) -> List[str]:
+        answers_list = question.get("answers") or []
+        if not answers_list and isinstance(question.get("content"), dict):
+            answers_list = question.get("content", {}).get("answers") or []
+
+        distractors: List[str] = []
+        for answer in answers_list:
+            if not isinstance(answer, dict) or answer.get("correct"):
+                continue
+            text = str(answer.get("text") or answer.get("label") or "").strip()
+            if text and text not in distractors:
+                distractors.append(text)
+        return distractors
+
+    def _normalize_term_for_rival_check(self, text: str) -> str:
+        if not text:
+            return ""
+        cleaned = re.sub(r"[^\w\s-]+", " ", str(text), flags=re.UNICODE)
+        normalized = cleaned.lower().replace("ё", "е").replace("і", "и").replace("ї", "и")
+        return " ".join(normalized.split()).strip()
+
+    def _extract_test_l2_rival_terms(
+        self,
+        questions: List[Dict[str, Any]],
+        current_idx: int,
+        current_question: Dict[str, Any],
+        correct_answer_texts: List[str],
+        reference_answer: str,
+    ) -> List[str]:
+        """Собирает пул конкурирующих терминов (дистракторы текущего вопроса + ответы остальных вопросов исходного теста)."""
+        own_targets = set()
+        for t in list(correct_answer_texts or []) + ([reference_answer] if reference_answer else []):
+            nt = self._normalize_term_for_rival_check(t)
+            if nt:
+                own_targets.add(nt)
+
+        rivals: List[str] = []
+        seen = set()
+
+        def _add_candidate(raw_text: Any) -> None:
+            text = str(raw_text or "").strip()
+            if not text:
+                return
+            norm = self._normalize_term_for_rival_check(text)
+            if not norm or norm in own_targets or norm in seen:
+                return
+            seen.add(norm)
+            rivals.append(text)
+
+        # 1. Неверные варианты (дистракторы) самого текущего вопроса
+        for distractor in self._extract_test_question_distractor_texts(current_question):
+            _add_candidate(distractor)
+
+        # 2. Правильные ответы и эталоны остальных вопросов в этом тесте
+        for idx, other_q in enumerate(questions or []):
+            if idx == current_idx or not isinstance(other_q, dict):
+                continue
+            for ans_text in self._extract_test_question_correct_answer_texts(other_q):
+                _add_candidate(ans_text)
+            other_ref = (
+                other_q.get("reference_answer")
+                or (other_q.get("content", {}).get("reference_answer") if isinstance(other_q.get("content"), dict) else "")
+                or ""
+            )
+            _add_candidate(other_ref)
+
+        # 3. Пул ответов остальных вопросов исходного теста при scattered-разбиении
+        sibling_pool = current_question.get("_sibling_answer_pool")
+        if isinstance(sibling_pool, list):
+            for item in sibling_pool:
+                _add_candidate(item)
+
+        return rivals
+
+    def _find_rival_term_conflict(
+        self,
+        user_text: str,
+        target_texts: List[str],
+        rival_terms: List[str],
+        tolerance_matches: Optional[List[Dict[str, Any]]] = None,
+    ) -> Optional[str]:
+        """
+        Возвращает конкурирующий термин, если ответ пользователя совпал с эталоном только
+        по допуску опечатки/окончания, но фактически совпадает с другим термином теста
+        (или находится к нему ближе/на том же расстоянии по Левенштейну).
+        """
+        if not rival_terms:
+            return None
+
+        norm_user = self._normalize_term_for_rival_check(user_text)
+        norm_targets = [
+            self._normalize_term_for_rival_check(t)
+            for t in (target_texts or [])
+            if self._normalize_term_for_rival_check(t)
+        ]
+        if not norm_user or not norm_targets:
+            return None
+
+        best_target_dist = min(
+            calculate_levenshtein_distance(norm_user, nt) for nt in norm_targets
+        )
+        if best_target_dist == 0:
+            return None
+
+        # Проверяем полный ответ против каждого конкурирующего термина
+        for rival in rival_terms:
+            norm_rival = self._normalize_term_for_rival_check(rival)
+            if not norm_rival:
+                continue
+            rival_dist = calculate_levenshtein_distance(norm_user, norm_rival)
+            if rival_dist <= best_target_dist:
+                return rival
+
+        # Также проверяем отдельные слова, прошедшие через typo/ending-толерантность
+        for match in tolerance_matches or []:
+            if not isinstance(match, dict):
+                continue
+            m_type = str(match.get("type") or "").strip().lower()
+            if m_type not in {"typo", "ending", "both"}:
+                continue
+            m_user = self._normalize_term_for_rival_check(str(match.get("user_answer") or ""))
+            m_target = self._normalize_term_for_rival_check(str(match.get("correct_answer") or ""))
+            if not m_user or not m_target:
+                continue
+            kw_target_dist = calculate_levenshtein_distance(m_user, m_target)
+            if kw_target_dist == 0:
+                continue
+            for rival in rival_terms:
+                norm_rival = self._normalize_term_for_rival_check(rival)
+                if not norm_rival or " " in norm_rival:
+                    continue
+                if calculate_levenshtein_distance(m_user, norm_rival) <= kw_target_dist:
+                    return rival
+
+        return None
 
     def _normalize_text_for_answer_listing(self, text: str) -> str:
         normalized = normalize_text(
@@ -5080,6 +5297,51 @@ class TaskEvaluatorService:
 
         def _match_keyword_with_spans(keyword: str):
             try:
+                kw_words = re.findall(r"\b\w+\b", keyword, flags=re.UNICODE)
+                if len(kw_words) > 1:
+                    phrase_len = len(kw_words)
+                    if len(user_words_with_spans) < phrase_len:
+                        return None
+                    for i in range(len(user_words_with_spans) - phrase_len + 1):
+                        matched_tds = []
+                        for j in range(phrase_len):
+                            td = compare_words_with_tolerance_info(
+                                user_words_with_spans[i + j]["text"],
+                                kw_words[j],
+                                tolerance_config,
+                            )
+                            if not td:
+                                matched_tds = []
+                                break
+                            matched_tds.append(td)
+                        if matched_tds:
+                            types = {str(item.get("type") or "exact") for item in matched_tds}
+                            if "both" in types or ("typo" in types and "ending" in types):
+                                agg_type = "both"
+                            elif "typo" in types:
+                                agg_type = "typo"
+                            elif "ending" in types:
+                                agg_type = "ending"
+                            else:
+                                agg_type = "exact"
+                            agg_kinds = []
+                            for item in matched_tds:
+                                for kind in (item.get("normalized_kinds") or []):
+                                    if kind not in agg_kinds:
+                                        agg_kinds.append(kind)
+                            start = user_words_with_spans[i]["start"]
+                            end = user_words_with_spans[i + phrase_len - 1]["end"]
+                            return {
+                                "keyword": keyword,
+                                "type": agg_type,
+                                "user_word": user_answer[start:end],
+                                "correct_word": keyword,
+                                "start": start,
+                                "end": end,
+                                "normalized_kinds": agg_kinds,
+                            }
+                    return None
+
                 for w in user_words_with_spans:
                     td = compare_words_with_tolerance_info(w["text"], keyword, tolerance_config)
                     if td:
@@ -5113,17 +5375,19 @@ class TaskEvaluatorService:
                 )
                 normalized_keywords.append(normalized_keyword)
 
-            keywords_set = set(kw.lower() for kw in keywords)
-            found_keywords = set()
+            ordered_keywords = self._dedupe_keywords_preserving_order(keywords)
+            keywords_lower_set = {kw.lower() for kw in ordered_keywords}
+            found_lower = set()
 
             for keyword in keywords:
                 keyword_lower = keyword.lower()
                 found = find_keyword_with_tolerance(user_answer, keyword, tolerance_config)
                 if found:
-                    found_keywords.add(keyword_lower)
+                    found_lower.add(keyword_lower)
                     m = _match_keyword_with_spans(keyword)
                     if m:
-                        tolerance_matches.append(m)
+                        if m.get("type") != "exact" or m.get("normalized_kinds"):
+                            tolerance_matches.append(m)
                         td = {
                             "type": m.get("type"),
                             "correct_answer": m.get("correct_word"),
@@ -5133,23 +5397,24 @@ class TaskEvaluatorService:
                             td["normalized_kinds"] = m.get("normalized_kinds")
                         keyword_tolerance_info[keyword] = td
 
-            missing_keywords = keywords_set - found_keywords
-            if len(found_keywords) == len(keywords):
+            if len(found_lower) == len(keywords_lower_set):
                 pattern = r"\b" + r"\b.*?\b".join(re.escape(kw) for kw in normalized_keywords) + r"\b"
                 is_correct = bool(re.search(pattern, normalized_user_answer, re.UNICODE))
             else:
                 is_correct = False
         else:
-            keywords_set = set(kw.lower() for kw in keywords)
-            found_keywords = set()
+            ordered_keywords = self._dedupe_keywords_preserving_order(keywords)
+            keywords_lower_set = {kw.lower() for kw in ordered_keywords}
+            found_lower = set()
             for keyword in keywords:
                 keyword_lower = keyword.lower()
                 found = find_keyword_with_tolerance(user_answer, keyword, tolerance_config)
                 if found:
-                    found_keywords.add(keyword_lower)
+                    found_lower.add(keyword_lower)
                     m = _match_keyword_with_spans(keyword)
                     if m:
-                        tolerance_matches.append(m)
+                        if m.get("type") != "exact" or m.get("normalized_kinds"):
+                            tolerance_matches.append(m)
                         td = {
                             "type": m.get("type"),
                             "correct_answer": m.get("correct_word"),
@@ -5159,16 +5424,17 @@ class TaskEvaluatorService:
                             td["normalized_kinds"] = m.get("normalized_kinds")
                         keyword_tolerance_info[keyword] = td
 
-            missing_keywords = keywords_set - found_keywords
             require_all = answer_spec.get("require_all_keywords", True)
             min_kw = answer_spec.get("min_keywords")
             if not require_all and isinstance(min_kw, (int, float)) and int(min_kw) >= 1:
-                is_correct = len(found_keywords) >= int(min_kw)
+                is_correct = len(found_lower) >= int(min_kw)
             else:
-                is_correct = len(found_keywords) == len(keywords_set)
+                is_correct = len(found_lower) == len(keywords_lower_set)
 
+        found_keywords_list = [kw for kw in ordered_keywords if kw.lower() in found_lower]
+        missing_keywords_list = [kw for kw in ordered_keywords if kw.lower() not in found_lower]
         total_keywords = len(keywords)
-        found_count = len(found_keywords)
+        found_count = len(found_lower)
 
         if sequence_matters and len(keywords) > 1 and not is_correct:
             if found_count == total_keywords:
@@ -5217,8 +5483,8 @@ class TaskEvaluatorService:
             "success": is_correct,
             "score": score,
             "message": message,
-            "found_keywords": list(found_keywords),
-            "missing_keywords": list(missing_keywords),
+            "found_keywords": found_keywords_list,
+            "missing_keywords": missing_keywords_list,
             "total_keywords": total_keywords,
             "sequence_matters": sequence_matters,
             "keywords": keywords,
@@ -5291,9 +5557,15 @@ class TaskEvaluatorService:
                     details=step_details,
                 )
 
-        # Вариант 2: Мульти-вопросная проверка (батч ответов или задание из нескольких вопросов)
-        has_multiple_questions = len(questions) > 1 or (
-            len(questions) == 1 and isinstance(user_input.get("answers"), (dict, list))
+        # Вариант 2: Мульти-вопросная проверка (батч ответов, partial-retry подмножество или несколько вопросов)
+        has_partial_retry_tag = any(
+            isinstance(q, dict) and q.get("_partial_retry_original_index") is not None
+            for q in questions
+        )
+        has_multiple_questions = (
+            len(questions) > 1
+            or (len(questions) == 1 and isinstance(user_input.get("answers"), (dict, list)))
+            or (len(questions) == 1 and has_partial_retry_tag)
         )
         if has_multiple_questions:
             # Фильтрация по уровням сложности (если задана)
@@ -5354,8 +5626,15 @@ class TaskEvaluatorService:
             scores = [r.get("score", 0.0) for r in per_question_results.values()]
             mean_score = (sum(scores) / total_q) if total_q > 0 else 0.0
 
+            def _oa_source_index(q_item: Dict[str, Any], fallback_idx: int) -> int:
+                raw_orig = q_item.get("_partial_retry_original_index") if isinstance(q_item, dict) else None
+                try:
+                    return int(raw_orig) if raw_orig is not None else fallback_idx
+                except (ValueError, TypeError):
+                    return fallback_idx
+
             failed_indices = [
-                idx for idx, q in enumerate(active_questions)
+                _oa_source_index(q, idx) for idx, q in enumerate(active_questions)
                 if not per_question_results.get(str(q.get("id") or f"q_{idx + 1}"), {}).get("success")
             ]
             failed_ids = [
@@ -5378,7 +5657,7 @@ class TaskEvaluatorService:
 
             failed_subtests = [
                 {
-                    "index": idx,
+                    "index": _oa_source_index(q, idx),
                     "question_id": str(q.get("id") or f"q_{idx + 1}"),
                     "label": q.get("question", f"Вопрос {idx + 1}"),
                 }
@@ -7530,6 +7809,34 @@ class TaskEvaluatorService:
                             dict.fromkeys(str(keyword).strip().lower() for keyword in keywords if str(keyword).strip())
                         )
                         text_result["missing_keywords"] = []
+
+                    # Защита от путаницы терминов: не засчитывать ответ по опечатке/окончанию,
+                    # если пользователь вписал дистрактор этого вопроса или ответ другого вопроса теста
+                    # (включая разбитые scattered-тесты через _sibling_answer_pool).
+                    if (
+                        text_result.get("success")
+                        and str(text_result.get("tolerance_type") or "").strip().lower() in {"typo", "ending", "both"}
+                    ):
+                        rival_terms = self._extract_test_l2_rival_terms(
+                            questions, idx, question, correct_answer_texts, reference_answer
+                        )
+                        target_texts = list(correct_answer_texts or []) + (
+                            [reference_answer] if reference_answer else []
+                        )
+                        conflict_term = self._find_rival_term_conflict(
+                            user_text,
+                            target_texts,
+                            rival_terms,
+                            tolerance_matches=text_result.get("tolerance_matches"),
+                        )
+                        if conflict_term is not None:
+                            text_result = dict(text_result)
+                            text_result["success"] = False
+                            text_result["tolerance_type"] = None
+                            text_result["tolerance_explanation"] = None
+                            text_result["tolerance_matches"] = []
+                            text_result["rival_term_conflict"] = conflict_term
+                            text_result["message"] = "❌ Неверный ответ"
 
                     if text_result["success"]:
                         correct_count += 1

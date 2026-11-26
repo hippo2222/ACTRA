@@ -21,7 +21,7 @@ from services.linked_complex_runtime import parse_linked_runtime_complex_id
 from services.storage_service import StorageService
 from logic.complex_session_controller import ComplexSessionController
 from logic.task_controller import TaskController, Task, TaskState
-from services.task_evaluator_service import EvaluationResult
+from services.task_evaluator_service import EvaluationResult, TaskEvaluatorService
 from api.web_models.sequence_models import (
     WebSequenceElement,
     WebSequenceLevel,
@@ -1574,6 +1574,12 @@ class SessionAPI:
             "answer_order_by_question": answer_order_by_question,
         }
         session.test_shuffle[shuffle_key] = entry
+        try:
+            repo = getattr(self._session_manager, "session_repository", None)
+            if repo is not None and hasattr(repo, "save_session") and getattr(session, "user_id", None):
+                repo.save_session(session, session.user_id)
+        except Exception:
+            logger.exception("[SessionAPI._ensure_test_shuffle_entry] Failed to persist test_shuffle")
         return entry
 
     def _apply_grouped_answer_shuffle(
@@ -1735,17 +1741,42 @@ class SessionAPI:
                     queue_index=queue_index,
                 )
             )
-            controller_grouped_questions.append(
-                _decorate_grouped_question(
-                    source_question,
-                    grouped_question_id=grouped_question_id,
-                    source_ref=source_ref,
-                    source_task_name=source_task_name,
-                    source_question_id=source_question_id,
-                    original_question_index=original_question_index,
-                    queue_index=queue_index,
-                )
+            sibling_answer_pool: List[str] = []
+            seen_sibling_terms = set()
+            for sibling_idx, sibling_q in enumerate(questions):
+                if sibling_idx == original_question_index or not isinstance(sibling_q, dict):
+                    continue
+                sibling_answers = sibling_q.get("answers") or []
+                if not sibling_answers and isinstance(sibling_q.get("content"), dict):
+                    sibling_answers = sibling_q.get("content", {}).get("answers") or []
+                for sibling_ans in sibling_answers:
+                    if not isinstance(sibling_ans, dict) or not sibling_ans.get("correct"):
+                        continue
+                    ans_text = str(sibling_ans.get("text") or sibling_ans.get("label") or "").strip()
+                    if ans_text and ans_text.lower() not in seen_sibling_terms:
+                        seen_sibling_terms.add(ans_text.lower())
+                        sibling_answer_pool.append(ans_text)
+                sibling_ref = str(
+                    sibling_q.get("reference_answer")
+                    or (sibling_q.get("content", {}).get("reference_answer") if isinstance(sibling_q.get("content"), dict) else "")
+                    or ""
+                ).strip()
+                if sibling_ref and sibling_ref.lower() not in seen_sibling_terms:
+                    seen_sibling_terms.add(sibling_ref.lower())
+                    sibling_answer_pool.append(sibling_ref)
+
+            controller_question = _decorate_grouped_question(
+                source_question,
+                grouped_question_id=grouped_question_id,
+                source_ref=source_ref,
+                source_task_name=source_task_name,
+                source_question_id=source_question_id,
+                original_question_index=original_question_index,
+                queue_index=queue_index,
             )
+            if sibling_answer_pool:
+                controller_question["_sibling_answer_pool"] = sibling_answer_pool
+            controller_grouped_questions.append(controller_question)
             question_meta.append(
                 {
                     "question_id": grouped_question_id,
@@ -1901,6 +1932,7 @@ class SessionAPI:
             },
             "available_levels": [],
             "difficulty_meta": None,
+            "adaptive_difficulty": self._resolve_session_adaptive_difficulty(session),
             "task_data": first_task_data,
             "answer_key": first_task_data_full.get("answer_key"),
             "test_group_meta": group_meta,
@@ -2287,6 +2319,14 @@ class SessionAPI:
             }
             for source_result in source_results
         ]
+        total_retry_copies = sum(
+            int(((getattr(sr, "details", None) or {}).get("smart_retry") or {}).get("copies_added", 0))
+            for sr in source_results
+        )
+        grouped_details["smart_retry"] = {
+            "scheduled": total_retry_copies > 0,
+            "copies_added": total_retry_copies,
+        }
         evaluation_result.details = grouped_details
         evaluation_result.success = total_count > 0 and correct_count == total_count
         evaluation_result.score = (correct_count / total_count * 100.0) if total_count > 0 else 0.0
@@ -3261,9 +3301,16 @@ class SessionAPI:
                         "requires_block_names",
                         "display_mode",
                         "color_differentiation",
+                        "explanation",
                     ):
                         if flag_key in content:
                             preserved_content_flags[flag_key] = content[flag_key]
+                    if "explanation" not in preserved_content_flags:
+                        for raw_src in (task_data, storage_content, storage_task_data):
+                            raw_exp = raw_src.get("explanation") if isinstance(raw_src, dict) else None
+                            if isinstance(raw_exp, str) and raw_exp.strip():
+                                preserved_content_flags["explanation"] = raw_exp.strip()
+                                break
                     preserved_difficulty_level = task_data.get("_difficulty_level")
 
                     # Заменяем task_data на нормализованное представление,
@@ -3341,6 +3388,12 @@ class SessionAPI:
                                 "answer_order_by_question": answer_order_by_question,
                             }
                             session.test_shuffle[shuffle_key] = entry
+                            try:
+                                repo = getattr(self._session_manager, "session_repository", None)
+                                if repo is not None and hasattr(repo, "save_session") and getattr(session, "user_id", None):
+                                    repo.save_session(session, session.user_id)
+                            except Exception:
+                                logger.exception("[SessionAPI.get_current_task] Failed to persist test_shuffle")
 
                         # Применяем сохранённую permutation к копии списка вопросов.
                         question_order = entry.get("question_order") or []
@@ -3700,20 +3753,49 @@ class SessionAPI:
                     td = task_data
                     task_type = td.get("type") or td.get("task_type")
                     if task_type in ("test", "open_answer"):
-                        content = td.get("content") or {}
+                        content = dict(td.get("content") or {})
                         questions = content.get("questions") or []
-                        if isinstance(questions, list) and questions:
-                            filtered = [
-                                q for i, q in enumerate(questions)
-                                if i in failed_positions
-                            ]
+                        already_filtered = isinstance(questions, list) and any(
+                            isinstance(q, dict) and q.get("_partial_retry_original_index") is not None
+                            for q in questions
+                        )
+                        if isinstance(questions, list) and questions and not already_filtered:
+                            filtered = []
+                            for i, q in enumerate(questions):
+                                if i in failed_positions:
+                                    if isinstance(q, dict):
+                                        q_copy = dict(q)
+                                        q_copy["_partial_retry_original_index"] = i
+                                        if task_type == "open_answer":
+                                            q_copy["original_step_number"] = i + 1
+                                        filtered.append(q_copy)
+                                    else:
+                                        filtered.append(q)
                             if filtered:
+                                if (
+                                    task_type == "open_answer"
+                                    and str(content.get("display_mode") or "").strip().lower() == "sequential"
+                                ):
+                                    first_failed_pos = min(failed_positions)
+                                    retry_context_steps = []
+                                    for i, q in enumerate(questions):
+                                        if i < first_failed_pos and i not in failed_positions and isinstance(q, dict):
+                                            retry_context_steps.append({
+                                                "step_number": i + 1,
+                                                "id": str(q.get("id") or f"q_{i + 1}"),
+                                                "question": q.get("question") or "",
+                                                "reference_answer": q.get("reference_answer") or "",
+                                            })
+                                    if retry_context_steps:
+                                        content["retry_context_steps"] = retry_context_steps
+                                    content["original_total_steps"] = len(questions)
                                 content["questions"] = filtered
                                 if task_type == "open_answer" and filtered and isinstance(filtered[0], dict):
                                     content["question"] = filtered[0].get("question") or content.get("question")
                                     content["prompt"] = content["question"]
                                     content["reference_answer"] = filtered[0].get("reference_answer") or content.get("reference_answer")
                                     content["keywords"] = filtered[0].get("keywords") or content.get("keywords")
+                                td = dict(td)
                                 td["content"] = content
                                 task_data_full["task_data"] = td
                                 task_data = td
@@ -3814,6 +3896,37 @@ class SessionAPI:
             "author_note": normalized_author_note,
         }
 
+        # For sequential OpenAnswer, hide future steps' reference_answer & keywords
+        # in the client payload (each step reveals its own reference only via check-step/submit).
+        # Already-mastered prior context steps (retry_context_steps) remain intact.
+        client_task_data = task_data
+        if isinstance(task_data, dict):
+            _td_type = task_data.get("type") or task_data.get("task_type")
+            _td_content = task_data.get("content") if isinstance(task_data.get("content"), dict) else None
+            if (
+                _td_type == "open_answer"
+                and _td_content is not None
+                and str(_td_content.get("display_mode") or "").strip().lower() == "sequential"
+                and isinstance(_td_content.get("questions"), list)
+                and _td_content["questions"]
+            ):
+                sanitized_content = dict(_td_content)
+                sanitized_content.pop("reference_answer", None)
+                sanitized_content.pop("keywords", None)
+                sanitized_questions = []
+                for q_item in _td_content["questions"]:
+                    if isinstance(q_item, dict):
+                        q_clean = {
+                            k: v for k, v in q_item.items()
+                            if k not in ("reference_answer", "keywords")
+                        }
+                        sanitized_questions.append(q_clean)
+                    else:
+                        sanitized_questions.append(q_item)
+                sanitized_content["questions"] = sanitized_questions
+                client_task_data = dict(task_data)
+                client_task_data["content"] = sanitized_content
+
         return {
             "session_id": session_id,
             "complex_id": getattr(session, "complex_id", None),
@@ -3832,13 +3945,124 @@ class SessionAPI:
             "order_meta": order_meta,
             "available_levels": available_levels,
             "difficulty_meta": difficulty_meta,
-            "task_data": task_data,
+            "adaptive_difficulty": self._resolve_session_adaptive_difficulty(session),
+            "task_data": client_task_data,
             "answer_key": task_data_full.get("answer_key"),
             "restored_evaluation_result": restored_evaluation_result,
             "restored_user_input": restored_user_input,
             "restored_view_state": restored_view_state,
             "author_meta": author_meta,
         }
+
+    def check_open_answer_step(
+        self,
+        session_id: str,
+        *,
+        question_id: Optional[str] = None,
+        question_index: Optional[int] = None,
+        answer: str = "",
+        user_id: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Evaluate a single sequential OpenAnswer step without advancing the session queue."""
+        session = self.get_session(session_id, user_id=user_id)
+        if not session:
+            return None
+        if not self._restore_session_from_repository_if_needed(session_id, session):
+            return None
+
+        queued_task, _ = self._resolve_current_queue_slot(session)
+        if queued_task is None:
+            if session.queue:
+                safe_idx = max(
+                    0,
+                    min(int(getattr(session, "current_task_index", 0) or 0), len(session.queue) - 1),
+                )
+                queued_task = session.queue[safe_idx]
+            else:
+                return {"error": "no_active_task", "status_code": 404}
+        current_task_ref = queued_task.task_ref
+        is_retry = bool(getattr(queued_task, "is_retry", False))
+
+        parts = str(current_task_ref).split("/")
+        if len(parts) < 3:
+            return {"error": "invalid_task_ref", "status_code": 400}
+        module_id, topic_id, task_id = parts[0], parts[1], parts[-1]
+
+        task_data_full = self._storage_service.load_task(module_id, topic_id, task_id)
+        if not isinstance(task_data_full, dict):
+            return {"error": "task_not_found", "status_code": 404}
+        task_data_full = copy.deepcopy(task_data_full)
+
+        task_data = task_data_full.get("task_data") or {}
+        answer_key = task_data_full.get("answer_key") or {}
+        if not isinstance(task_data, dict):
+            return {"error": "invalid_task_data", "status_code": 400}
+
+        task_type = task_data.get("type") or task_data.get("task_type")
+        if task_type != "open_answer":
+            return {"error": "not_open_answer_task", "status_code": 400}
+
+        # Apply partial-retry filtering identically to ComplexSessionController / get_current_task
+        if is_retry and getattr(session, "test_failed_subtests", None):
+            failed_indices = session.test_failed_subtests.get(current_task_ref) or []
+            failed_positions = self._resolve_test_failed_question_positions(
+                session=session,
+                current_task_ref=current_task_ref,
+                failed_indices=failed_indices,
+            )
+            if failed_positions:
+                filtered_full = self._controller._filter_test_questions_for_partial_retry(
+                    task_data_full=task_data_full,
+                    failed_indices=sorted(failed_positions),
+                )
+                if isinstance(filtered_full, dict):
+                    task_data = filtered_full.get("task_data") or task_data
+                    answer_key = filtered_full.get("answer_key") or answer_key
+
+        evaluator = (
+            getattr(getattr(self._controller, "task_controller", None), "evaluator_service", None)
+            or TaskEvaluatorService()
+        )
+        step_input: Dict[str, Any] = {"answer": str(answer or "")}
+        if question_id is not None and str(question_id).strip() != "":
+            step_input["question_id"] = str(question_id)
+        if question_index is not None:
+            step_input["question_index"] = question_index
+
+        eval_res = evaluator.evaluate_open_answer_task(step_input, answer_key, task_data)
+        serialized = self._serialize_evaluation_result(
+            eval_res,
+            session_id=session_id,
+            task_ref=current_task_ref,
+        )
+        return {"ok": True, "result": serialized}
+
+    def _resolve_session_adaptive_difficulty(
+        self,
+        session: Any,
+        complex_obj: Any = None,
+    ) -> Optional[bool]:
+        """Resolve whether adaptive difficulty progression is active for the session's complex."""
+        resolved_complex = complex_obj
+        if resolved_complex is None and session is not None:
+            complex_id = getattr(session, "complex_id", None)
+            if complex_id and getattr(self, "_complex_service", None) is not None:
+                try:
+                    resolved_complex = self._complex_service.get_complex(complex_id)
+                except Exception:
+                    resolved_complex = None
+        if resolved_complex is None:
+            return None
+        settings = (
+            resolved_complex.get("settings")
+            if isinstance(resolved_complex, dict)
+            else getattr(resolved_complex, "settings", None)
+        )
+        if isinstance(settings, dict) and "adaptive_difficulty" in settings:
+            return bool(settings.get("adaptive_difficulty"))
+        if settings is not None and hasattr(settings, "adaptive_difficulty"):
+            return bool(getattr(settings, "adaptive_difficulty"))
+        return None
 
     def _normalize_test_answers_from_shuffle(
         self,
@@ -6495,9 +6719,46 @@ class SessionAPI:
                 return []
             by_iter[1] = legacy_without_iteration
 
+        def _as_dt(value: Any) -> Optional[datetime]:
+            if isinstance(value, datetime):
+                return value
+            if isinstance(value, str) and value.strip():
+                try:
+                    return datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+                except Exception:
+                    return None
+            return None
+
+        def _safe_elapsed_seconds(start_dt: Optional[datetime], end_dt: Optional[datetime]) -> Optional[float]:
+            if start_dt is None or end_dt is None:
+                return None
+            try:
+                return (end_dt - start_dt).total_seconds()
+            except TypeError:
+                try:
+                    return (end_dt.replace(tzinfo=None) - start_dt.replace(tzinfo=None)).total_seconds()
+                except Exception:
+                    return None
+            except Exception:
+                return None
+
+        iter_timestamps = getattr(session, "iteration_timestamps", None)
+        if not isinstance(iter_timestamps, dict):
+            iter_timestamps = {}
+        session_start = _as_dt(getattr(session, "start_time", None))
+        session_end = _as_dt(getattr(session, "end_time", None))
+        try:
+            pause_secs = max(0.0, float(getattr(session, "total_pause_seconds", 0.0) or 0.0))
+        except Exception:
+            pause_secs = 0.0
+
         out: list[dict[str, Any]] = []
-        for it in sorted(by_iter.keys()):
+        sorted_iters = sorted(by_iter.keys())
+        prev_end: Optional[datetime] = None
+
+        for idx, it in enumerate(sorted_iters):
             items = by_iter[it]
+            is_last = idx == len(sorted_iters) - 1
 
             # Исключаем skipped
             filtered: list[Any] = []
@@ -6516,20 +6777,48 @@ class SessionAPI:
             failed = total - successful
             rate = (successful / total) if total > 0 else 0.0
 
-            # Тайминги
-            times = []
+            # Тайминги итерации (учитываем iteration_timestamps и границы сессии, а не только разницу submit-ов)
+            times: list[datetime] = []
             for r in filtered:
-                ts = getattr(r, "timestamp", None)
+                ts = _as_dt(getattr(r, "timestamp", None))
                 if ts is not None:
                     times.append(ts)
-            start_time = min(times) if times else None
-            end_time = max(times) if times else None
+            min_item_ts = min(times) if times else None
+            max_item_ts = max(times) if times else None
+
+            ts_entry = iter_timestamps.get(it)
+            if not isinstance(ts_entry, dict):
+                ts_entry = iter_timestamps.get(str(it))
+            if not isinstance(ts_entry, dict):
+                ts_entry = {}
+
+            start_time = _as_dt(ts_entry.get("start"))
+            if start_time is None:
+                if idx == 0:
+                    start_time = session_start or min_item_ts
+                else:
+                    start_time = prev_end or min_item_ts
+
+            end_time = _as_dt(ts_entry.get("end"))
+            if end_time is None:
+                if is_last and session_end is not None:
+                    if max_item_ts is not None and _safe_elapsed_seconds(session_end, max_item_ts) not in (None,) and (_safe_elapsed_seconds(session_end, max_item_ts) or 0.0) > 0:
+                        end_time = max_item_ts
+                    else:
+                        end_time = session_end
+                else:
+                    end_time = max_item_ts
+
             duration_seconds = None
-            try:
-                if start_time is not None and end_time is not None:
-                    duration_seconds = int((end_time - start_time).total_seconds())
-            except Exception:
-                duration_seconds = None
+            raw_secs = _safe_elapsed_seconds(start_time, end_time)
+            if raw_secs is not None:
+                raw_secs = max(0.0, raw_secs)
+                if len(sorted_iters) == 1 and pause_secs > 0:
+                    raw_secs = max(0.0, raw_secs - pause_secs)
+                duration_seconds = int(round(raw_secs))
+
+            if end_time is not None:
+                prev_end = end_time
 
             out.append(
                 {
@@ -6555,6 +6844,7 @@ class SessionAPI:
             return []
 
         problem_tasks_by_ref: Dict[str, Dict[str, Any]] = {}
+        latest_by_ref: Dict[str, Dict[str, Any]] = {}
 
         for result in completed:
             task_ref = getattr(result, "task_ref", None)
@@ -6565,7 +6855,20 @@ class SessionAPI:
             if isinstance(details, dict) and details.get("status") == "skipped":
                 continue
 
-            if bool(getattr(result, "success", False)):
+            try:
+                iter_num = int(getattr(result, "iteration_index", 0) or 0)
+            except Exception:
+                iter_num = 0
+            is_success = bool(getattr(result, "success", False))
+
+            prev_latest = latest_by_ref.get(task_ref)
+            if prev_latest is None or iter_num >= int(prev_latest.get("iteration") or 0):
+                latest_by_ref[task_ref] = {
+                    "success": is_success,
+                    "iteration": iter_num,
+                }
+
+            if is_success:
                 continue
 
             item = problem_tasks_by_ref.setdefault(
@@ -6581,6 +6884,13 @@ class SessionAPI:
             return []
 
         for task_ref, item in problem_tasks_by_ref.items():
+            latest = latest_by_ref.get(task_ref) or {}
+            latest_iter = int(latest.get("iteration") or 0)
+            is_resolved = bool(latest.get("success", False))
+            item["resolved"] = is_resolved
+            item["resolved_in_iteration"] = latest_iter if (is_resolved and latest_iter > 0) else None
+            item["last_iteration"] = latest_iter if latest_iter > 0 else None
+
             parts = str(task_ref).split("/")
             if len(parts) >= 3:
                 module_id, topic_id, task_id = parts[0], parts[1], parts[-1]
@@ -6654,6 +6964,22 @@ class SessionAPI:
         else:
             data = getattr(summary, "__dict__", {})
 
+        if isinstance(data, dict):
+            try:
+                completed_tasks = getattr(session, "completed_tasks", None) or []
+                unique_refs = {
+                    getattr(r, "task_ref", None)
+                    for r in completed_tasks
+                    if getattr(r, "task_ref", None)
+                    and not (isinstance(getattr(r, "details", None), dict) and getattr(r, "details", {}).get("status") == "skipped")
+                }
+                if unique_refs:
+                    data.setdefault("unique_tasks_count", len(unique_refs))
+                if data.get("total_tasks") is not None:
+                    data.setdefault("total_attempts", data.get("total_tasks"))
+            except Exception:
+                logger.exception("[SessionAPI.get_final_results] Failed to compute unique_tasks_count")
+
         # Web UI (S3) умеет отображать "Динамика по итерациям", если backend отдаёт массив iterations.
         # Сейчас ExtendedSessionResultSummary не содержит iterations, поэтому добавляем их прямо в payload.
         try:
@@ -6676,6 +7002,18 @@ class SessionAPI:
 
         # Проверяем, является ли сессия превью-сессией (песочницей)
         complex_id = data.get("complex_id") or getattr(session, "complex_id", None)
+        if isinstance(data, dict) and complex_id and not str(data.get("complex_name") or "").strip():
+            try:
+                complex_obj = self._complex_service.get_complex(str(complex_id)) if getattr(self, "_complex_service", None) else None
+                resolved_name = None
+                if isinstance(complex_obj, dict):
+                    resolved_name = complex_obj.get("name") or complex_obj.get("title") or complex_obj.get("display_name")
+                elif complex_obj is not None:
+                    resolved_name = getattr(complex_obj, "name", None) or getattr(complex_obj, "title", None)
+                if resolved_name and str(resolved_name).strip():
+                    data["complex_name"] = str(resolved_name).strip()
+            except Exception:
+                logger.debug("[SessionAPI.get_final_results] Failed to resolve complex_name for %s", complex_id)
         is_preview_session = bool(
             getattr(session, "is_preview", False)
             or (complex_id and str(complex_id).strip() == "task_preview")

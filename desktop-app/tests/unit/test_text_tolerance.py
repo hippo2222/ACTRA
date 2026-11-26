@@ -406,6 +406,22 @@ class TestIntegration(unittest.TestCase):
         # "пёчни" имеет ё, опечатку и другое окончание
         self.assertTrue(find_keyword_with_tolerance(text, "печень", config))
 
+    def test_multiword_keyword_exact_and_morphology(self):
+        """Многословная ключевая фраза находится при точном совпадении и с учётом окончаний."""
+        text = "Хлорофилл поглощает энергию света в листьях."
+        self.assertTrue(find_keyword_with_tolerance(text, "энергию света"))
+        self.assertTrue(find_keyword_with_tolerance(text, "энергия света"))
+
+    def test_multiword_keyword_with_typo_and_short_word_guard(self):
+        """Многословная фраза допускает опечатку в длинном слове, но не в коротком слове <=3 букв."""
+        self.assertTrue(find_keyword_with_tolerance("Выделяется углекислий газ.", "углекислый газ"))
+        self.assertFalse(find_keyword_with_tolerance("Выделяется углекислый таз.", "углекислый газ"))
+
+    def test_multiword_keyword_requires_adjacent_words(self):
+        """Разрозненные слова из многословной фразы не должны давать ложное совпадение."""
+        text = "Энергию клетка запасает, хотя света почти нет."
+        self.assertFalse(find_keyword_with_tolerance(text, "энергию света"))
+
 
 if __name__ == '__main__':
     unittest.main()

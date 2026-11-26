@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
@@ -418,6 +419,146 @@ class DifficultyManager:
             original["_difficulty_enhanced"] = False
             return original
 
+    @staticmethod
+    def _detect_prompt_lang(text: str) -> str:
+        lower = str(text or "").lower()
+        if any(ch in lower for ch in "іїєґ"):
+            return "uk"
+        if any("а" <= ch <= "я" or ch == "ё" for ch in lower):
+            return "ru"
+        return "en"
+
+    _DRAW_VERB_PREFIX_RE = re.compile(
+        r"^(?:обведите|обведіть|выделите|виділіть|нарисуйте|намалюйте|outline|draw|trace|circle|highlight|sketch)\b",
+        re.IGNORECASE,
+    )
+    _LITERAL_CLICK_PREFIX_RE = re.compile(
+        r"^(?:(?:кликните|нажмите)\s+на|(?:клікніть|натисніть)\s+на|click(?:\s+on)?)\s+",
+        re.IGNORECASE,
+    )
+    _ACTION_VERB_PREFIX_RE = re.compile(
+        r"^(?:отметьте|найдите|укажите|выберите|обозначьте|позначте|знайдіть|вкажіть|оберіть|mark|find|locate|select|identify|point\s+to)\b",
+        re.IGNORECASE,
+    )
+    _EXPLAIN_REL_RE = re.compile(
+        r"(?:опишите\s+связь|опишіть\s+зв['’]?язок|relationship\s+between)",
+        re.IGNORECASE,
+    )
+    _GENERIC_DRAW_PROMPTS = {
+        "обведите контур",
+        "обведіть контур",
+        "outline the area",
+        "outline the indicated areas on the image",
+        "обведіть вказані області на зображенні",
+    }
+
+    @staticmethod
+    def _ensure_sentence_end(text: str) -> str:
+        clean = str(text or "").strip()
+        if not clean:
+            return ""
+        return clean if clean[-1] in ".!?…" else f"{clean}."
+
+    @classmethod
+    def _append_label_instruction(
+        cls,
+        original_prompt: str,
+        *,
+        ru_suffix: str,
+        ru_sentence: str,
+        uk_suffix: str,
+        uk_sentence: str,
+        en_suffix: str,
+        en_sentence: str,
+    ) -> str:
+        clean = str(original_prompt or "").strip()
+        if not clean:
+            return en_sentence
+        if re.search(
+            r"(?:\band\s+(?:name|label)\b|\bname\s+(?:it|them|the\s+(?:indicated|outlined|highlighted|marked)\s+areas?)\b|\benter\s+(?:its?|the)\s+label\b|назов|назв[іи]|подпиш|підпиш)",
+            clean,
+            re.IGNORECASE,
+        ):
+            return clean
+        lang = cls._detect_prompt_lang(clean)
+        ends_sentence = clean[-1] in ".!?…"
+        if lang == "uk":
+            addition = uk_sentence if ends_sentence else uk_suffix
+        elif lang == "ru":
+            addition = ru_sentence if ends_sentence else ru_suffix
+        else:
+            addition = en_sentence if ends_sentence else en_suffix
+        return f"{clean} {addition}"
+
+    @classmethod
+    def _build_draw_and_label_prompt(cls, original_prompt: str) -> str:
+        clean = str(original_prompt or "").strip()
+        if clean in ("Mark the indicated areas on the image", "Outline the indicated areas on the image"):
+            return "Outline the indicated areas on the image and name them"
+        if clean in ("Позначте вказані області на зображенні", "Обведіть вказані області на зображенні"):
+            return "Обведіть вказані області на зображенні та назвіть їх"
+        if clean == "Кликните на область":
+            return "Обведите контур области и назовите её"
+
+        lang = cls._detect_prompt_lang(clean)
+        label_kwargs = {
+            "ru_suffix": "и назовите область",
+            "ru_sentence": "Назовите выделенную область.",
+            "uk_suffix": "та назвіть область",
+            "uk_sentence": "Назвіть виділену область.",
+            "en_suffix": "and name it",
+            "en_sentence": "Name the outlined area.",
+        }
+
+        if cls._LITERAL_CLICK_PREFIX_RE.match(clean):
+            draw_verb = {"uk": "Обведіть ", "ru": "Обведите ", "en": "Outline "}[lang]
+            rewritten = cls._LITERAL_CLICK_PREFIX_RE.sub(draw_verb, clean, count=1)
+            return cls._append_label_instruction(rewritten, **label_kwargs)
+
+        if cls._DRAW_VERB_PREFIX_RE.match(clean):
+            return cls._append_label_instruction(clean, **label_kwargs)
+
+        if cls._ACTION_VERB_PREFIX_RE.match(clean):
+            if re.search(r"(?:обведите|обведіть|\boutline\b)", clean, re.IGNORECASE):
+                return cls._append_label_instruction(clean, **label_kwargs)
+            base = cls._ensure_sentence_end(clean)
+            if lang == "uk":
+                return f"{base} Обведіть контур та назвіть область."
+            if lang == "ru":
+                return f"{base} Обведите контур и назовите область."
+            return f"{base} Outline the area and name it."
+
+        if lang == "uk":
+            return f"Обведіть контур та назвіть: {clean}"
+        if lang == "ru":
+            return f"Обведите контур и назовите: {clean}"
+        return f"Outline the area and name it: {clean}"
+
+    @classmethod
+    def _build_draw_explain_prompt(cls, original_prompt: str) -> str:
+        clean = str(original_prompt or "").strip()
+        lang = cls._detect_prompt_lang(clean)
+        if cls._EXPLAIN_REL_RE.search(clean):
+            return clean
+        if not clean or clean.lower().rstrip(".!?…") in cls._GENERIC_DRAW_PROMPTS:
+            if lang == "uk":
+                return "Обведіть кілька пов'язаних структур та опишіть зв'язок між ними."
+            if lang == "ru":
+                return "Обведите несколько связанных структур и опишите связь между ними."
+            return "Outline multiple related structures and describe the relationship between them."
+        if cls._DRAW_VERB_PREFIX_RE.match(clean) or cls._ACTION_VERB_PREFIX_RE.match(clean):
+            base = cls._ensure_sentence_end(clean)
+            if lang == "uk":
+                return f"{base} Виділіть також кілька пов'язаних структур та опишіть зв'язок між ними."
+            if lang == "ru":
+                return f"{base} Выделите также несколько связанных структур и опишите связь между ними."
+            return f"{base} Also outline related structures and describe the relationship between them."
+        if lang == "uk":
+            return f"Обведіть кілька пов'язаних структур та опишіть зв'язок між ними: {clean}"
+        if lang == "ru":
+            return f"Обведите несколько связанных структур и опишите связь между ними: {clean}"
+        return f"Outline multiple related structures and describe the relationship between them: {clean}"
+
     def _enhance_click_task(self, task_data: Dict[str, Any], level: int) -> Dict[str, Any]:
         content = task_data.get("content", {})
 
@@ -429,28 +570,27 @@ class DifficultyManager:
             content["mode"] = "click_and_label"
             content["requires_labels"] = True
             content["requires_drawing"] = False
-            original_prompt = content.get("prompt", "Кликните на область")
+            original_prompt = str(content.get("prompt", "Кликните на область") or "Кликните на область").strip()
             if original_prompt == "Mark the indicated areas on the image":
                 content["prompt"] = "Mark the indicated areas on the image and name them"
             elif original_prompt == "Позначте вказані області на зображенні":
                 content["prompt"] = "Позначте вказані області на зображенні та назвіть їх"
-            elif any(ch in original_prompt for ch in "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"):
-                content["prompt"] = f"{original_prompt} и назовите её"
             else:
-                content["prompt"] = f"{original_prompt} and name them"
+                content["prompt"] = self._append_label_instruction(
+                    original_prompt,
+                    ru_suffix="и назовите её",
+                    ru_sentence="Назовите отмеченную область.",
+                    uk_suffix="та назвіть її",
+                    uk_sentence="Назвіть позначену область.",
+                    en_suffix="and name them",
+                    en_sentence="Name the indicated areas.",
+                )
         elif level >= 3:
             content["mode"] = "draw_and_label"
             content["requires_labels"] = True
             content["requires_drawing"] = True
-            original_prompt = content.get("prompt", "Кликните на область")
-            if original_prompt == "Mark the indicated areas on the image":
-                content["prompt"] = "Outline the indicated areas on the image and name them"
-            elif original_prompt == "Позначте вказані області на зображенні":
-                content["prompt"] = "Обведіть вказані області на зображенні та назвіть їх"
-            elif any(ch in original_prompt for ch in "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"):
-                content["prompt"] = f"Обведите контур и назовите: {original_prompt}"
-            else:
-                content["prompt"] = f"Outline the area and name it: {original_prompt}"
+            original_prompt = str(content.get("prompt", "Кликните на область") or "Кликните на область").strip()
+            content["prompt"] = self._build_draw_and_label_prompt(original_prompt)
 
         task_data["content"] = content
         return task_data
@@ -468,27 +608,15 @@ class DifficultyManager:
             content["requires_labels"] = True
             content["requires_drawing"] = True
             content["requires_explanation"] = False
-            original_prompt = content.get("prompt", "Обведите контур")
-            if original_prompt == "Outline the indicated areas on the image":
-                content["prompt"] = "Outline the indicated areas on the image and name them"
-            elif original_prompt == "Обведіть вказані області на зображенні":
-                content["prompt"] = "Обведіть вказані області на зображенні та назвіть їх"
-            elif any(ch in original_prompt for ch in "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"):
-                content["prompt"] = f"Обведите контур и назовите: {original_prompt}"
-            else:
-                content["prompt"] = f"Outline the area and name it: {original_prompt}"
+            original_prompt = str(content.get("prompt", "Обведите контур") or "Обведите контур").strip()
+            content["prompt"] = self._build_draw_and_label_prompt(original_prompt)
         elif level >= 3:
             content["mode"] = "draw_multiple_and_explain"
             content["requires_labels"] = True
             content["requires_explanation"] = True
             content["requires_drawing"] = True
-            original_prompt = content.get("prompt", "Обведите контур")
-            if any(ch in original_prompt for ch in "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"):
-                content["prompt"] = f"Обведите несколько связанных структур и опишите связь между ними: {original_prompt}"
-            elif any(ch in original_prompt for ch in "іїєґ"):
-                content["prompt"] = f"Обведіть кілька пов'язаних структур та опишіть зв'язок між ними: {original_prompt}"
-            else:
-                content["prompt"] = f"Outline multiple related structures and describe the relationship between them: {original_prompt}"
+            original_prompt = str(content.get("prompt", "Обведите контур") or "Обведите контур").strip()
+            content["prompt"] = self._build_draw_explain_prompt(original_prompt)
 
         task_data["content"] = content
         return task_data

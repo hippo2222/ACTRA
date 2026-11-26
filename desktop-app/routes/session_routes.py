@@ -801,6 +801,45 @@ def submit_task(session_id: str) -> Any:
     return jsonify(_json_safe(resp))
 
 
+@session_bp.route("/api/session/<string:session_id>/task/check-step", methods=["POST"])
+def check_task_step(session_id: str) -> Any:
+    ctx = get_ctx()
+    session_api = ctx.session_api
+    current_user_id = getattr(ctx, "user_id", None)
+    payload = request.get_json(silent=True) or {}
+
+    if ctx.user_id == "guest":
+        logger.warning("[HTTP] Rejecting check-step for guest user")
+        return jsonify({"ok": False, "error": "guest_cannot_submit"}), 403
+
+    session = session_api.get_session(session_id, user_id=current_user_id)
+    if not session:
+        return jsonify({"ok": False, "error": "session_not_found"}), 404
+    if session.paused:
+        return jsonify({"ok": False, "error": "session_paused"}), 409
+
+    question_id = payload.get("question_id")
+    question_index = payload.get("question_index")
+    answer = payload.get("answer", "")
+    if question_id is None and question_index is None:
+        return jsonify({"ok": False, "error": "question_id_or_index_required"}), 400
+
+    res = session_api.check_open_answer_step(
+        session_id,
+        question_id=question_id,
+        question_index=question_index,
+        answer=str(answer or ""),
+        user_id=current_user_id,
+    )
+    if res is None:
+        return jsonify({"ok": False, "error": "session_not_found"}), 404
+    if res.get("error"):
+        status_code = int(res.get("status_code") or 400)
+        return jsonify({"ok": False, "error": res["error"]}), status_code
+
+    return jsonify(_json_safe(res))
+
+
 @session_bp.route("/api/session/<string:session_id>/task/next", methods=["POST"])
 def next_task(session_id: str) -> Any:
     ctx = get_ctx()

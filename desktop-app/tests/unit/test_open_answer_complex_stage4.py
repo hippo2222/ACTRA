@@ -5,6 +5,7 @@ Unit and Integration tests for Stage 4:
 - Smart Partial Retry (AdaptiveSessionManager & ComplexSessionController)
 """
 
+import copy
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -440,4 +441,160 @@ class TestSessionAPIOpenAnswerIntegration:
         assert served_content["question"] == "Вопрос 2"
         assert served_content["reference_answer"] == "Эталон 2"
         assert served_content["keywords"] == ["к2"]
+
+    def test_open_answer_partial_retry_second_failure_preserves_original_index(self):
+        """Failing a filtered partial-retry question (even 1 remaining without case_text) keeps original index and stays failed."""
+        evaluator = TaskEvaluatorService()
+        asm = AdaptiveSessionManager(
+            storage_service=MagicMock(),
+            complex_service=MagicMock(),
+            user_progress_manager=MagicMock(),
+            difficulty_manager=MagicMock(),
+        )
+        task_ref = "bio/osmosis/oa_seq"
+        session = ComplexSession(
+            id="sess_oa_retry_fail",
+            complex_id="comp_1",
+            user_id="user_1",
+            start_time=datetime.utcnow(),
+            iteration=1,
+            queue=[QueuedTask(task_ref=task_ref, difficulty=1, is_retry=True)],
+            completed_tasks=[],
+            test_failed_subtests={task_ref: [1]},
+        )
+
+        filtered_q2 = {
+            "id": "q2",
+            "question": "Как изменится форма эритроцита?",
+            "reference_answer": "Эритроцит сморщится.",
+            "keywords": ["сморщится"],
+            "_partial_retry_original_index": 1,
+        }
+        task_data = {"type": "open_answer", "content": {"questions": [filtered_q2]}}
+        answer_key = {"questions": [filtered_q2]}
+
+        # Even if client submits single-question payload {"answer": "..."} without answers dict:
+        eval_res = evaluator.evaluate_open_answer_task(
+            {"answer": "Эритроцит набухнет"},
+            answer_key,
+            task_data,
+        )
+        assert eval_res.success is False
+        assert eval_res.details["failed_question_indices"] == [1]
+        assert eval_res.details["failed_subtests"][0]["index"] == 1
+
+        # AdaptiveSessionManager MUST keep [1] tracked and NOT falsely mark it mastered!
+        still_success = asm._process_test_partial_retry(
+            session=session,
+            task_ref=task_ref,
+            result=eval_res,
+            failed_subtests_raw=eval_res.details["failed_subtests"],
+        )
+        assert still_success is False
+        assert session.test_failed_subtests.get(task_ref) == [1]
+
+    def test_sequential_open_answer_hides_active_references_provides_retry_context_and_check_step(self):
+        """Sequential OpenAnswer hides active references in GET /task, exposes prior mastered context on retry, and evaluates a single step via check_open_answer_step."""
+        from api.session_api import SessionAPI
+        from logic.complex_session_controller import ComplexSessionController
+
+        task_ref = "bio/osmosis/oa_seq"
+        task_data = {
+            "type": "open_answer",
+            "name": "Осмос",
+            "content": {
+                "display_mode": "sequential",
+                "case_text": "Эритроциты в 3% NaCl.",
+                "questions": [
+                    {
+                        "id": "q1",
+                        "question": "Куда движется вода?",
+                        "reference_answer": "Вода выходит из клетки.",
+                        "keywords": ["из клетки"],
+                    },
+                    {
+                        "id": "q2",
+                        "question": "Что произойдёт с формой?",
+                        "reference_answer": "Эритроцит сморщится.",
+                        "keywords": ["сморщится"],
+                    },
+                ],
+            },
+        }
+        storage_service = MagicMock()
+        storage_service.load_task.side_effect = lambda *args, **kwargs: {
+            "task_data": copy.deepcopy(task_data),
+            "answer_key": copy.deepcopy(task_data["content"]),
+        }
+
+        # 1. Initial attempt: GET /task hides reference_answer & keywords; check_open_answer_step evaluates q1 without advancing queue
+        session_init = ComplexSession(
+            id="sess_seq_init",
+            complex_id="comp_1",
+            user_id="user_1",
+            start_time=datetime.utcnow(),
+            iteration=1,
+            current_task_index=0,
+            queue=[QueuedTask(task_ref=task_ref, difficulty=1, is_retry=False)],
+            completed_tasks=[],
+        )
+        session_manager = MagicMock()
+        session_manager.get_session.return_value = session_init
+
+        controller = MagicMock()
+        controller.current_session_id = "sess_seq_init"
+        controller.task_controller.difficulty_manager = DifficultyManager()
+        controller.task_controller.evaluator_service = TaskEvaluatorService()
+        controller._filter_test_questions_for_partial_retry = ComplexSessionController._filter_test_questions_for_partial_retry
+
+        api = SessionAPI(
+            session_controller=controller,
+            adaptive_session_manager=session_manager,
+            complex_service=MagicMock(),
+            storage_service=storage_service,
+            statistics_service=MagicMock(),
+        )
+
+        initial_payload = api.get_current_task("sess_seq_init")
+        served_init = initial_payload["task_data"]["content"]
+        assert "reference_answer" not in served_init
+        assert "keywords" not in served_init
+        assert all("reference_answer" not in q and "keywords" not in q for q in served_init["questions"])
+
+        step_resp = api.check_open_answer_step(
+            "sess_seq_init",
+            question_id="q1",
+            question_index=0,
+            answer="Вода выходит из клетки наружу.",
+        )
+        assert step_resp is not None and step_resp["ok"] is True
+        assert step_resp["result"]["success"] is True
+        assert step_resp["result"]["details"]["reference_answer"] == "Вода выходит из клетки."
+        assert "из клетки" in step_resp["result"]["details"]["found_keywords"]
+        assert session_init.current_task_index == 0
+        assert session_init.completed_tasks == []
+
+        # 2. Partial retry (q1 mastered, q2 failed): GET /task includes q1 in retry_context_steps and hides q2 reference_answer
+        session_retry = ComplexSession(
+            id="sess_seq_retry",
+            complex_id="comp_1",
+            user_id="user_1",
+            start_time=datetime.utcnow(),
+            iteration=1,
+            current_task_index=0,
+            queue=[QueuedTask(task_ref=task_ref, difficulty=1, is_retry=True)],
+            completed_tasks=[],
+            test_failed_subtests={task_ref: [1]},
+        )
+        session_manager.get_session.return_value = session_retry
+        controller.current_session_id = "sess_seq_retry"
+
+        retry_payload = api.get_current_task("sess_seq_retry")
+        served_retry = retry_payload["task_data"]["content"]
+        assert len(served_retry["questions"]) == 1
+        assert served_retry["questions"][0]["id"] == "q2"
+        assert "reference_answer" not in served_retry["questions"][0]
+        assert len(served_retry["retry_context_steps"]) == 1
+        assert served_retry["retry_context_steps"][0]["step_number"] == 1
+        assert served_retry["retry_context_steps"][0]["reference_answer"] == "Вода выходит из клетки."
 

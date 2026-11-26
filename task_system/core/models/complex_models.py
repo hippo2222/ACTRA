@@ -277,6 +277,10 @@ class ComplexSession(BaseModel):
         description="Временные метки для каждой итерации: {iteration: {'start': datetime, 'end': datetime}}"
     )
     
+    # Карта стабильного перемешивания вопросов и вариантов в web-режиме:
+    # "{task_ref}@{iteration}" -> {"question_order": [...], "answer_order_by_question": {...}}
+    test_shuffle: Dict[str, Any] = Field(default_factory=dict)
+
     # Состояние UI для восстановления позиции пользователя
     ui_state: Optional[Dict[str, Any]] = Field(
         default=None,

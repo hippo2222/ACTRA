@@ -1546,3 +1546,103 @@ def test_get_final_results_includes_problem_tasks_payload():
     assert result["problem_tasks"][0]["task_ref"] == "module/topic/task_002"
     assert result["problem_tasks"][0]["task_name"] == "Name for task_002"
     assert result["problem_tasks"][0]["errors"] == 1
+
+
+def test_get_final_results_populates_complex_name_from_complex_service():
+    session = _build_session(current_task_index=0, queue=[], ui_state={})
+    session.complex_id = "slug_biology_cell"
+    session.completed_tasks = []
+
+    controller = MagicMock()
+    controller.current_session_id = None
+    controller.current_task_ref = None
+    controller.task_controller = MagicMock()
+    controller.task_controller.current_task = None
+    controller.get_current_session_stats.return_value = {}
+
+    summary = SimpleNamespace(
+        session_id="sess_2",
+        complex_id="slug_biology_cell",
+        user_id="u1",
+        total_iterations=1,
+        tasks_mastered_count=1,
+        tasks_failed_count=0,
+        difficulty_progression=[1.0],
+        total_tasks=1,
+        successful_tasks_count=1,
+        iteration_durations=[],
+    )
+
+    session_manager = MagicMock()
+    session_manager.end_session.return_value = summary
+    session_manager.get_session.return_value = session
+    session_manager.session_repository = MagicMock()
+
+    complex_service = MagicMock()
+    complex_service.get_complex.return_value = SimpleNamespace(name="Биология клетки — контрольный блок")
+
+    api = SessionAPI(
+        session_controller=controller,
+        adaptive_session_manager=session_manager,
+        complex_service=complex_service,
+        storage_service=MagicMock(),
+        statistics_service=MagicMock(),
+    )
+
+    result = api.get_final_results("sess_2")
+
+    assert result is not None
+    assert result["complex_id"] == "slug_biology_cell"
+    assert result["complex_name"] == "Биология клетки — контрольный блок"
+    complex_service.get_complex.assert_any_call("slug_biology_cell")
+
+
+def test_get_final_results_tracks_iteration_durations_unique_tasks_and_resolved_problems():
+    from datetime import datetime, timedelta
+
+    t0 = datetime(2026, 11, 23, 12, 0, 0)
+    session = _build_session(current_task_index=0, queue=[], ui_state={})
+    session.start_time = t0
+    session.end_time = t0 + timedelta(seconds=11)
+    session.total_pause_seconds = 0.0
+    session.iteration_timestamps = {
+        1: {"start": t0, "end": t0 + timedelta(seconds=4)},
+        2: {"start": t0 + timedelta(seconds=4), "end": t0 + timedelta(seconds=8)},
+        3: {"start": t0 + timedelta(seconds=8), "end": t0 + timedelta(seconds=11)},
+    }
+    session.completed_tasks = [
+        SimpleNamespace(task_ref="m/t/task_a", success=False, details={}, timestamp=t0 + timedelta(seconds=2), iteration_index=1, difficulty=1),
+        SimpleNamespace(task_ref="m/t/task_b", success=True, details={}, timestamp=t0 + timedelta(seconds=4), iteration_index=1, difficulty=1),
+        SimpleNamespace(task_ref="m/t/task_a", success=True, details={}, timestamp=t0 + timedelta(seconds=7), iteration_index=2, difficulty=1),
+        SimpleNamespace(task_ref="m/t/task_a", success=True, details={}, timestamp=t0 + timedelta(seconds=10), iteration_index=3, difficulty=2),
+    ]
+
+    summary = SimpleNamespace(
+        session_id="sess_3",
+        complex_id="c3",
+        user_id="u1",
+        total_iterations=3,
+        tasks_mastered_count=2,
+        tasks_failed_count=1,
+        difficulty_progression=[1.0, 1.0, 2.0],
+        total_tasks=4,
+        successful_tasks_count=3,
+        iteration_durations=[4.0, 4.0, 3.0],
+        duration_seconds=11,
+    )
+    api, _, session_manager, storage_service = _build_api(session)
+    session_manager.end_session.return_value = summary
+    storage_service.load_task.return_value = {"task_data": {"meta": {"name": "Задание A"}}}
+
+    result = api.get_final_results("sess_3")
+
+    assert result is not None
+    assert result["unique_tasks_count"] == 2
+    assert result["total_attempts"] == 4
+    assert [it["duration_seconds"] for it in result["iterations"]] == [4, 4, 3]
+    assert len(result["problem_tasks"]) == 1
+    assert result["problem_tasks"][0]["errors"] == 1
+    assert result["problem_tasks"][0]["resolved"] is True
+    assert result["problem_tasks"][0]["resolved_in_iteration"] == 3
+
+

@@ -1165,6 +1165,7 @@ class AdaptiveSessionManager:
             should_add_retry,
         )
 
+        smart_retry_copies = 0
         if should_add_retry:
             logger.info(
                 f"[submit_result] Задание {task_ref} будет добавлено в очередь ретраев: "
@@ -1183,14 +1184,24 @@ class AdaptiveSessionManager:
                     if idx >= 0 and idx not in retry_failed_indices:
                         retry_failed_indices.append(idx)
             is_single_retry = bool(details.get("single_retry_copy", False)) if isinstance(details, dict) else False
-            self._add_failed_task_to_current_queue(
-                session,
-                task_ref,
-                difficulty,
-                failed_question_indices=retry_failed_indices or None,
-                display_mode=retry_display_mode or None,
-                single_retry_copy=is_single_retry,
+            smart_retry_copies = int(
+                self._add_failed_task_to_current_queue(
+                    session,
+                    task_ref,
+                    difficulty,
+                    failed_question_indices=retry_failed_indices or None,
+                    display_mode=retry_display_mode or None,
+                    single_retry_copy=is_single_retry,
+                )
+                or 0
             )
+        if not isinstance(result.details, dict):
+            result.details = {}
+        result.details["smart_retry"] = {
+            "scheduled": smart_retry_copies > 0,
+            "copies_added": smart_retry_copies,
+        }
+        details = result.details
 
         # Логика сохранения failed_subtests перенесена в _process_test_partial_retry
         # и выполняется ДО принятия решения о ретрае.
@@ -1521,7 +1532,7 @@ class AdaptiveSessionManager:
         failed_question_indices: Optional[List[int]] = None,
         display_mode: Optional[str] = None,
         single_retry_copy: bool = False,
-    ) -> None:
+    ) -> int:
         """
         Добавляет ошибочное задание в текущую очередь итерации для повторного выполнения (Smart Retry).
         
@@ -1620,7 +1631,7 @@ class AdaptiveSessionManager:
                 f"[_add_failed_task_to_current_queue] ⚠️ Пропуск Smart Retry для {task_ref}: "
                 f"достигнут лимит копий ({current_copies}/{max_copies})"
             )
-            return
+            return 0
 
         remaining_copies = None
         if max_copies >= 0:
@@ -1668,7 +1679,7 @@ class AdaptiveSessionManager:
                 logger.info(
                     f"[_add_failed_task_to_current_queue] Лимит retry-копий исчерпан для {task_ref}; ничего не добавляем"
                 )
-                return
+                return 0
         
         current_idx = session.current_task_index
         queue_len = len(session.queue)
@@ -1692,6 +1703,7 @@ class AdaptiveSessionManager:
         # Вставляем задания
         idx_shift = 0
         inserted_into_queue = False
+        added_count = 0
         
         for item in tasks_to_add:
             task = item['task']
@@ -1726,6 +1738,7 @@ class AdaptiveSessionManager:
                 insert_pos = min(max(0, insert_pos), len(session.queue))
                 session.queue.insert(insert_pos, task)
                 inserted_into_queue = True
+                added_count += 1
                 
                 # Если вставка произошла ДО конца фазы, сдвигаем индекс конца фазы
                 if insert_pos <= end_of_phase_idx + idx_shift:
@@ -1743,9 +1756,11 @@ class AdaptiveSessionManager:
                      session.queue.insert(target, task)
                 
                 inserted_into_queue = True
+                added_count += 1
                 logger.info(f"[_add_failed_task_to_current_queue] Added 'end_of_phase' retry task {task_ref} (lvl {task.difficulty}) at {target}")
             elif pos_type == 'next_iteration':
                 self._defer_retry_task_for_next_iteration(session, task)
+                added_count += 1
                 logger.info(f"[_add_failed_task_to_current_queue] Deferred 'next_iteration' retry task {task_ref} (lvl {task.difficulty})")
 
         if inserted_into_queue:
@@ -1762,6 +1777,8 @@ class AdaptiveSessionManager:
                 start_idx=current_idx,
                 window_size=local_rebalance_window,
             )
+
+        return added_count
 
     def _get_task_phase(self, task_type: str, difficulty: int, task_ref: Optional[str] = None) -> int:
         """

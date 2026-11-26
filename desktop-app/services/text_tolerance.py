@@ -246,6 +246,28 @@ def get_word_stem(word: str, use_morphology: bool = True) -> str:
     return word_lower
 
 
+def get_effective_max_typos(word: str, max_typos: int = 2) -> int:
+    """
+    Возвращает эффективный порог опечаток с учётом длины эталонного слова:
+    - 1..3 символа (аббревиатуры и короткие термины вроде АТФ/АДФ, ДНК/РНК): 0 опечаток
+    - 4..5 символов (например, Митоз/Мейоз): не более 1 опечатки
+    - 6+ символов: полный настроенный лимит max_typos
+    """
+    try:
+        limit = max(0, int(max_typos))
+    except Exception:
+        limit = 0
+    if limit == 0:
+        return 0
+
+    word_len = len(str(word or "").strip())
+    if word_len <= 3:
+        return 0
+    if word_len <= 5:
+        return min(limit, 1)
+    return limit
+
+
 def check_word_with_typos(user_word: str, correct_word: str, max_typos: int = 2) -> bool:
     """
     Проверяет, совпадает ли слово пользователя с правильным словом с учетом опечаток.
@@ -268,10 +290,14 @@ def check_word_with_typos(user_word: str, correct_word: str, max_typos: int = 2)
     # Точное совпадение
     if user_normalized == correct_normalized:
         return True
-    
+
+    effective_max_typos = get_effective_max_typos(correct_normalized, max_typos)
+    if effective_max_typos <= 0:
+        return False
+
     # Проверяем расстояние Левенштейна
     distance = calculate_levenshtein_distance(user_normalized, correct_normalized)
-    return distance <= max_typos
+    return distance <= effective_max_typos
 
 
 def check_word_with_endings(user_word: str, correct_word: str, 
@@ -305,14 +331,43 @@ def check_word_with_endings(user_word: str, correct_word: str,
     return user_stem == correct_stem
 
 
+def _single_word_matches_with_tolerance(
+    user_word: str,
+    keyword_word: str,
+    config: Dict[str, Any],
+) -> bool:
+    """Проверяет совпадение одного слова с ключевым словом с учётом окончаний и опечаток."""
+    if not user_word or not keyword_word:
+        return False
+
+    if user_word == keyword_word:
+        return True
+
+    if check_word_with_endings(
+        user_word,
+        keyword_word,
+        use_morphology=config['ending_tolerance'].get('use_morphology', True),
+        stemming_chars=config['ending_tolerance'].get('stemming_chars', 3),
+    ):
+        return True
+
+    if config['typo_tolerance'].get('use_levenshtein', True):
+        max_typos = config['typo_tolerance'].get('max_typos_per_word', 2)
+        if check_word_with_typos(user_word, keyword_word, max_typos):
+            return True
+
+    return False
+
+
 def find_keyword_with_tolerance(user_text: str, keyword: str, 
                                config: Optional[Dict[str, Any]] = None) -> bool:
     """
-    Ищет ключевое слово в тексте пользователя с учетом всех толерантностей.
+    Ищет ключевое слово или многословную ключевую фразу в тексте пользователя
+    с учетом всех толерантностей.
     
     Args:
         user_text: Текст от пользователя
-        keyword: Ключевое слово для поиска
+        keyword: Ключевое слово или фраза для поиска
         config: Конфигурация толерантности:
             - typo_tolerance.max_typos_per_word: максимальное количество опечаток
             - typo_tolerance.use_levenshtein: использовать ли расстояние Левенштейна
@@ -321,7 +376,7 @@ def find_keyword_with_tolerance(user_text: str, keyword: str,
             - normalize_yo: нормализовать ли е/ё
     
     Returns:
-        True, если ключевое слово найдено с учетом толерантностей
+        True, если ключевое слово/фраза найдены с учетом толерантностей
     """
     if not user_text or not keyword:
         return False
@@ -343,7 +398,13 @@ def find_keyword_with_tolerance(user_text: str, keyword: str,
     
     if config:
         # Объединяем с настройками по умолчанию
-        merged_config = default_config.copy()
+        merged_config = {
+            'typo_tolerance': dict(default_config['typo_tolerance']),
+            'ending_tolerance': dict(default_config['ending_tolerance']),
+            'normalize_yo': default_config['normalize_yo'],
+            'normalize_layout': default_config['normalize_layout'],
+            'normalize_y_i': default_config['normalize_y_i'],
+        }
         if 'typo_tolerance' in config:
             merged_config['typo_tolerance'].update(config['typo_tolerance'])
         if 'ending_tolerance' in config:
@@ -359,47 +420,51 @@ def find_keyword_with_tolerance(user_text: str, keyword: str,
         config = default_config
     
     # Нормализуем текст и ключевое слово с использованием комплексной нормализации
-    user_text_normalized = user_text.lower().strip()
-    keyword_normalized = keyword.lower().strip()
-    
-    user_text_normalized = normalize_text(
-        user_text_normalized,
-        normalize_yo=config.get('normalize_yo', True),
-        normalize_layout=config.get('normalize_layout', True),
-        normalize_y_i=config.get('normalize_y_i', True)
-    )
-    keyword_normalized = normalize_text(
-        keyword_normalized,
-        normalize_yo=config.get('normalize_yo', True),
-        normalize_layout=config.get('normalize_layout', True),
-        normalize_y_i=config.get('normalize_y_i', True)
-    )
-    
-    # Разбиваем текст на слова (с учетом границ слов)
-    # Используем регулярное выражение для извлечения слов
+    user_text_normalized_base = user_text.lower().strip()
+    keyword_normalized_base = keyword.lower().strip()
     word_pattern = r'\b\w+\b'
-    user_words = re.findall(word_pattern, user_text_normalized, re.UNICODE)
-    
-    # Проверяем каждое слово пользователя
-    for user_word in user_words:
-        # Сначала проверяем точное совпадение
-        if user_word == keyword_normalized:
-            return True
-        
-        # Проверяем с учетом окончаний (морфология/стемминг)
-        if check_word_with_endings(
-            user_word, keyword_normalized,
-            use_morphology=config['ending_tolerance'].get('use_morphology', True),
-            stemming_chars=config['ending_tolerance'].get('stemming_chars', 3)
-        ):
-            return True
-        
-        # Проверяем с учетом опечаток
-        if config['typo_tolerance'].get('use_levenshtein', True):
-            max_typos = config['typo_tolerance'].get('max_typos_per_word', 2)
-            if check_word_with_typos(user_word, keyword_normalized, max_typos):
+
+    def _matches(raw_user: str, raw_kw: str, use_layout: bool) -> bool:
+        user_norm = normalize_text(
+            raw_user,
+            normalize_yo=config.get('normalize_yo', True),
+            normalize_layout=use_layout,
+            normalize_y_i=config.get('normalize_y_i', True),
+        )
+        kw_norm = normalize_text(
+            raw_kw,
+            normalize_yo=config.get('normalize_yo', True),
+            normalize_layout=use_layout,
+            normalize_y_i=config.get('normalize_y_i', True),
+        )
+        user_words = re.findall(word_pattern, user_norm, re.UNICODE)
+        keyword_words = re.findall(word_pattern, kw_norm, re.UNICODE)
+        if not user_words:
+            return False
+
+        # Многословная ключевая фраза: проверяем скользящим окном по подряд идущим словам
+        if len(keyword_words) > 1:
+            phrase_len = len(keyword_words)
+            if len(user_words) < phrase_len:
+                return False
+            for i in range(len(user_words) - phrase_len + 1):
+                if all(
+                    _single_word_matches_with_tolerance(user_words[i + j], keyword_words[j], config)
+                    for j in range(phrase_len)
+                ):
+                    return True
+            return False
+
+        target_word = keyword_words[0] if keyword_words else kw_norm
+        for user_word in user_words:
+            if _single_word_matches_with_tolerance(user_word, target_word, config):
                 return True
-    
+        return False
+
+    if _matches(user_text_normalized_base, keyword_normalized_base, use_layout=False):
+        return True
+    if config.get('normalize_layout', True):
+        return _matches(user_text_normalized_base, keyword_normalized_base, use_layout=True)
     return False
 
 

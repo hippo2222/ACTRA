@@ -99,7 +99,30 @@ class ComplexSessionController:
         content = task_data.get("content") or {}
         if isinstance(content, dict):
             content = dict(content)
-            filtered_q = _filter_question_list(content.get("questions") or [])
+            raw_content_questions = content.get("questions") or []
+            filtered_q = _filter_question_list(raw_content_questions)
+            if (
+                task_type == "open_answer"
+                and isinstance(raw_content_questions, list)
+                and raw_content_questions
+            ):
+                for q_item in filtered_q:
+                    if isinstance(q_item, dict) and q_item.get("_partial_retry_original_index") is not None:
+                        q_item["original_step_number"] = int(q_item["_partial_retry_original_index"]) + 1
+                if str(content.get("display_mode") or "").strip().lower() == "sequential":
+                    first_failed = min(failed_index_set)
+                    retry_context_steps = []
+                    for orig_i, orig_q in enumerate(raw_content_questions):
+                        if orig_i < first_failed and orig_i not in failed_index_set and isinstance(orig_q, dict):
+                            retry_context_steps.append({
+                                "step_number": orig_i + 1,
+                                "id": str(orig_q.get("id") or f"q_{orig_i + 1}"),
+                                "question": orig_q.get("question") or "",
+                                "reference_answer": orig_q.get("reference_answer") or "",
+                            })
+                    if retry_context_steps:
+                        content["retry_context_steps"] = retry_context_steps
+                    content["original_total_steps"] = len(raw_content_questions)
             content["questions"] = filtered_q
             if task_type == "open_answer" and filtered_q and isinstance(filtered_q[0], dict):
                 content["question"] = filtered_q[0].get("question") or content.get("question")
