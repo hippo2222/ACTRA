@@ -166,7 +166,7 @@
 
     const header = _createEl(
       "div",
-      "text-xs font-semibold uppercase tracking-wide text-text-muted dark:text-text-muted",
+      "text-xs font-semibold text-text-muted dark:text-text-muted",
       wt("metadata.extra_materials", "Доп. материалы")
     );
     card.appendChild(header);
@@ -292,7 +292,7 @@
     );
     const promptLabel = _createEl(
       "label",
-      "text-xs font-semibold uppercase tracking-wide text-text-muted dark:text-text-muted",
+      "text-xs font-semibold text-text-muted dark:text-text-muted",
       wt("metadata.question_instruction", "Вопрос / инструкция")
     );
     promptLabel.setAttribute("for", "taskmeta-prompt");
@@ -343,7 +343,7 @@
     );
     const thresholdHead = _createEl(
       "div",
-      "flex flex-col gap-1 text-xs uppercase tracking-wide text-text-muted dark:text-text-muted",
+      "flex flex-col gap-1 text-xs text-text-muted dark:text-text-muted",
       ""
     );
     thresholdHead.appendChild(
@@ -444,7 +444,7 @@
 
     const additionalHeader = _createEl(
       "div",
-      "flex flex-col gap-1 text-xs uppercase tracking-wide text-text-muted dark:text-text-muted",
+      "flex flex-col gap-1 text-xs text-text-muted dark:text-text-muted",
       ""
     );
     additionalHeader.appendChild(
@@ -465,7 +465,7 @@
     );
     const typeLabel = _createEl(
       "div",
-      "text-xs font-semibold uppercase tracking-wide text-text-muted dark:text-text-muted",
+      "text-xs font-semibold text-text-muted dark:text-text-muted",
       wt("metadata.format", "Формат")
     );
 

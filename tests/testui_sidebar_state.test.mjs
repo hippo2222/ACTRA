@@ -89,4 +89,53 @@ describe("TestUI sidebar states", () => {
     expect(items[1]?.className || "").toContain("border-warning-light");
     expect(items[1]?.className || "").toContain("bg-warning-lighter");
   });
+
+  it("renders collapsible sidebar legend, explicit answered progress, and question counter in TestUI.web (Wave 3A)", () => {
+    document.body.innerHTML = '<div id="testui-root"></div>';
+    window.eval(loadScript("frontend/TestUI/testui-core.js"));
+    window.eval(loadScript("frontend/TestUI/TestUI.question.js"));
+    const TestUIRuntime = window.eval(loadScript("frontend/TestUI/TestUI.web.js") + "\nTestUI;");
+
+    const root = document.getElementById("testui-root");
+    TestUIRuntime.render(root, {
+      task_data: {
+        type: "test",
+        content: {
+          test_type: "single_choice",
+          questions: [
+            { id: "q1", text: "Первый вопрос", answers: [{ text: "A", correct: true }, { text: "B", correct: false }] },
+            { id: "q2", text: "Второй вопрос", answers: [{ text: "C", correct: true }, { text: "D", correct: false }] },
+          ],
+        },
+      },
+    });
+
+    const counter = root.querySelector('[data-testui="question-counter"]');
+    expect(counter).toBeTruthy();
+    expect(counter.textContent).toBe("Вопрос 1 из 2");
+
+    const progressEl = root.querySelector("#testui-sidebar-progress");
+    expect(progressEl).toBeTruthy();
+    expect(progressEl.textContent).toBe("Отвечено: 0/2");
+
+    const legend = root.querySelector('details[data-testui="sidebar-legend"]');
+    expect(legend).toBeTruthy();
+    expect(legend.open).toBe(false);
+
+    const reviewLegendItems = Array.from(root.querySelectorAll('[data-testui-legend="review"]'));
+    expect(reviewLegendItems.length).toBe(2);
+    expect(reviewLegendItems.every((el) => el.classList.contains("hidden"))).toBe(true);
+
+    // Reveal review legend items after feedback is applied
+    TestUIRuntime.applyCheckFeedback({
+      success: false,
+      details: {
+        per_question_ui: {
+          q1: { status: "incorrect", correct_option_ids: [0], user_option_ids: [1] },
+          q2: { status: "correct", correct_option_ids: [0], user_option_ids: [0] },
+        },
+      },
+    });
+    expect(reviewLegendItems.every((el) => !el.classList.contains("hidden"))).toBe(true);
+  });
 });

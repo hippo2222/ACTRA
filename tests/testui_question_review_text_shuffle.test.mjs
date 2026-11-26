@@ -66,4 +66,42 @@ describe("TestUI text choice review with shuffled answers", () => {
     expect(untouchedWrongRow?.textContent).not.toContain("Ваш выбор");
     expect(untouchedWrongRow?.textContent).not.toContain("Правильный");
   });
+
+  it("renders seamless L2 typo diff without horizontal padding or border breaks", () => {
+    const main = document.createElement("div");
+    document.body.appendChild(main);
+
+    const state = {
+      questions: [{ id: "q1", text: "Деление ядра соматической клетки?", index: 0 }],
+      rawQuestions: [
+        {
+          id: "q1",
+          text: "Деление ядра соматической клетки?",
+          answers: [{ text: "Митоз", correct: true }],
+        },
+      ],
+      currentIndex: 0,
+      answers: { q1: "Митаз" },
+      selections: { q1: true },
+      questionResults: {
+        q1: {
+          status: "correct",
+          tolerance_type: "typo",
+          details: { reference_answer: "Митоз", user_answer: "Митаз" },
+        },
+      },
+      flags: {},
+      isOpenMode: true,
+      mode: "review",
+    };
+
+    const renderer = window.TestUIQuestion.createQuestionRenderer(state, main);
+    renderer.renderQuestionView();
+
+    const diffMark = main.querySelector('mark[data-testui="l2-reference-diff"]');
+    expect(diffMark).toBeTruthy();
+    expect(diffMark.textContent).toBe("о");
+    expect(diffMark.className).not.toContain("px-1");
+    expect(diffMark.className).not.toContain("border");
+  });
 });

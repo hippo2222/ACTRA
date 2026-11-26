@@ -28,105 +28,80 @@
         </div>
 
         <div class="s2-toolbar-actions">
-          <button id="pause-btn-inline" class="s2-btn s2-ghost-btn s2-toolbar-action-btn" type="button" data-i18n="s2.btn_pause">Пауза</button>
           <button id="finish-complex-btn-inline" class="s2-btn s2-danger-btn s2-toolbar-action-btn" type="button" data-i18n="s2.btn_finish">Завершить комплекс</button>
-          <div id="toolbar-menu-wrap" class="s2-menu-wrap">
-            <button
-              id="toolbar-menu-btn"
-              class="s2-btn s2-menu-btn"
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded="false"
-              aria-controls="toolbar-menu-panel"
-              aria-label="Дополнительные действия"
-              data-i18n-aria="s2.menu_aria"
-            >
-              <span class="material-symbols-outlined" aria-hidden="true">more_horiz</span>
-            </button>
-
-            <div id="toolbar-menu-panel" class="s2-menu-panel hidden" role="menu" aria-hidden="true">
-              <button id="pause-btn" class="s2-menu-item" type="button" role="menuitem" data-i18n="s2.menu_pause">Поставить на паузу</button>
-              <button id="finish-complex-btn" class="s2-menu-item s2-menu-item--danger" type="button" role="menuitem" data-i18n="s2.btn_finish">Завершить комплекс</button>
-            </div>
-          </div>
         </div>
       </header>
 
       <div class="s2-main-stage">
       <main id="s2-main" class="s2-main">
-        <section class="s2-panel s2-result-panel" aria-labelledby="result-heading">
-          <div class="s2-result-head">
-            <div class="s2-result-copy">
-              <p class="s2-eyebrow" data-i18n="s2.eyebrow_result">Результат</p>
+        <section class="s2-panel s2-hero-card" aria-labelledby="result-heading">
+          <div class="s2-result-panel">
+            <div class="s2-result-head">
+              <div class="s2-result-copy">
+                <p class="s2-eyebrow" data-i18n="s2.eyebrow_result">Результат</p>
 
-              <div class="s2-hero-line">
-                <div class="s2-score-stack">
-                  <h1 id="result-heading" class="s2-score-line">
-                    <span id="stat-success-rate">—</span>
-                  </h1>
+                <div class="s2-hero-line">
+                  <div class="s2-score-stack">
+                    <h1 id="result-heading" class="s2-score-line">
+                      <span id="stat-success-rate">—</span>
+                    </h1>
+                  </div>
+                </div>
+
+                <p id="hero-summary" class="s2-hero-summary" data-i18n="s2.hero_loading">Короткая сводка появится сразу после загрузки.</p>
+              </div>
+            </div>
+
+            <div class="s2-result-footer">
+              <div class="s2-progress-block">
+                <div class="s2-progress-track" aria-hidden="true">
+                  <div id="progress-success-bar" class="s2-progress-bar s2-progress-bar--success"></div>
+                  <div id="progress-failed-bar" class="s2-progress-bar s2-progress-bar--error"></div>
+                </div>
+
+                <div class="s2-progress-counts">
+                  <span class="s2-count-chip s2-count-chip--success"><strong id="hero-success-count">—</strong> <span data-i18n="s2.correct_label">верно</span></span>
+                  <span id="hero-failed-chip" class="s2-count-chip s2-count-chip--error"><strong id="hero-failed-count">—</strong> <span data-i18n="s2.errors_label">ошибок</span></span>
                 </div>
               </div>
 
-              <p id="hero-summary" class="s2-hero-summary" data-i18n="s2.hero_loading">Короткая сводка появится сразу после загрузки.</p>
+              <div class="s2-meta-strip" aria-label="Контекст итерации" data-i18n-aria="s2.meta_aria">
+                <span class="s2-meta-inline"><span class="s2-meta-pill-label" data-i18n="s2.meta_tasks">Задачи</span><strong id="stat-total-tasks">—</strong></span>
+                <span class="s2-meta-inline"><span class="s2-meta-pill-label" data-i18n="s2.meta_difficulty">Сложность</span><strong id="stat-difficulty">—</strong></span>
+                <span class="s2-meta-inline"><span class="s2-meta-pill-label" data-i18n="s2.meta_time">Время</span><strong id="stat-iteration-time">—</strong></span>
+              </div>
             </div>
           </div>
 
-          <div class="s2-result-footer">
-            <div class="s2-progress-block">
-              <div class="s2-progress-track" aria-hidden="true">
-                <div id="progress-success-bar" class="s2-progress-bar s2-progress-bar--success"></div>
-                <div id="progress-failed-bar" class="s2-progress-bar s2-progress-bar--error"></div>
-              </div>
-
-              <div class="s2-progress-counts">
-                <span class="s2-count-chip s2-count-chip--success"><strong id="hero-success-count">—</strong> <span data-i18n="s2.correct_label">верно</span></span>
-                <span id="hero-failed-chip" class="s2-count-chip s2-count-chip--error"><strong id="hero-failed-count">—</strong> <span data-i18n="s2.errors_label">ошибок</span></span>
-              </div>
+          <div class="s2-action-panel">
+            <div class="s2-action-copy-wrap">
+              <p class="s2-eyebrow" data-i18n="s2.eyebrow_next_step">Следующий шаг</p>
+              <h2 id="recommendation-title" class="s2-action-title">—</h2>
+              <p id="recommendation-copy" class="s2-action-copy">—</p>
             </div>
 
-            <div class="s2-meta-strip" aria-label="Контекст итерации" data-i18n-aria="s2.meta_aria">
-              <span class="s2-meta-inline"><span class="s2-meta-pill-label" data-i18n="s2.meta_tasks">Задачи</span><strong id="stat-total-tasks">—</strong></span>
-              <span class="s2-meta-inline"><span class="s2-meta-pill-label" data-i18n="s2.meta_difficulty">Сложность</span><strong id="stat-difficulty">—</strong></span>
-              <span class="s2-meta-inline"><span class="s2-meta-pill-label" data-i18n="s2.meta_time">Время</span><strong id="stat-iteration-time">—</strong></span>
+            <div class="s2-action-buttons">
+              <button
+                id="continue-btn"
+                class="s2-btn s2-primary-btn s2-cta-primary"
+                type="button"
+                aria-label="К следующей итерации"
+                data-i18n-aria="s2.continue_btn_aria"
+              >
+                <span id="continue-btn-label" class="truncate" data-i18n="s2.continue_btn_label">К следующей итерации</span>
+              </button>
+
+              <button
+                id="to-complex-list-btn"
+                class="s2-btn s2-ghost-btn s2-cta-secondary"
+                type="button"
+                aria-label="Сделать паузу"
+                data-i18n-aria="s2.pause_cta"
+              >
+                <span class="truncate" data-i18n="s2.pause_cta">Сделать паузу</span>
+              </button>
             </div>
           </div>
-
-        </section>
-
-        <section class="s2-panel s2-action-panel">
-          <article
-            id="continue-btn"
-            class="s2-action-card s2-action-card--next"
-            role="button"
-            tabindex="0"
-            aria-label="К следующей итерации"
-          data-i18n-aria="s2.continue_btn_aria"
-          >
-            <p class="s2-eyebrow" data-i18n="s2.eyebrow_next_step">Следующий шаг</p>
-            <h2 id="recommendation-title" class="s2-action-title">—</h2>
-            <p id="recommendation-copy" class="s2-action-copy">—</p>
-            <div class="s2-next-cta" aria-hidden="true">
-              <span id="continue-btn-label" class="truncate s2-next-cta-text" data-i18n="s2.continue_btn_label">К следующей итерации</span>
-            </div>
-          </article>
-
-          <article
-            id="to-complex-list-btn"
-            class="s2-action-card s2-action-card--pause"
-            role="button"
-            tabindex="0"
-            aria-label="Сделать паузу"
-            data-i18n-aria="s2.pause_cta"
-          >
-            <p class="s2-eyebrow" data-i18n="s2.eyebrow_pause">Пауза</p>
-            <h2 class="s2-action-title" data-i18n="s2.pause_action_title">Сделать паузу</h2>
-            <p class="s2-action-copy" data-i18n="s2.pause_action_copy">Вы можете приостановить сессию и вернуться к ней позже.</p>
-            <div class="s2-next-cta" aria-hidden="true">
-              <span class="truncate s2-next-cta-text" data-i18n="s2.pause_cta">Сделать паузу</span>
-            </div>
-          </article>
-
-          <p id="next-step-hint" class="s2-action-hint w-full text-center text-xs text-text-secondary mt-2"></p>
         </section>
 
         <section id="result-review-panel" class="s2-result-review hidden" aria-hidden="true">
@@ -212,6 +187,6 @@
   <script src="/assets/ThemeSwitcherUI.js"></script>
   <script src="/assets/ConnectionMonitor.js"></script>
   <script src="/OpenAnswerUI/OpenAnswerUI.web.js?v=20260402-s2lightbox1"></script>
-  <script src="/assets/s2-results.js?v=20260727-diffoverlay2"></script>
+  <script src="/assets/s2-results.js?v=20261111-phase1"></script>
 </body>
 </html>

@@ -48,11 +48,15 @@
 
     let _canvas = null, _ctx = null, _raf = null;
 
-    function _ensureCanvas() {
-        if (_canvas && _canvas.parentNode) return;
+    function _ensureCanvas(zIndex) {
+        const resolvedZ = zIndex != null ? String(zIndex) : '9999';
+        if (_canvas && _canvas.parentNode) {
+            _canvas.style.zIndex = resolvedZ;
+            return;
+        }
         _canvas = document.createElement('canvas');
         _canvas.style.cssText =
-            'position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:9999;';
+            'position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:' + resolvedZ + ';';
         document.body.appendChild(_canvas);
         _ctx = _canvas.getContext('2d');
     }
@@ -78,7 +82,7 @@
             ? opts.origins
             : [{ particleCount: count, originX: originX, originY: originY, baseAngle: baseAngle }];
 
-        _ensureCanvas();
+        _ensureCanvas(opts.zIndex);
         const dpr = window.devicePixelRatio || 1;
         _canvas.width = window.innerWidth * dpr;
         _canvas.height = window.innerHeight * dpr;
@@ -314,6 +318,7 @@
                     duration: 1900,
                     sizeMultiplier: 1.95,
                     speedMultiplier: 1.22,
+                    zIndex: opts.zIndex,
                 });
             }, 360);
         }

@@ -86,7 +86,7 @@ describe("TestUI image-option lightbox", () => {
     renderer.renderQuestionView();
 
     const openViewerButton = main.querySelector(
-      'button[aria-label="Open image viewer"]'
+      'button[data-testui="image-option-zoom"][aria-label="Увеличить изображение"]'
     );
     expect(openViewerButton).toBeTruthy();
     expect(openViewerButton.parentElement?.querySelector("img")).toBeTruthy();

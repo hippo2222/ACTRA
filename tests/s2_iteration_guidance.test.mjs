@@ -179,9 +179,7 @@ describe("S2 iteration guidance", () => {
     expect(document.querySelector("#to-complex-list-btn .truncate").textContent).toBe(
       "Сделать паузу",
     );
-    expect(document.getElementById("next-step-hint").textContent).toBe(
-      "Следующий шаг — новая итерация в этой же сессии.",
-    );
+    expect(document.getElementById("next-step-hint")).toBeNull();
   });
 
   it("renders iteration time from duration_seconds", async () => {
@@ -240,7 +238,7 @@ describe("S2 iteration guidance", () => {
     ).toBe(false);
   });
 
-  it("shows a positive empty state and hides the review trigger when there are no failures", async () => {
+  it("hides the review panel and review trigger completely when there are no failures", async () => {
     const cleanTasks = [
       createIterationTask(1, { success: true, user_answer: "Correct 1" }),
       createIterationTask(2, { success: true, user_answer: "Correct 2" }),
@@ -259,8 +257,11 @@ describe("S2 iteration guidance", () => {
     });
 
     expect(
+      dom.window.document.getElementById("result-review-panel").classList.contains("hidden"),
+    ).toBe(true);
+    expect(
       dom.window.document.querySelector("#review-inline .s2-review-empty"),
-    ).not.toBeNull();
+    ).toBeNull();
     expect(
       dom.window.document.getElementById("review-btn").classList.contains("hidden"),
     ).toBe(true);

@@ -466,6 +466,37 @@ describe("SessionControls UI-state autosave", () => {
     expect(document.querySelector(".s1-toolbar")?.hasAttribute("data-force-submit-active")).toBe(false);
   });
 
+  it("applies and clears data-force-submit-active on #s1-action-bar when check button lives there", async () => {
+    document.body.innerHTML = `
+      <header class="s1-toolbar">
+        <div class="s1-toolbar-actions">
+          <div class="s1-progress-cluster"></div>
+          <div class="s1-toolbar-primary"></div>
+        </div>
+      </header>
+      <div id="task-content"></div>
+      <div id="s1-action-bar">
+        <button id="check-answer-btn" type="button"><span class="truncate">Проверить</span></button>
+        <button id="next-task-btn" type="button" class="hidden"></button>
+      </div>
+      <div id="result-box"></div>
+      <button id="finish-complex-btn" type="button"></button>
+      <button id="back-to-complexes-btn" type="button"></button>
+    `;
+    taskRendererRef.getCurrentEffectiveTaskType.mockReturnValue("test");
+    taskRendererRef.getRawTaskType.mockReturnValue("test");
+
+    SessionControls.handleCheckAnswerClick(new MouseEvent("click", { bubbles: true }));
+
+    expect(document.getElementById("s1-action-bar")?.getAttribute("data-force-submit-active")).toBe("true");
+    expect(document.querySelector(".s1-toolbar")?.getAttribute("data-force-submit-active")).toBe("true");
+
+    await vi.advanceTimersByTimeAsync(6000);
+
+    expect(document.getElementById("s1-action-bar")?.hasAttribute("data-force-submit-active")).toBe(false);
+    expect(document.querySelector(".s1-toolbar")?.hasAttribute("data-force-submit-active")).toBe(false);
+  });
+
   it("submits an incomplete test on the second click while the force-submit window is active", async () => {
     taskRendererRef.getCurrentEffectiveTaskType.mockReturnValue("test");
     taskRendererRef.getRawTaskType.mockReturnValue("test");

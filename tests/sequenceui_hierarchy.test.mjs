@@ -105,8 +105,38 @@ describe("SequenceUI hierarchy helpers", () => {
   });
 });
 
+function buildGroupedHierarchyTask({ difficulty = 1 } = {}) {
+  const elements = [
+    { id: "elem_1", text: "Atelectasis" },
+    { id: "elem_2", text: "Obstructive" },
+    { id: "elem_3", text: "Compressive" },
+    { id: "elem_4", text: "Foreign body" },
+    { id: "elem_5", text: "Mucus plug" },
+    { id: "elem_6", text: "Tumor" },
+    { id: "elem_7", text: "Pleural effusion" },
+  ];
+  const content = {
+    prompt: "Classify the findings",
+    display_mode: "hierarchy",
+    color_differentiation: true,
+    elements,
+    levels: [
+      { level_id: "t1", label: "Causes", blocks: ["elem_1"] },
+      { level_id: "t2", label: "Types", blocks: ["elem_2", "elem_3", "elem_4", "elem_5", "elem_6", "elem_7"] },
+    ],
+    nodes: [
+      { node_id: "n1", level_id: "t1", parent_id: null, slots: ["elem_1"] },
+      { node_id: "n2", level_id: "t2", parent_id: "n1", slots: ["elem_2", "elem_3", "elem_4"] },
+      { node_id: "n3", level_id: "t2", parent_id: "n1", slots: ["elem_5", "elem_6", "elem_7"] },
+    ],
+    requires_level_names: difficulty === 2,
+    settings: { difficulty, shuffle_elements: false, display_mode: "hierarchy" },
+  };
+  return { task_data: { content, settings: content.settings } };
+}
+
 describe("SequenceUI hierarchy mode - difficulty 1", () => {
-  it("renders the tier skeleton, node cards and tier tabs with remaining counts", () => {
+  it("renders a flat ungrouped pool for compact <=6 card L1 trees without tier tabs or tier dimming", () => {
     renderHierarchy({ colorDifferentiation: true });
 
     expect(document.querySelector('[data-sequenceui="hierarchy-shell"]')).not.toBeNull();
@@ -118,22 +148,37 @@ describe("SequenceUI hierarchy mode - difficulty 1", () => {
     // n2 is a leaf container-group with two slots, n1 and n3 have one slot each.
     expect(document.querySelectorAll('[data-sequenceui-slot="true"]')).toHaveLength(4);
 
+    // Compact L1 trees (<=6 elements, <5 levels) keep all cards visible in a flat pool.
+    expect(document.querySelectorAll('[data-sequenceui="available-tier-tab"]')).toHaveLength(0);
+    const visible = document.querySelectorAll('[data-sequenceui="available-item"]');
+    expect(visible).toHaveLength(4);
+    expect(visible[0].textContent).toContain("Atelectasis");
+
+    // Cross-tier placement works freely when ungrouped, and selecting a card does not dim other tiers.
+    visible[0].click();
+    expect(document.querySelector(".seqh-shell").classList.contains("seqh-focusing")).toBe(false);
+    const inst = instance();
+    inst.placeElementIntoLevel(1, 0, "elem_1");
+    expect(inst.getUserAnswerPayload().nodes[1].blocks).toEqual(["elem_1"]);
+  });
+
+  it("renders grouped tier tabs when elements >= 7 and updates remaining counts", () => {
+    SequenceUI.render(document.getElementById("seq-root"), buildGroupedHierarchyTask());
+
     const tabs = document.querySelectorAll('[data-sequenceui="available-tier-tab"]');
     expect(tabs).toHaveLength(2);
     expect(tabs[0].querySelector(".seqh-tab__count").textContent).toBe("1");
-    expect(tabs[1].querySelector(".seqh-tab__count").textContent).toBe("3");
+    expect(tabs[1].querySelector(".seqh-tab__count").textContent).toBe("6");
 
-    // Only the cards of the active tier are listed.
     const visible = document.querySelectorAll('[data-sequenceui="available-item"]');
     expect(visible).toHaveLength(1);
     expect(visible[0].textContent).toContain("Atelectasis");
   });
 
-  it("serializes nodes with skeleton ids and parents after placing cards on their own tier", () => {
-    renderHierarchy();
+  it("serializes nodes with skeleton ids and parents and auto-advances active grouped tab", () => {
+    SequenceUI.render(document.getElementById("seq-root"), buildGroupedHierarchyTask());
     const inst = instance();
     inst.placeElementIntoLevel(0, 0, "elem_1");
-    // After the first tier is exhausted the active tab advances to the next unfinished tier.
     expect(
       document.querySelector('[data-sequenceui="available-tier-tab"].is-active').dataset.tierId
     ).toBe("t2");
@@ -149,8 +194,8 @@ describe("SequenceUI hierarchy mode - difficulty 1", () => {
     expect(payload.levels[1].blocks).toEqual(["elem_3"]);
   });
 
-  it("rejects dropping a card on a node of another tier and shows a hint", () => {
-    renderHierarchy();
+  it("rejects dropping a card on a node of another tier in grouped mode and shows a hint", () => {
+    SequenceUI.render(document.getElementById("seq-root"), buildGroupedHierarchyTask());
     const inst = instance();
     inst.placeElementIntoLevel(1, 0, "elem_1");
 
@@ -160,8 +205,8 @@ describe("SequenceUI hierarchy mode - difficulty 1", () => {
     expect(hint.textContent).toContain("Causes");
   });
 
-  it("dims nodes of other tiers while a card is selected", () => {
-    renderHierarchy();
+  it("dims nodes of other tiers while a card is selected in grouped mode", () => {
+    SequenceUI.render(document.getElementById("seq-root"), buildGroupedHierarchyTask());
     document.querySelector('[data-sequenceui="available-item"]').click();
 
     expect(document.querySelector(".seqh-shell").classList.contains("seqh-focusing")).toBe(true);
@@ -270,32 +315,40 @@ describe("SequenceUI hierarchy mode - difficulty 1", () => {
     const debriefTitle = document.querySelector('[data-sequenceui="comparison-status"]');
     expect(debriefTitle.textContent).toContain("Разбор решения");
 
-    // 3. n2 slot 2 was omitted by student -> rendered as .seqh-slot--missed
+    // 3. n2 slot 2 was omitted by student -> rendered as sibling element-slot card <button disabled class="... seqh-slot--missed">
     const missedSlot = document.querySelector('.seqh-node[data-node-id="n2"] .seqh-slot--missed');
     expect(missedSlot).not.toBeNull();
+    expect(missedSlot.tagName).toBe("BUTTON");
+    expect(missedSlot.disabled).toBe(true);
+    expect(missedSlot.classList.contains("seq-slot-target")).toBe(true);
+    expect(missedSlot.querySelector(".material-symbols-outlined")?.textContent).toBe("add_circle");
     expect(missedSlot.textContent).toContain("Пропущен этап");
     expect(missedSlot.textContent).toContain("Foreign body");
 
-    // 4. n3 was filled with wrong element (student placed elem_3, expected elem_4) -> rendered as .seqh-slot--incorrect
+    // 4. n3 was filled with wrong element (student placed elem_3, expected elem_4) -> rendered as sibling element card <button disabled class="... seqh-slot--incorrect">
     const incorrectSlot = document.querySelector('.seqh-node[data-node-id="n3"] .seqh-slot--incorrect');
     expect(incorrectSlot).not.toBeNull();
+    expect(incorrectSlot.tagName).toBe("BUTTON");
+    expect(incorrectSlot.disabled).toBe(true);
+    expect(incorrectSlot.classList.contains("seq-element-entry")).toBe(true);
+    expect(incorrectSlot.classList.contains("seq-placed-item")).toBe(true);
     expect(incorrectSlot.textContent).toContain("Compressive");
     expect(incorrectSlot.textContent).toContain("Foreign body");
-    expect(incorrectSlot.querySelector(".line-through").textContent).toContain("Compressive");
+    expect(incorrectSlot.querySelector(".line-through")).toBeNull();
   });
 });
 
 describe("SequenceUI hierarchy mode - difficulty 2", () => {
-  it("hides tier names, lets the learner type them, and validates before submit", () => {
-    renderHierarchy({ difficulty: 2 });
+  it("hides tier names, uses flat ungrouped pool, lets the learner type names, and validates before submit", () => {
+    SequenceUI.render(document.getElementById("seq-root"), buildGroupedHierarchyTask({ difficulty: 2 }));
 
     const inputs = document.querySelectorAll(".seqh-tier__input");
     expect(inputs).toHaveLength(2);
     expect(inputs[0].value).toBe("");
     expect(document.body.textContent).not.toContain("Causes");
-    // Neutral tab titles must not leak the real tier names.
-    const tabLabels = Array.from(document.querySelectorAll(".seqh-tab__label")).map((el) => el.textContent);
-    expect(tabLabels.join("|")).not.toContain("Causes");
+    // L2 stays flat/ungrouped even for >=7 cards so tier grouping never leaks structure.
+    expect(document.querySelectorAll('[data-sequenceui="available-tier-tab"]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-sequenceui="available-item"]')).toHaveLength(7);
 
     const inst = instance();
     inst.placeElementIntoLevel(0, 0, "elem_1");
@@ -307,8 +360,6 @@ describe("SequenceUI hierarchy mode - difficulty 2", () => {
 
     expect(inst.validateBeforeSubmit().valid).toBe(true);
     expect(inst.getUserAnswerPayload().levels[0].level_name).toBe("My causes");
-    // The typed name is reflected in the tab title in real time.
-    expect(document.querySelector(".seqh-tab__label").textContent).toContain("My causes");
   });
 });
 
@@ -429,17 +480,20 @@ describe("SequenceUI hierarchy Stage 1 deep fixes", () => {
     const tabs = document.querySelector(".seqh-tabs");
     expect(tabs.classList.contains("hidden")).toBe(true);
 
-    // Accordion headers must be rendered for all 5 tiers
+    // Accordion headers must be rendered for all 5 tiers with unified Arabic 1–5 numbering
     const headers = document.querySelectorAll('[data-sequenceui="available-tier-header"]');
     expect(headers).toHaveLength(5);
-    expect(headers[0].textContent).toContain("I.");
-    expect(headers[0].textContent).toContain("Tier One");
-    expect(headers[4].textContent).toContain("V.");
-    expect(headers[4].textContent).toContain("Tier Five");
+    expect(headers[0].querySelector(".seqh-pool-group__index").textContent).toBe("1.");
+    expect(headers[0].querySelector(".seqh-pool-group__title").textContent).toBe("Tier One");
+    expect(headers[4].querySelector(".seqh-pool-group__index").textContent).toBe("5.");
+    expect(headers[4].querySelector(".seqh-pool-group__title").textContent).toBe("Tier Five");
+
+    // Only the first incomplete tier starts expanded; tiers 2–5 start collapsed
+    expect(document.querySelector('.seqh-pool-group[data-tier-id="lvl_1"]').classList.contains("is-collapsed")).toBe(false);
+    expect(document.querySelector('.seqh-pool-group[data-tier-id="lvl_2"]').classList.contains("is-collapsed")).toBe(true);
+    expect(document.querySelector('.seqh-pool-group[data-tier-id="lvl_5"]').classList.contains("is-collapsed")).toBe(true);
 
     // Clicking a header toggles its collapse state
-    expect(document.querySelector('.seqh-pool-group[data-tier-id="lvl_1"]').classList.contains("is-collapsed")).toBe(false);
-
     headers[0].click();
     expect(document.querySelector('.seqh-pool-group[data-tier-id="lvl_1"]').classList.contains("is-collapsed")).toBe(true);
 
@@ -539,15 +593,14 @@ describe("SequenceUI Stage 3: 2D Columns, Headers, and Anti-Matryoshka", () => {
     expect(lanes[1].dataset.colIdx).toBe("1");
     expect(lanes[0].style.gridRow).toBe("1 / -1");
 
-    // 2 Column headers in gridRow: 1 with Roman numerals and titles
+    // 2 Column headers in gridRow: 1 without Roman column badge noise
     const headers = document.querySelectorAll(".seqh-col-header-cell");
     expect(headers).toHaveLength(2);
     expect(headers[0].style.gridRow).toBe("1");
-    expect(headers[0].textContent).toContain("I");
     expect(headers[0].textContent).toContain("Пневмоторакс");
     expect(headers[1].style.gridRow).toBe("1");
-    expect(headers[1].textContent).toContain("II");
     expect(headers[1].textContent).toContain("Обтурационный ателектаз");
+    expect(document.querySelectorAll(".seqh-col-badge")).toHaveLength(0);
 
     // Tier cells and bands shifted down by 1 (to row 2 and 3)
     const tierCells = document.querySelectorAll(".seqh-tier-cell");
@@ -555,36 +608,27 @@ describe("SequenceUI Stage 3: 2D Columns, Headers, and Anti-Matryoshka", () => {
     expect(tierCells[1].style.gridRow).toBe("3");
   });
 
-  it("renders column tags and column accents on node cards", () => {
+  it("omits redundant column tags inside node cards when column headers are shown while keeping colIdx accents", () => {
     const container = document.getElementById("seq-root");
     SequenceUI.render(container, buildTable51Task());
 
     const cards = document.querySelectorAll(".seqh-node");
     expect(cards).toHaveLength(4);
 
-    // Cards in column 0 (Pneumothorax)
+    // Cards in column 0 (Pneumothorax) & column 1 (Atelectasis) preserve colIdx accents without repeating column pills
     expect(cards[0].dataset.colIdx).toBe("0");
     expect(cards[1].dataset.colIdx).toBe("0");
-    const tag0 = cards[0].querySelector(".seqh-node__col-tag");
-    expect(tag0).not.toBeNull();
-    expect(tag0.textContent).toContain("• I · Пневмоторакс");
-
-    // Cards in column 1 (Atelectasis)
     expect(cards[2].dataset.colIdx).toBe("1");
     expect(cards[3].dataset.colIdx).toBe("1");
-    const tag1 = cards[2].querySelector(".seqh-node__col-tag");
-    expect(tag1).not.toBeNull();
-    expect(tag1.textContent).toContain("• II · Обтурационный ателектаз");
+    expect(document.querySelectorAll(".seqh-node__col-tag")).toHaveLength(0);
   });
 
-  it("draws vertical stems connecting column headers down to root cards", () => {
+  it("omits vertical connector stems and links in pure linear comparison tables", () => {
     const container = document.getElementById("seq-root");
     SequenceUI.render(container, buildTable51Task());
 
-    const stems = document.querySelectorAll(".seqh-link--col-stem");
-    expect(stems).toHaveLength(2);
-    expect(stems[0].dataset.childId).toBe("node_p1");
-    expect(stems[1].dataset.childId).toBe("node_a1");
+    expect(document.querySelectorAll(".seqh-link--col-stem")).toHaveLength(0);
+    expect(document.querySelectorAll(".seqh-link")).toHaveLength(0);
   });
 
   it("serializes column_title in getUserAnswerPayload for backend evaluation matching", () => {
@@ -599,5 +643,261 @@ describe("SequenceUI Stage 3: 2D Columns, Headers, and Anti-Matryoshka", () => {
     expect(payload.nodes[1].column_title).toBe("Пневмоторакс");
     expect(payload.nodes[2].column_title).toBe("Обтурационный ателектаз");
     expect(payload.nodes[3].column_title).toBe("Обтурационный ателектаз");
+  });
+});
+
+describe("SequenceUI hierarchy L2/L3 & tab badge regressions", () => {
+  it("notifies parent state when typing into blind L3 slot inputs and renders expected text on wrong answer", () => {
+    const events = [];
+    const container = document.getElementById("seq-root");
+    SequenceUI.render(container, buildHierarchyTask({ difficulty: 3, blind: true }), {
+      onStateChange: (ev) => events.push(ev),
+    });
+
+    const firstInput = document.querySelector(".seqh-slot__input");
+    expect(firstInput).not.toBeNull();
+    firstInput.value = "Wrong term";
+    firstInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+    expect(events.some((ev) => ev && ev.hasAnswer === true)).toBe(true);
+
+    instance().applyCheckFeedback({
+      success: false,
+      details: {
+        correct_nodes: [],
+        incorrect_nodes: ["n1"],
+        correct_blocks_by_node: { n1: [] },
+        node_mapping: { n1: "n1" },
+        correct_nodes_data: [
+          { node_id: "n1", level_id: "t1", parent_id: null, blocks: ["elem_1"] },
+        ],
+        elements_data: [{ id: "elem_1", text: "Atelectasis" }],
+      },
+    });
+
+    const expected = document.querySelector('.seqh-node[data-node-id="n1"] .seqh-slot__expected');
+    expect(expected).not.toBeNull();
+    expect(expected.textContent).toContain("Atelectasis");
+    expect(document.querySelector('.seqh-node[data-node-id="n1"] .seqh-slot__input')).toBeNull();
+    expect(document.querySelector('.seqh-node[data-node-id="n1"] .seqh-slot__review-diff')).not.toBeNull();
+  });
+
+  it("renders static wrapped tier review text and expected tier label under an incorrect L2 tier after check feedback", () => {
+    renderHierarchy({ difficulty: 2 });
+    const inst = instance();
+    const firstInput = document.querySelector(".seqh-tier__input");
+    firstInput.value = "Wrong tier";
+    firstInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+    inst.placeElementIntoLevel(0, 0, "elem_1");
+
+    inst.applyCheckFeedback({
+      success: false,
+      details: {
+        correct_nodes: ["n1"],
+        incorrect_nodes: [],
+        correct_blocks_by_node: { n1: ["elem_1"] },
+        node_mapping: { n1: "n1" },
+        level_names: {
+          matched_levels: [],
+          unmatched_levels: [["t1", "Causes"]],
+        },
+        correct_nodes_data: [
+          { node_id: "n1", level_id: "t1", parent_id: null, blocks: ["elem_1"] },
+        ],
+        elements_data: [{ id: "elem_1", text: "Atelectasis" }],
+      },
+    });
+
+    expect(document.querySelector('.seqh-tier[data-tier-id="t1"] .seqh-tier__input')).toBeNull();
+    const reviewText = document.querySelector('.seqh-tier[data-tier-id="t1"] .seqh-tier__review-text');
+    expect(reviewText).not.toBeNull();
+    expect(reviewText.textContent).toContain("Wrong tier");
+
+    const expectedTier = document.querySelector('.seqh-tier[data-tier-id="t1"] .seqh-tier__expected');
+    expect(expectedTier).not.toBeNull();
+    expect(expectedTier.textContent).toContain("Causes");
+  });
+
+  it("never duplicates checkmark in completed tier caption badge when locale returns ✓", () => {
+    const prevI18n = window.i18n;
+    window.i18n = { t: (key) => (key === "seq.tab_badge_completed" ? "✓" : key) };
+    try {
+      SequenceUI.render(document.getElementById("seq-root"), buildGroupedHierarchyTask({ difficulty: 1 }));
+      const inst = instance();
+      // Place elem_1 so tier 1 completes, then click tab 0 back
+      inst.placeElementIntoLevel(0, 0, "elem_1");
+      document.querySelector(".seqh-tab").click();
+
+      const badge = document.querySelector(".seqh-tab-caption__badge");
+      expect(badge).not.toBeNull();
+      expect(badge.textContent).toBe("✓");
+      expect(badge.textContent).not.toContain("✓ ✓");
+    } finally {
+      window.i18n = prevI18n;
+    }
+  });
+
+  it("omits column headers on unnamed multi-root trees and interpolates Arabic numerals when at least one column is titled", () => {
+    const prevI18n = window.i18n;
+    window.i18n = { t: (key) => (key === "seq.col_default_title" ? "Группа {index}" : key) };
+    try {
+      const unnamedContent = {
+        prompt: "Multi-root groups",
+        display_mode: "hierarchy",
+        elements: [
+          { id: "e1", text: "Item 1" },
+          { id: "e2", text: "Item 2" },
+        ],
+        levels: [{ level_id: "l1", label: "Tier 1", blocks: ["e1", "e2"] }],
+        nodes: [
+          { node_id: "r1", level_id: "l1", parent_id: null, slots: ["e1"] },
+          { node_id: "r2", level_id: "l1", parent_id: null, slots: ["e2"] },
+        ],
+        settings: { difficulty: 1, display_mode: "hierarchy", shuffle_elements: false },
+      };
+      SequenceUI.render(document.getElementById("seq-root"), {
+        task_data: { content: unnamedContent, settings: unnamedContent.settings },
+      });
+      expect(Array.from(document.querySelectorAll(".seqh-col-title"))).toEqual([]);
+
+      const partialTitledContent = {
+        ...unnamedContent,
+        nodes: [
+          { node_id: "r1", level_id: "l1", parent_id: null, column_title: "Ветвь A", slots: ["e1"] },
+          { node_id: "r2", level_id: "l1", parent_id: null, slots: ["e2"] },
+        ],
+      };
+      SequenceUI.render(document.getElementById("seq-root"), {
+        task_data: { content: partialTitledContent, settings: partialTitledContent.settings },
+      });
+      const titles = Array.from(document.querySelectorAll(".seqh-col-title")).map((el) => el.textContent);
+      expect(titles).toEqual(["Ветвь A", "Группа 2"]);
+    } finally {
+      window.i18n = prevI18n;
+    }
+  });
+
+  it("keeps pool flat/ungrouped for compact <=6-card named-column 2D tables", () => {
+    const tableContent = {
+      prompt: "Пневмоторакс против Обтурационного ателектаза",
+      display_mode: "hierarchy",
+      elements: [
+        { id: "e_p1", text: "Смещение в здоровую сторону" },
+        { id: "e_p2", text: "Опущена и уплощена" },
+        { id: "e_a1", text: "Смещение в сторону поражения" },
+        { id: "e_a2", text: "Поднята вверх" },
+      ],
+      levels: [
+        { level_id: "lvl_crit_1", label: "Положение средостения", blocks: ["e_p1", "e_a1"] },
+        { level_id: "lvl_crit_2", label: "Положение диафрагмы", blocks: ["e_p2", "e_a2"] },
+      ],
+      nodes: [
+        { node_id: "node_p1", level_id: "lvl_crit_1", parent_id: null, column_title: "Пневмоторакс", slots: ["e_p1"] },
+        { node_id: "node_p2", level_id: "lvl_crit_2", parent_id: "node_p1", column_title: "Пневмоторакс", slots: ["e_p2"] },
+        { node_id: "node_a1", level_id: "lvl_crit_1", parent_id: null, column_title: "Ателектаз", slots: ["e_a1"] },
+        { node_id: "node_a2", level_id: "lvl_crit_2", parent_id: "node_a1", column_title: "Ателектаз", slots: ["e_a2"] },
+      ],
+      settings: { difficulty: 1, shuffle_elements: false, display_mode: "hierarchy" },
+    };
+    SequenceUI.render(document.getElementById("seq-root"), {
+      task_data: { content: tableContent, settings: tableContent.settings },
+    });
+    expect(document.querySelectorAll('[data-sequenceui="available-tier-tab"]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-sequenceui="available-item"]')).toHaveLength(4);
+  });
+
+  it("uses multiline textarea for L2 tier labels, hides empty available sidebar when 0 cards remain, and wraps expected text inline", () => {
+    renderHierarchy({ difficulty: 2 });
+    const tierInput = document.querySelector(".seqh-tier__input");
+    expect(tierInput).not.toBeNull();
+    expect(tierInput.tagName).toBe("TEXTAREA");
+
+    const inst = instance();
+    inst.placeElementIntoLevel(0, 0, "elem_1");
+    inst.placeElementIntoLevel(1, 0, "elem_2");
+    inst.placeElementIntoLevel(1, 1, "elem_3");
+    inst.placeElementIntoLevel(2, 0, "elem_4");
+    const sidebar = document.querySelector('[data-sequenceui="available-sidebar"]');
+    expect(sidebar.classList.contains("hidden")).toBe(true);
+
+    // Removing one placed card restores the sidebar
+    inst.removeFromLevel(0, 0);
+    expect(sidebar.classList.contains("hidden")).toBe(false);
+
+    tierInput.value = "Wrong tier";
+    tierInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+    inst.applyCheckFeedback({
+      success: false,
+      details: {
+        correct_nodes: ["n1"],
+        incorrect_nodes: [],
+        correct_blocks_by_node: { n1: ["elem_1"] },
+        node_mapping: { n1: "n1" },
+        level_names: { matched_levels: [], unmatched_levels: [["t1", "Causes"]] },
+        correct_nodes_data: [{ node_id: "n1", level_id: "t1", parent_id: null, blocks: ["elem_1"] }],
+        elements_data: [{ id: "elem_1", text: "Atelectasis" }],
+      },
+    });
+    const expectedTier = document.querySelector('.seqh-tier[data-tier-id="t1"] .seqh-tier__expected');
+    expect(expectedTier).not.toBeNull();
+    expect(expectedTier.children).toHaveLength(2);
+    expect(expectedTier.children[1].textContent).toContain("Эталон:");
+    expect(expectedTier.children[1].textContent).toContain("Causes");
+  });
+
+  it("renders 'Ваш ответ' instead of 'Ваш выбор' and 2-child inline expected wrap on L3 free-text review", () => {
+    const container = document.getElementById("seq-root");
+    SequenceUI.render(container, buildHierarchyTask({ difficulty: 3, blind: true }));
+    const firstInput = document.querySelector(".seqh-slot__input");
+    firstInput.value = "Wrong term";
+    firstInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+    instance().applyCheckFeedback({
+      success: false,
+      details: {
+        correct_nodes: [],
+        incorrect_nodes: ["n1"],
+        correct_blocks_by_node: { n1: [] },
+        node_mapping: { n1: "n1" },
+        correct_nodes_data: [{ node_id: "n1", level_id: "t1", parent_id: null, blocks: ["elem_1"] }],
+        elements_data: [{ id: "elem_1", text: "Atelectasis" }],
+      },
+    });
+    const diff = document.querySelector('.seqh-node[data-node-id="n1"] .seqh-slot__review-diff');
+    expect(diff.textContent).toContain("Ваш ответ");
+    expect(diff.textContent).not.toContain("Ваш выбор");
+    const expected = document.querySelector('.seqh-node[data-node-id="n1"] .seqh-slot__expected');
+    expect(expected.children).toHaveLength(2);
+
+    // 4C-4 assertions: L2 input uses solid border instead of dashed dropzone, tier column >= 196px
+    const styleEl = document.getElementById("sequenceui-hierarchy-style");
+    expect(styleEl?.textContent || "").not.toMatch(/\.seqh-tier__input\{[^}]*dashed/);
+    const grid = document.querySelector(".seqh-grid");
+    expect(grid?.style.gridTemplateColumns || "").toContain("196px");
+  });
+
+  it("renders long-text classic available items in a single full-width column without line-clamp truncation", () => {
+    const bulkyElements = Array.from({ length: 8 }, (_, idx) => ({
+      id: `bk_${idx + 1}`,
+      text: `Подробный этап ${idx + 1}: подготовка лабораторного раствора, проверка калибровки прибора и фиксация показаний температуры.`,
+    }));
+    SequenceUI.render(document.getElementById("seq-root"), {
+      task_data: {
+        content: {
+          prompt: "Выберите этапы протокола",
+          elements: bulkyElements,
+          levels: [
+            { level_id: "l1", label: "Подготовка", blocks: ["bk_1"] },
+            { level_id: "l2", label: "Измерение", blocks: ["bk_2"] },
+          ],
+          settings: { difficulty: 1, shuffle_elements: false },
+        },
+        settings: { difficulty: 1, shuffle_elements: false },
+      },
+    });
+    const listInner = document.querySelector('[data-sequenceui="available-list"] > div');
+    expect(listInner.className).toContain("md:grid-cols-2");
+    expect(listInner.className).not.toContain("lg:grid-cols-3");
+    const firstCard = document.querySelector('[data-sequenceui="available-item"]');
+    expect(firstCard.innerHTML).not.toContain("line-clamp-");
   });
 });

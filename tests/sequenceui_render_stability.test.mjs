@@ -790,5 +790,94 @@ describe("SequenceUI render stability", () => {
       window.Element.prototype.animate = origAnimate;
     }
   });
+
+  it("unifies inline dock and 1.1/2.1/3.1 slot numbering for 3-level tasks", () => {
+    const task = {
+      task_data: {
+        content: {
+          settings: {
+            difficulty: 1,
+            level_order_matters: true,
+            sequence_within_level_matters: true,
+            shuffle_elements: false,
+          },
+          elements: [
+            { id: "e1", text: "Шаг А" },
+            { id: "e2", text: "Шаг Б" },
+            { id: "e3", text: "Шаг В" },
+            { id: "e4", text: "Шаг Г" },
+            { id: "e5", text: "Шаг Д" },
+            { id: "e6", text: "Шаг Е" },
+          ],
+          levels: [
+            { level_id: "l1", label: "Этап 1", slots: ["e1", "e2"] },
+            { level_id: "l2", label: "Этап 2", slots: ["e3", "e4"] },
+            { level_id: "l3", label: "Этап 3", slots: ["e5", "e6"] },
+          ],
+        },
+      },
+    };
+    const root = renderSequence(task);
+
+    const sidebar = root.querySelector('[data-sequenceui="available-sidebar"]');
+    const inlineDock = root.querySelector('[data-sequenceui="available-inline"]');
+    expect(sidebar?.classList.contains("hidden")).toBe(true);
+    expect(inlineDock).toBeTruthy();
+
+    const slotTexts = Array.from(root.querySelectorAll('[data-sequenceui-slot="true"]')).map((el) => el.textContent);
+    expect(slotTexts).toEqual(["Шаг 1.1", "Шаг 1.2", "Шаг 2.1", "Шаг 2.2", "Шаг 3.1", "Шаг 3.2"]);
+  });
+
+  it("renders neutral inline reference without green checkmarks after check", () => {
+    const task = {
+      task_data: {
+        content: {
+          settings: {
+            difficulty: 1,
+            level_order_matters: false,
+            sequence_within_level_matters: true,
+            shuffle_elements: false,
+          },
+          elements: [
+            { id: "e1", text: "Первый" },
+            { id: "e2", text: "Второй" },
+            { id: "e3", text: "Третий" },
+          ],
+          levels: [
+            { level_id: "l1", label: "Этап 1", slots: ["e1", "e2", "e3"] },
+          ],
+        },
+      },
+    };
+    const root = renderSequence(task);
+
+    // Place e2, e1, e3 (wrong order)
+    const placeByText = (txt, slotIdx) => {
+      const avail = Array.from(root.querySelectorAll('[data-sequenceui="available-item"]')).find((el) => el.textContent.includes(txt));
+      avail.click();
+      const slots = root.querySelectorAll('[data-sequenceui-slot="true"]');
+      slots[0].click();
+    };
+    placeByText("Второй", 0);
+    placeByText("Первый", 1);
+    placeByText("Третий", 2);
+
+    SequenceUI.applyCheckFeedback({
+      is_correct: false,
+      details: {
+        correct_levels: [],
+        total_levels: 1,
+        correct_levels_data: [{ level_id: "l1", slots: ["e1", "e2", "e3"] }],
+        user_levels_data: [{ level_id: "l1", slots: ["e2", "e1", "e3"] }],
+        total_correct_blocks: 1,
+        total_blocks_in_levels: 3,
+      },
+    });
+
+    const ref = root.querySelector('[data-sequenceui="inline-reference"]');
+    expect(ref).toBeTruthy();
+    expect(ref.textContent).toContain("Правильный порядок");
+    expect(ref.querySelectorAll("svg.text-success")).toHaveLength(0);
+  });
 });
 

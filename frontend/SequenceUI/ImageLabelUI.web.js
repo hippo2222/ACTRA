@@ -24,6 +24,7 @@ const ImageLabelUI = (function () {
         const taskData = (task && (task.task_data || task.content || task.task || task)) || {};
         const content = taskData.content || (task && task.content) || {};
         const zones = content.zones || [];
+        const taskPrompt = String(content.question || content.prompt || taskData.question || taskData.prompt || '').trim();
         
         const settings = {
             ...((task && task.settings && typeof task.settings === 'object') ? task.settings : {}),
@@ -246,6 +247,64 @@ const ImageLabelUI = (function () {
                     card.classList.remove('opacity-30', 'pointer-events-none', 'hidden');
                 }
             });
+            updatePoolScrollHints();
+        }
+
+        function updatePoolScrollHints() {
+            if (!sidebar) return;
+            const pool = sidebar.querySelector('#labels-pool');
+            const poolWrap = sidebar.querySelector('.il-pool-scroll-wrap');
+            const countBadge = sidebar.querySelector('#labels-pool-count');
+            const moreEl = sidebar.querySelector('#labels-pool-more');
+            if (!pool) return;
+
+            const remainingCards = Array.from(pool.querySelectorAll('[data-label-val]')).filter(
+                (card) => !card.classList.contains('hidden')
+            );
+            if (countBadge) {
+                countBadge.textContent = String(remainingCards.length);
+            }
+
+            if (lastCheckResult || pool.classList.contains('hidden')) {
+                if (poolWrap) poolWrap.classList.remove('has-scroll-top', 'has-scroll-bottom');
+                if (moreEl) moreEl.classList.add('hidden');
+                return;
+            }
+
+            const maxScroll = Math.max(0, pool.scrollHeight - pool.clientHeight);
+            const hasMoreAbove = maxScroll > 4 && pool.scrollTop > 2;
+            const hasMoreBelow = maxScroll > 4 && (maxScroll - pool.scrollTop) > 2;
+
+            if (poolWrap) {
+                poolWrap.classList.toggle('has-scroll-top', hasMoreAbove);
+                poolWrap.classList.toggle('has-scroll-bottom', hasMoreBelow);
+            }
+
+            if (moreEl) {
+                if (!hasMoreBelow) {
+                    moreEl.classList.add('hidden');
+                    return;
+                }
+                const poolRect = pool.getBoundingClientRect ? pool.getBoundingClientRect() : null;
+                let hiddenBelow = 0;
+                if (poolRect && poolRect.height > 0) {
+                    for (const card of remainingCards) {
+                        const rect = card.getBoundingClientRect();
+                        if (rect.height > 0 && rect.bottom > poolRect.bottom - 2) {
+                            hiddenBelow += 1;
+                        }
+                    }
+                }
+                if (hiddenBelow > 0) {
+                    const pill = moreEl.querySelector('[data-imagelabel-role="pool-more-text"]');
+                    if (pill) {
+                        pill.textContent = wt('imagelabel.more_items_below', 'Ещё {count} ниже').replace('{count}', hiddenBelow);
+                    }
+                    moreEl.classList.remove('hidden');
+                } else {
+                    moreEl.classList.add('hidden');
+                }
+            }
         }
 
         // 3. Custom 60fps Pointer Drag System (No white corners, real DOM floating pill, smooth cursor tracking)
@@ -380,8 +439,8 @@ const ImageLabelUI = (function () {
         // Setup base layout
         container.innerHTML = '';
         container.className = 'w-full flex overflow-hidden bg-bg-main relative select-none';
-        container.style.height = 'calc(100vh - 180px)';
-        container.style.minHeight = '520px';
+        container.style.height = 'calc(100vh - 216px)';
+        container.style.minHeight = '450px';
         container.style.borderRadius = '1.5rem';
         container.style.border = '1px solid var(--color-border-subtle, #e2e8f0)';
 
@@ -391,7 +450,7 @@ const ImageLabelUI = (function () {
         workspace.id = 'player-workspace';
 
         const viewport = document.createElement('div');
-        viewport.className = 'absolute inset-0 overflow-hidden flex items-center justify-center';
+        viewport.className = 'absolute top-2 bottom-2 right-3 left-[76px] overflow-hidden flex items-center justify-center';
         viewport.id = 'player-viewport';
 
         const canvasContainer = document.createElement('div');
@@ -425,14 +484,14 @@ const ImageLabelUI = (function () {
         // 2. Zoom Controls UI
         const zoomControls = document.createElement('div');
         zoomControls.className = 'absolute flex flex-col items-center gap-2.5 bg-surface-1 border border-border-subtle px-2.5 py-4 rounded-full shadow-lg z-10 select-none text-text-secondary';
-        zoomControls.style.left = '24px';
+        zoomControls.style.left = '16px';
         zoomControls.style.top = '50%';
         zoomControls.style.transform = 'translateY(-50%)';
         zoomControls.innerHTML = `
             <button id="p-zoom-in" title="${_escapeHtml(wt('imagelabel.zoom_in', 'Увеличить'))}" class="p-1 hover:text-text-main transition-colors flex items-center justify-center">
                 <span class="material-symbols-outlined text-[20px]">zoom_in</span>
             </button>
-            <span id="p-zoom-value" class="text-[10px] font-bold select-none min-w-[32px] text-center tracking-tighter">100%</span>
+            <span id="p-zoom-value" class="text-xs font-bold select-none min-w-[36px] text-center tracking-tight">100%</span>
             <button id="p-zoom-out" title="${_escapeHtml(wt('imagelabel.zoom_out', 'Уменьшить'))}" class="p-1 hover:text-text-main transition-colors flex items-center justify-center">
                 <span class="material-symbols-outlined text-[20px]">zoom_out</span>
             </button>
@@ -443,20 +502,55 @@ const ImageLabelUI = (function () {
         `;
         workspace.appendChild(zoomControls);
 
-        // 3. Right Sidebar (Only for Difficulty 1)
+        // 3. Right Sidebar (Difficulty 1: labels pool; Difficulty 2: zone progress & answer cards)
         let sidebar = null;
         if (difficulty === 1) {
             sidebar = document.createElement('aside');
-            sidebar.className = 'w-[320px] bg-surface-1 border-l border-border-subtle flex flex-col shrink-0 h-full z-10';
+            sidebar.className = 'w-[288px] bg-surface-1 border-l border-border-subtle flex flex-col shrink-0 h-full z-10';
             sidebar.innerHTML = `
-                <div class="h-14 flex items-center px-6 border-b border-border-subtle shrink-0">
-                    <h3 class="text-text-main font-bold text-sm uppercase tracking-wider flex items-center gap-2">
-                        <span class="material-symbols-outlined text-text-disabled">list</span>
-                        <span>${_escapeHtml(wt('imagelabel.available_elements', 'Доступные элементы'))}</span>
-                    </h3>
+                <div class="px-4 py-3 border-b border-border-subtle shrink-0 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-text-main font-semibold text-sm flex items-center gap-2 min-w-0">
+                            <span class="material-symbols-outlined text-text-disabled text-[18px]">list</span>
+                            <span class="truncate">${_escapeHtml(wt('imagelabel.available_elements', 'Доступные элементы'))}</span>
+                        </h3>
+                        <span id="labels-pool-count" data-imagelabel-role="pool-count" class="inline-flex items-center justify-center rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold tabular-nums text-text-secondary shrink-0">${zones.length}</span>
+                    </div>
+                    ${taskPrompt ? `<p data-imagelabel-role="sidebar-prompt" class="text-xs leading-5 text-text-secondary line-clamp-3" title="${_escapeHtml(taskPrompt)}">${_escapeHtml(taskPrompt)}</p>` : ''}
                 </div>
-                <div id="labels-pool" class="flex-1 p-6 space-y-3 overflow-y-auto custom-scrollbar">
-                    <!-- Shuffled plates will render here -->
+                <div class="il-pool-scroll-wrap relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                    <div id="labels-pool" class="flex-1 ${zones.length > 5 ? 'p-3.5 pb-10 space-y-2' : 'p-4 space-y-2.5'} overflow-y-auto il-scroll-visible">
+                        <!-- Shuffled plates will render here -->
+                    </div>
+                    <div id="labels-pool-more" data-imagelabel-role="pool-more-hint" class="hidden pointer-events-none absolute inset-x-3 bottom-2 z-20 flex justify-center">
+                        <span class="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-1 px-2.5 py-0.5 text-xs font-semibold text-text-secondary shadow-sm">
+                            <span data-imagelabel-role="pool-more-text"></span>
+                            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">arrow_downward</span>
+                        </span>
+                    </div>
+                </div>
+            `;
+            container.appendChild(sidebar);
+        } else if (difficulty === 2) {
+            sidebar = document.createElement('aside');
+            sidebar.id = 'lvl2-sidebar';
+            sidebar.className = 'w-[288px] bg-surface-1 border-l border-border-subtle flex flex-col shrink-0 h-full z-10';
+            sidebar.innerHTML = `
+                <div class="px-4 py-3 border-b border-border-subtle shrink-0 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-text-main font-semibold text-sm flex items-center gap-2 min-w-0">
+                            <span class="material-symbols-outlined text-text-disabled text-[18px]">edit_note</span>
+                            <span class="truncate">${_escapeHtml(wt('imagelabel.zones_sidebar_title', 'Области для подписи'))}</span>
+                        </h3>
+                        <span id="lvl2-progress-counter" class="text-xs font-semibold text-text-secondary tabular-nums shrink-0">${_escapeHtml(wt('imagelabel.progress_of', '{filled} из {total}').replace('{filled}', 0).replace('{total}', zones.length))}</span>
+                    </div>
+                    ${taskPrompt ? `<p data-imagelabel-role="sidebar-prompt" class="text-xs leading-5 text-text-secondary line-clamp-3" title="${_escapeHtml(taskPrompt)}">${_escapeHtml(taskPrompt)}</p>` : ''}
+                    <div id="lvl2-progress-track" class="h-1 w-full rounded-full bg-surface-2 overflow-hidden">
+                        <div id="lvl2-progress-bar" class="h-full rounded-full bg-primary transition-opacity duration-200" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div id="lvl2-zones-list" class="flex-1 p-4 space-y-2 overflow-y-auto il-scroll-visible">
+                    <!-- Numbered zone cards render here -->
                 </div>
             `;
             container.appendChild(sidebar);
@@ -468,6 +562,13 @@ const ImageLabelUI = (function () {
             imageReadyCalled = true;
             imgW = img.naturalWidth || img.clientWidth || 800;
             imgH = img.naturalHeight || img.clientHeight || 600;
+            if (imgW > 0 && imgH > 0 && (imgW < 240 || imgH < 240)) {
+                const worldScale = Math.max(1, 320 / Math.max(imgW, imgH));
+                imgW = Math.round(imgW * worldScale);
+                imgH = Math.round(imgH * worldScale);
+                img.style.width = '100%';
+                img.style.height = '100%';
+            }
             canvasContainer.style.width = `${imgW}px`;
             canvasContainer.style.height = `${imgH}px`;
             
@@ -475,6 +576,8 @@ const ImageLabelUI = (function () {
             renderInteractiveZones();
             if (difficulty === 1) {
                 renderLabelsPool();
+            } else if (difficulty === 2) {
+                updateLvl2Progress();
             }
         }
 
@@ -496,13 +599,16 @@ const ImageLabelUI = (function () {
         }
 
         function resetZoom() {
-            if (!imgW) return;
+            if (!imgW || !imgH) return;
             const viewW = viewport.clientWidth;
             const viewH = viewport.clientHeight;
-            const scaleX = (viewW - 32) / imgW;
-            const scaleY = (viewH - 32) / imgH;
-            
-            zoomLevel = Math.min(1.0, scaleX, scaleY);
+            if (viewW > 32 && viewH > 32) {
+                const scaleX = (viewW - 32) / imgW;
+                const scaleY = (viewH - 32) / imgH;
+                zoomLevel = Math.max(0.15, Math.min(2.5, scaleX, scaleY));
+            } else {
+                zoomLevel = 1.0;
+            }
             panX = 0;
             panY = 0;
             updateTransform();
@@ -615,10 +721,11 @@ const ImageLabelUI = (function () {
                     box-sizing: border-box;
                     overflow: hidden;
                     text-overflow: ellipsis;
-                    word-break: break-word;
+                    word-break: normal;
+                    overflow-wrap: normal;
                     white-space: normal;
                     line-height: 1.15;
-                    padding: 1px 3px;
+                    padding: 1px 4px;
                 }
                 .player-zone-overlay .player-zone-input {
                     width: 100%;
@@ -628,6 +735,51 @@ const ImageLabelUI = (function () {
                     box-sizing: border-box;
                     overflow: hidden;
                     text-overflow: ellipsis;
+                }
+                .il-scroll-visible {
+                    scrollbar-width: thin;
+                    scrollbar-gutter: stable;
+                    scrollbar-color: #94a3b8 transparent;
+                }
+                .il-scroll-visible::-webkit-scrollbar {
+                    width: 6px;
+                }
+                .il-scroll-visible::-webkit-scrollbar-track {
+                    background: transparent;
+                }
+                .il-scroll-visible::-webkit-scrollbar-thumb {
+                    background: #94a3b8;
+                    border-radius: 9999px;
+                }
+                .il-scroll-visible::-webkit-scrollbar-thumb:hover {
+                    background: #64748b;
+                }
+                .il-pool-scroll-wrap::before,
+                .il-pool-scroll-wrap::after {
+                    content: '';
+                    position: absolute;
+                    left: 0;
+                    right: 6px;
+                    height: 22px;
+                    pointer-events: none;
+                    z-index: 10;
+                    opacity: 0;
+                    transition: opacity 150ms ease;
+                }
+                .il-pool-scroll-wrap::before {
+                    top: 0;
+                    background: linear-gradient(to bottom, rgba(15, 23, 42, 0.12), transparent);
+                }
+                .il-pool-scroll-wrap::after {
+                    bottom: 0;
+                    height: 44px;
+                    background: linear-gradient(to top, var(--color-surface-1, #ffffff) 28%, color-mix(in srgb, var(--color-surface-1, #ffffff) 75%, transparent) 68%, transparent);
+                }
+                .il-pool-scroll-wrap.has-scroll-top::before {
+                    opacity: 1;
+                }
+                .il-pool-scroll-wrap.has-scroll-bottom::after {
+                    opacity: 1;
                 }
             `;
             document.head.appendChild(style);
@@ -666,18 +818,18 @@ const ImageLabelUI = (function () {
                     const displayText = isFilled ? val : wt('imagelabel.zone_fallback', 'Область {n}').replace('{n}', i + 1);
                     
                     const card = document.createElement('div');
-                    card.className = `p-2.5 rounded-xl border text-xs transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                    card.className = `p-2.5 rounded-xl border-0 text-xs leading-4 transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                         isFilled
-                            ? 'bg-primary/5 border-primary/30 text-text-main hover:bg-primary/10'
-                            : 'bg-surface-2/40 hover:bg-surface-2 border-border-subtle text-text-secondary'
+                            ? 'bg-primary/5 text-text-main hover:bg-primary/10'
+                            : 'bg-bg-secondary hover:bg-surface-2 text-text-secondary'
                     }`;
                     card.setAttribute('title', displayText);
                     card.innerHTML = `
                         <div class="flex items-center gap-2 min-w-0 flex-1">
-                            <span class="w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                            <span class="w-5 h-5 rounded-full text-xs leading-4 font-bold flex items-center justify-center shrink-0 ${
                                 isFilled ? 'bg-primary text-white' : 'bg-surface-3 text-text-secondary'
                             }">${i + 1}</span>
-                            <span class="truncate font-medium flex-1 ${isFilled ? 'text-primary-dark font-semibold' : 'text-text-secondary'}">${displayText}</span>
+                            <span class="truncate font-medium flex-1 ${isFilled ? 'text-primary-dark font-semibold' : 'text-text-secondary'}">${_escapeHtml(displayText)}</span>
                         </div>
                         <span class="material-symbols-outlined text-[16px] shrink-0 ${
                             isFilled ? 'text-primary' : 'text-text-disabled'
@@ -700,7 +852,7 @@ const ImageLabelUI = (function () {
 
             zones.forEach((zone, idx) => {
                 const overlay = document.createElement('div');
-                overlay.className = 'player-zone-overlay absolute border rounded-md flex items-center justify-center transition-all box-border';
+                overlay.className = 'player-zone-overlay absolute border rounded-md flex flex-col items-center justify-center transition-colors box-border';
                 overlay.style.left = `${zone.rect.x}%`;
                 overlay.style.top = `${zone.rect.y}%`;
                 
@@ -723,10 +875,20 @@ const ImageLabelUI = (function () {
 
                 if (difficulty === 1) {
                     // Complexity 1: Match from pool (Drag and drop / Click targets)
-                    overlay.classList.add('cursor-pointer');
+                    overlay.classList.add('cursor-pointer', 'rounded-lg');
+
+                    // Synced zone index pill linking L1 canvas zone to #lvl1-zones-summary row
+                    const l1IndexBadge = document.createElement('span');
+                    l1IndexBadge.className = 'lvl1-zone-index absolute z-20 flex items-center justify-center rounded-full border border-white bg-primary text-white text-xs font-bold leading-none shadow-sm pointer-events-none select-none';
+                    l1IndexBadge.style.width = '20px';
+                    l1IndexBadge.style.height = '20px';
+                    l1IndexBadge.style.left = '-8px';
+                    l1IndexBadge.style.top = '-8px';
+                    l1IndexBadge.textContent = String(idx + 1);
+                    overlay.appendChild(l1IndexBadge);
                     
                     const labelSpan = document.createElement('span');
-                    labelSpan.className = 'zone-plate-text text-center font-bold max-w-full';
+                    labelSpan.className = 'zone-plate-text text-center font-bold max-w-full leading-tight';
                     
                     const baseHeightPx = (rectH / 100) * (imgH || 600);
                     const baseWidthPx = (rectW / 100) * (imgW || 800);
@@ -749,21 +911,28 @@ const ImageLabelUI = (function () {
                             labelSpan.style.color = '#ffffff';
                             labelSpan.style.backgroundColor = 'transparent';
 
-                            // Dynamic auto-fitting font size loop
-                            const textLen = assigned.length;
-                            let fs = Math.max(10, Math.min(22, maxH * 0.72));
-                            if (textLen > 35) fs = Math.min(fs, 11);
-                            else if (textLen > 22) fs = Math.min(fs, 13);
-                            else if (textLen > 14) fs = Math.min(fs, 15);
-
-                            labelSpan.style.fontSize = `${fs}px`;
+                            // Discrete typographic tiers (<= 3 sizes in workspace) preserving whole words before break-word
+                            labelSpan.style.wordBreak = 'normal';
+                            labelSpan.style.overflowWrap = 'normal';
+                            const candidates = zones.length > 4 ? [14, 12, 11] : [16, 14, 12];
+                            let chosenFs = candidates[candidates.length - 1];
                             labelSpan.style.height = 'auto';
 
-                            while (fs > 8 && (labelSpan.scrollHeight > maxH || labelSpan.scrollWidth > maxW)) {
-                                fs -= 0.5;
-                                labelSpan.style.fontSize = `${fs}px`;
+                            const availW = Math.max(labelSpan.clientWidth || 0, maxW);
+                            const availH = Math.max(overlay.clientHeight ? overlay.clientHeight - 4 : 0, maxH);
+                            for (const tierFs of candidates) {
+                                labelSpan.style.fontSize = `${tierFs}px`;
+                                if (labelSpan.scrollHeight <= availH + 1 && labelSpan.scrollWidth <= availW + 1) {
+                                    chosenFs = tierFs;
+                                    break;
+                                }
                             }
-                            labelSpan.style.height = '100%';
+                            labelSpan.style.fontSize = `${chosenFs}px`;
+                            if (labelSpan.scrollWidth > availW + 1) {
+                                labelSpan.style.overflowWrap = 'anywhere';
+                                labelSpan.style.wordBreak = 'break-word';
+                            }
+                            labelSpan.style.height = 'auto';
                         } else {
                             overlay.style.backgroundColor = '#ffffff';
                             overlay.style.borderColor = '#cbd5e1';
@@ -773,8 +942,9 @@ const ImageLabelUI = (function () {
                             labelSpan.textContent = '?';
                             labelSpan.style.color = 'var(--color-text-secondary, #64748b)';
                             labelSpan.style.backgroundColor = 'transparent';
-                            labelSpan.style.fontSize = `${Math.max(12, Math.min(24, maxH * 0.65))}px`;
-                            labelSpan.style.height = '100%';
+                            const qSize = Math.max(9, Math.min(18, Math.floor(maxH * 0.58), Math.floor(maxW * 0.55)));
+                            labelSpan.style.fontSize = `${qSize}px`;
+                            labelSpan.style.height = 'auto';
                         }
                     }
 
@@ -952,9 +1122,19 @@ const ImageLabelUI = (function () {
                     overlay.style.backgroundColor = '#ffffff';
                     overlay.style.opacity = '1';
 
+                    // Synced index pill linking canvas zone to #lvl2-sidebar item
+                    const indexBadge = document.createElement('span');
+                    indexBadge.className = 'lvl2-zone-index absolute z-20 flex items-center justify-center rounded-full border border-white bg-primary text-white text-xs font-bold leading-none shadow-sm pointer-events-none select-none';
+                    indexBadge.style.width = '20px';
+                    indexBadge.style.height = '20px';
+                    indexBadge.style.left = '-8px';
+                    indexBadge.style.top = '-8px';
+                    indexBadge.textContent = String(idx + 1);
+                    overlay.appendChild(indexBadge);
+
                     // Empty icon indicator (replaces text "Название...")
                     const emptyIcon = document.createElement('span');
-                    emptyIcon.className = 'lvl2-empty-icon material-symbols-outlined text-[16px] pointer-events-none select-none transition-all';
+                    emptyIcon.className = 'lvl2-empty-icon material-symbols-outlined text-[16px] pointer-events-none select-none transition-opacity';
                     emptyIcon.textContent = 'edit_note';
                     overlay.appendChild(emptyIcon);
 
@@ -964,10 +1144,11 @@ const ImageLabelUI = (function () {
                     input.setAttribute('autocomplete', 'off');
                     input.setAttribute('spellcheck', 'false');
                     input.setAttribute('data-zone-input-index', idx);
-                    input.className = 'player-zone-input text-center border-0 font-semibold focus:ring-0 focus:outline-none bg-transparent px-1.5 leading-tight tracking-tight z-10';
+                    input.className = 'player-zone-input text-center border-0 font-semibold focus:ring-0 focus:outline-none bg-transparent px-1.5 leading-4 z-10';
 
-                    const baseHeightPx = (zone.rect.height / 100) * imgH;
-                    const fs = Math.max(12, Math.min(32, baseHeightPx * 0.72));
+                    const baseHeightPx = (rectH / 100) * imgH;
+                    const baseWidthPx = (rectW / 100) * imgW;
+                    const fs = 14;
                     input.style.fontSize = `${fs}px`;
 
                     let isHovered = false;
@@ -1032,14 +1213,11 @@ const ImageLabelUI = (function () {
                         const textVal = (input.value || '').trim();
                         const len = textVal.length;
 
-                        // Dynamic font size scaling based on text length
+                        // Dynamic font size scaling to prevent horizontal clipping inside narrow slots
                         let currentFs = fs;
-                        if (len > 35) {
-                            currentFs = Math.max(9, fs * 0.55);
-                        } else if (len > 22) {
-                            currentFs = Math.max(10, fs * 0.70);
-                        } else if (len > 12) {
-                            currentFs = Math.max(11, fs * 0.82);
+                        const usableWidth = Math.max(36, baseWidthPx - 12);
+                        if ((len * 14 * 0.65) > usableWidth) {
+                            currentFs = 12;
                         }
                         input.style.fontSize = `${currentFs}px`;
 
@@ -1081,7 +1259,7 @@ const ImageLabelUI = (function () {
                     });
 
                     input.addEventListener('keydown', (e) => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
                             e.preventDefault();
                             const allInputs = Array.from(canvasContainer.querySelectorAll('.player-zone-input'));
                             const currentIdx = allInputs.indexOf(input);
@@ -1108,21 +1286,58 @@ const ImageLabelUI = (function () {
             }
         }
 
+        function attachScrollFade(scrollEl) {
+            if (!scrollEl || scrollEl.dataset.scrollFadeAttached === '1') return;
+            scrollEl.dataset.scrollFadeAttached = '1';
+            const updateFade = () => {
+                const atTop = scrollEl.scrollTop <= 2;
+                const atBottom = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight <= 2;
+                if (atTop && atBottom) {
+                    scrollEl.style.maskImage = 'none';
+                    scrollEl.style.webkitMaskImage = 'none';
+                } else if (atTop) {
+                    const m = 'linear-gradient(to bottom, black calc(100% - 22px), transparent 100%)';
+                    scrollEl.style.maskImage = m;
+                    scrollEl.style.webkitMaskImage = m;
+                } else if (atBottom) {
+                    const m = 'linear-gradient(to bottom, transparent 0px, black 22px)';
+                    scrollEl.style.maskImage = m;
+                    scrollEl.style.webkitMaskImage = m;
+                } else {
+                    const m = 'linear-gradient(to bottom, transparent 0px, black 22px, black calc(100% - 22px), transparent 100%)';
+                    scrollEl.style.maskImage = m;
+                    scrollEl.style.webkitMaskImage = m;
+                }
+            };
+            scrollEl.addEventListener('scroll', updateFade, { passive: true });
+            requestAnimationFrame(updateFade);
+            setTimeout(updateFade, 80);
+        }
+
         // Render Labels pool in right sidebar
         function renderLabelsPool() {
             const pool = sidebar.querySelector('#labels-pool');
             if (!pool) return;
 
             pool.innerHTML = '';
+            if (pool.dataset.poolHintsBound !== '1') {
+                pool.dataset.poolHintsBound = '1';
+                pool.addEventListener('scroll', updatePoolScrollHints, { passive: true });
+                if (typeof ResizeObserver === 'function') {
+                    const ro = new ResizeObserver(() => updatePoolScrollHints());
+                    ro.observe(pool);
+                }
+            }
+            const compactCards = zones.length > 5;
             shuffledLabels.forEach((item, idx) => {
                 const card = document.createElement('div');
-                card.className = 'p-3 bg-surface-2 hover:bg-surface-3 border border-border-subtle rounded-xl cursor-pointer shadow-sm select-none transition-all flex items-center gap-2';
+                card.className = `label-card-item ${compactCards ? 'px-3 py-2.5' : 'p-3'} bg-surface-1 border border-border-subtle hover:border-primary/50 hover:bg-surface-2/60 rounded-xl cursor-pointer shadow-xs select-none transition-colors flex items-center gap-2`;
                 card.setAttribute('data-label-id', `label-${idx}`);
                 card.setAttribute('data-label-val', item.label);
                 
                 card.innerHTML = `
                     <span class="material-symbols-outlined text-[16px] text-text-disabled drag-handle">drag_indicator</span>
-                    <span class="text-sm font-medium text-text-main flex-1 break-words leading-tight">${item.label}</span>
+                    <span class="text-sm font-medium text-text-main flex-1 break-words leading-5">${item.label}</span>
                 `;
 
                 // Prevent native HTML5 DnD ghost screenshot
@@ -1222,6 +1437,11 @@ const ImageLabelUI = (function () {
 
                 pool.appendChild(card);
             });
+            updatePoolScrollHints();
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(updatePoolScrollHints);
+            }
+            setTimeout(updatePoolScrollHints, 80);
         }
 
         // Return current session answer payload
@@ -1258,8 +1478,8 @@ const ImageLabelUI = (function () {
 
             const titleText = isSuccess ? wt('imagelabel.review_success_title', 'Разбор ответа') : wt('imagelabel.review_mistakes_title', 'Разбор ошибок');
             const descText = isSuccess
-                ? wt('imagelabel.review_success_desc', 'Ваше решение совпало с эталоном. Наведите на область на любом рисунке — она подсветится на обоих изображениях одновременно.')
-                : wt('imagelabel.review_mistakes_desc', 'Слева сохранён ваш ответ, справа показан эталон на том же изображении. Наведите на область — она подсветится на обоих рисунках одновременно для быстрой сверки.');
+                ? wt('imagelabel.review_success_desc', 'Ваше решение совпало с эталоном. Наведите на область на любом рисунке, чтобы подсветить её на обоих изображениях.')
+                : wt('imagelabel.review_mistakes_desc', 'Слева сохранён ваш ответ, справа показан эталон на том же изображении. Наведите на область для быстрой сверки на обоих рисунках.');
 
             reviewSection.innerHTML = `
                 <div class="flex items-center justify-between gap-3 border-b border-border-subtle pb-3 mb-4">
@@ -1270,7 +1490,7 @@ const ImageLabelUI = (function () {
                             </span>
                             <span>${titleText}</span>
                         </h3>
-                        <p class="text-xs text-text-secondary mt-0.5 leading-relaxed">${descText}</p>
+                        <p class="text-xs leading-5 text-text-secondary mt-0.5">${descText}</p>
                     </div>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5" id="review-cards-grid">
@@ -1312,8 +1532,8 @@ const ImageLabelUI = (function () {
             const head = document.createElement('div');
             head.className = 'px-4 py-2.5 bg-surface-3/60 border-b border-border-subtle flex items-center justify-between';
             head.innerHTML = `
-                <span class="text-xs font-bold text-text-main uppercase tracking-wider">${title}</span>
-                <span class="text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${isUser ? 'bg-primary/10 text-primary' : 'bg-emerald-500/10 text-emerald-600'}">
+                <span class="text-xs leading-4 font-semibold text-text-main">${title}</span>
+                <span class="text-xs leading-4 px-2.5 py-0.5 rounded-full font-semibold ${isUser ? 'bg-primary/10 text-primary' : 'bg-emerald-500/10 text-emerald-600'}">
                     ${isUser ? wt('imagelabel.badge_student', 'Студент') : wt('imagelabel.badge_reference', 'Эталон')}
                 </span>
             `;
@@ -1340,7 +1560,7 @@ const ImageLabelUI = (function () {
                 const rectH = (zone.rect && zone.rect.height) ? zone.rect.height : 6;
 
                 const zoneEl = document.createElement('div');
-                zoneEl.className = 'absolute border rounded flex items-center justify-center p-0.5 box-border transition-all pointer-events-auto cursor-pointer';
+                zoneEl.className = 'absolute border rounded flex items-center justify-center p-0.5 box-border transition-colors pointer-events-auto cursor-pointer';
                 zoneEl.style.left = `${zone.rect.x}%`;
                 zoneEl.style.top = `${zone.rect.y}%`;
                 zoneEl.style.width = `${rectW}%`;
@@ -1367,7 +1587,7 @@ const ImageLabelUI = (function () {
                 }
 
                 const labelSpan = document.createElement('span');
-                labelSpan.className = 'zone-plate-text text-center font-bold px-1 py-0.5 rounded text-[11px] leading-tight max-w-full break-words shadow-sm';
+                labelSpan.className = 'zone-plate-text text-center font-bold px-1 py-0.5 rounded text-xs leading-4 max-w-full break-words shadow-sm';
                 labelSpan.textContent = assignedText || (isUser ? '?' : zone.label);
 
                 if (isUser) {
@@ -1432,9 +1652,68 @@ const ImageLabelUI = (function () {
                 });
             }
 
+            function attachZoneCornerBadge(overlay, currentZone, className, bgColor, iconHtml, titleText) {
+                if (!overlay) return;
+                const badgeClassToken = className.split(/\s+/)[0];
+                if (badgeClassToken && overlay.querySelector(`.${badgeClassToken}`)) return;
+                const badge = document.createElement('div');
+                badge.className = `${className} absolute z-40 flex items-center justify-center font-bold text-white text-xs select-none shadow-md rounded-full shrink-0 overflow-hidden`;
+                badge.style.width = '20px';
+                badge.style.height = '20px';
+                badge.style.minWidth = '20px';
+                badge.style.minHeight = '20px';
+                badge.style.boxSizing = 'border-box';
+                const rectW = Number(currentZone?.rect?.width) || 16;
+                const rectH = Number(currentZone?.rect?.height) || 6;
+                const fitsInsideCorner = rectW >= 12 && rectH >= 10;
+                if (fitsInsideCorner) {
+                    badge.style.top = '3px';
+                    badge.style.right = '3px';
+                    badge.style.left = 'auto';
+                    badge.style.transform = 'none';
+                    const textHost = overlay.querySelector('.zone-plate-text') || overlay.querySelector('input');
+                    if (textHost) {
+                        textHost.style.paddingRight = '24px';
+                    }
+                } else {
+                    badge.style.top = '-8px';
+                    badge.style.right = '-8px';
+                    badge.style.left = 'auto';
+                    badge.style.transform = 'none';
+                }
+                badge.style.backgroundColor = bgColor;
+                badge.style.border = '2px solid #ffffff';
+                badge.innerHTML = iconHtml;
+                if (titleText) badge.title = titleText;
+                overlay.appendChild(badge);
+            }
+
+            function appendExpectedInlineTag(overlayEl, zoneObj, expectedText, hasInputEl = false) {
+                if (!overlayEl || !expectedText) return;
+                const oldTag = overlayEl.querySelector('.zone-expected-inline');
+                if (oldTag) oldTag.remove();
+                const rectW = Number(zoneObj?.rect?.width) || 16;
+                const rectH = Number(zoneObj?.rect?.height) || 6;
+                if (rectH < 10) return;
+                const expEl = document.createElement('span');
+                expEl.className = hasInputEl
+                    ? 'zone-expected-inline block max-w-full truncate text-[11px] font-bold leading-[14px] text-text-main px-1.5'
+                    : 'zone-expected-inline block max-w-full truncate text-xs font-bold leading-4 text-text-main mt-0.5 px-1.5';
+                if (hasInputEl) {
+                    expEl.style.marginTop = '1px';
+                }
+                if (rectW >= 12) {
+                    expEl.style.paddingRight = '24px';
+                }
+                expEl.textContent = `→ ${expectedText}`;
+                overlayEl.appendChild(expEl);
+            }
+
             // Loop through all overlays
             canvasContainer.querySelectorAll('.player-zone-overlay').forEach(overlay => {
                 overlay.style.pointerEvents = 'none';
+                const oldExp = overlay.querySelector('.zone-expected-inline');
+                if (oldExp) oldExp.remove();
                 const zoneId = overlay.getAttribute('data-zone-id');
                 const currentZone = zones.find(z => z.id === zoneId) || {};
                 const zoneEntry = zoneResults[zoneId];
@@ -1448,26 +1727,32 @@ const ImageLabelUI = (function () {
                         : (zoneEntry === true ? 'correct' : 'incorrect'));
 
                 overlay.style.boxShadow = 'none';
-                const labelSpan = overlay.querySelector('span');
+                const labelSpan = overlay.querySelector('.zone-plate-text');
+                const indexBadge = overlay.querySelector('.lvl2-zone-index, .lvl1-zone-index');
                 const input = overlay.querySelector('input');
                 const emptyIcon = overlay.querySelector('.lvl2-empty-icon');
                 if (emptyIcon) emptyIcon.style.display = 'none';
+                if (indexBadge) {
+                    indexBadge.style.backgroundColor =
+                        status === 'correct' ? '#059669' : (status === 'typo' ? '#d97706' : '#dc2626');
+                }
 
                 const expectedLabel = (typeof zoneEntry === 'object' && zoneEntry.expected)
                     ? zoneEntry.expected
                     : (zones.find(z => z.id === zoneId) || {}).label;
 
                 if (status === 'correct') {
-                    // Success styling — Green
+                    // Unified L1/L2 success styling — calm tinted fill + emerald outline
+                    overlay.style.borderWidth = '2px';
                     overlay.style.borderColor = 'var(--color-success, #10b981)';
-                    overlay.style.boxShadow = '0 0 0 3px rgba(16, 185, 129, 0.35)';
+                    overlay.style.boxShadow = '0 1px 4px rgba(15, 23, 42, 0.12)';
                     overlay.style.backgroundColor = '#ecfdf5';
                     overlay.title = wt('imagelabel.tooltip_correct', 'Правильно!');
                     
                     if (labelSpan) {
-                        labelSpan.style.backgroundColor = 'var(--color-success, #10b981)';
-                        labelSpan.style.borderColor = 'var(--color-success-dark, #059669)';
-                        labelSpan.style.color = '#ffffff';
+                        labelSpan.style.backgroundColor = 'transparent';
+                        labelSpan.style.borderColor = 'transparent';
+                        labelSpan.style.color = '#047857';
                     }
                     if (input) {
                         input.style.color = '#047857';
@@ -1475,67 +1760,51 @@ const ImageLabelUI = (function () {
                         input.readOnly = true;
                     }
 
-                    // Green check badge (24px matching hint-q-badge, shrink-0, anti-clip right edge)
-                    if (!overlay.querySelector('.status-check-badge')) {
-                        const checkBadge = document.createElement('div');
-                        checkBadge.className = 'status-check-badge absolute z-40 flex items-center justify-center text-white select-none shadow-md rounded-full shrink-0';
-                        checkBadge.style.width = '24px';
-                        checkBadge.style.height = '24px';
-                        checkBadge.style.minWidth = '24px';
-                        checkBadge.style.minHeight = '24px';
-                        checkBadge.style.boxSizing = 'border-box';
-                        const isNearRightEdge = currentZone.rect && ((currentZone.rect.x || 0) + (currentZone.rect.width || 16) > 85);
-                        if (isNearRightEdge) {
-                            checkBadge.style.right = 'calc(100% + 6px)';
-                            checkBadge.style.left = 'auto';
-                        } else {
-                            checkBadge.style.left = 'calc(100% + 6px)';
-                            checkBadge.style.right = 'auto';
-                        }
-                        checkBadge.style.top = '50%';
-                        checkBadge.style.transform = 'translateY(-50%)';
-                        checkBadge.style.backgroundColor = '#10b981';
-                        checkBadge.style.border = '2px solid #ffffff';
-                        checkBadge.style.borderRadius = '9999px';
-                        checkBadge.innerHTML = '<span class="material-symbols-outlined font-bold leading-none flex items-center justify-center text-white shrink-0" style="font-size: 15px;">check</span>';
-                        overlay.appendChild(checkBadge);
-                    }
+                    // Corner check badge anchored without encroaching on neighbors
+                    attachZoneCornerBadge(
+                        overlay,
+                        currentZone,
+                        'status-check-badge',
+                        '#10b981',
+                        '<span class="material-symbols-outlined font-bold leading-none flex items-center justify-center text-white shrink-0" style="font-size: 13px;">check</span>',
+                        ''
+                    );
 
                 } else if (status === 'typo') {
-                    // Typo / Warning styling — Amber / Yellow
+                    // Unified L1/L2 typo warning styling — Amber
+                    overlay.style.borderWidth = '2px';
                     overlay.style.borderColor = '#f59e0b';
-                    overlay.style.boxShadow = '0 0 0 3px rgba(245, 158, 11, 0.35)';
+                    overlay.style.boxShadow = '0 1px 4px rgba(15, 23, 42, 0.12)';
                     overlay.style.backgroundColor = '#fffbeb';
                     overlay.style.pointerEvents = 'auto';
                     
                     if (labelSpan) {
-                        labelSpan.style.backgroundColor = '#f59e0b';
-                        labelSpan.style.color = '#ffffff';
+                        labelSpan.style.backgroundColor = 'transparent';
+                        labelSpan.style.color = '#b45309';
                     }
                     if (input) {
                         input.style.color = '#b45309';
+                        input.style.height = 'auto';
+                        input.style.minHeight = '0';
+                        input.style.paddingTop = '0';
+                        input.style.paddingBottom = '0';
+                        input.style.lineHeight = '1.2';
                         input.disabled = true;
                         input.readOnly = true;
                     }
+                    appendExpectedInlineTag(overlay, currentZone, expectedLabel, !!input);
 
-                    // Floating animated typo badge
-                    if (!overlay.querySelector('.hint-q-badge')) {
-                        const qMark = document.createElement('div');
-                        qMark.className = 'hint-q-badge absolute z-40 flex items-center justify-center font-black text-white text-xs select-none shadow-md cursor-pointer rounded-full overflow-hidden';
-                        qMark.style.width = '22px';
-                        qMark.style.height = '22px';
-                        qMark.style.boxSizing = 'border-box';
-                        qMark.style.left = 'calc(100% + 6px)';
-                        qMark.style.top = '50%';
-                        qMark.style.transform = 'translateY(-50%)';
-                        qMark.style.backgroundColor = '#f59e0b';
-                        qMark.style.border = '2px solid #ffffff';
-                        qMark.innerHTML = '<span class="material-symbols-outlined text-[11px] leading-none flex items-center justify-center text-white shrink-0">warning</span>';
-                        qMark.title = wt('imagelabel.tooltip_typo', 'Опечатка. Наведите для просмотра ответа');
-                        overlay.appendChild(qMark);
-                    }
+                    // Corner typo badge anchored without encroaching on neighbors
+                    attachZoneCornerBadge(
+                        overlay,
+                        currentZone,
+                        'hint-q-badge cursor-pointer',
+                        '#f59e0b',
+                        '<span class="material-symbols-outlined leading-none flex items-center justify-center text-white shrink-0" style="font-size: 13px;">warning</span>',
+                        wt('imagelabel.tooltip_typo', 'Опечатка. Наведите для просмотра ответа')
+                    );
 
-                    // Hover tooltip popover: "Опечатка. Должно быть: {expected}"
+                    // Hover tooltip popover: "Опечатка! Правильно: {expected}"
                     if (expectedLabel) {
                         let activeTooltip = null;
                         overlay.addEventListener('mouseenter', () => {
@@ -1550,7 +1819,8 @@ const ImageLabelUI = (function () {
                             activeTooltip.style.left = `${rect.left + rect.width / 2}px`;
                             activeTooltip.style.top = `${rect.top - 42}px`;
                             activeTooltip.style.transform = 'translateX(-50%)';
-                            activeTooltip.innerHTML = `<span class="material-symbols-outlined text-[16px]">edit_note</span><span>Опечатка! Правильно: <strong>${expectedLabel}</strong></span>`;
+                            const typoPrefix = _escapeHtml(wt('imagelabel.tooltip_typo_prefix', 'Опечатка! Правильно:'));
+                            activeTooltip.innerHTML = `<span class="material-symbols-outlined text-[16px]">edit_note</span><span>${typoPrefix} <strong>${_escapeHtml(expectedLabel)}</strong></span>`;
                             document.body.appendChild(activeTooltip);
                         });
 
@@ -1563,49 +1833,38 @@ const ImageLabelUI = (function () {
                     }
 
                 } else {
-                    // Incorrect styling — Red
+                    // Unified L1/L2 incorrect styling — Rose tint + red outline
+                    overlay.style.borderWidth = '2px';
                     overlay.style.borderColor = '#ef4444';
-                    overlay.style.boxShadow = '0 0 0 3px rgba(239, 68, 68, 0.35)';
+                    overlay.style.boxShadow = '0 1px 4px rgba(15, 23, 42, 0.12)';
                     overlay.style.backgroundColor = '#fef2f2';
                     overlay.style.pointerEvents = 'auto';
                     
                     if (labelSpan) {
-                        labelSpan.style.backgroundColor = '#ef4444';
-                        labelSpan.style.color = '#ffffff';
+                        labelSpan.style.backgroundColor = 'transparent';
+                        labelSpan.style.color = '#b91c1c';
                     }
                     if (input) {
                         input.style.color = '#b91c1c';
+                        input.style.height = 'auto';
+                        input.style.minHeight = '0';
+                        input.style.paddingTop = '0';
+                        input.style.paddingBottom = '0';
+                        input.style.lineHeight = '1.2';
                         input.disabled = true;
                         input.readOnly = true;
                     }
+                    appendExpectedInlineTag(overlay, currentZone, expectedLabel, !!input);
 
-                    if (!document.getElementById('pulse-qmark-style')) {
-                        const styleEl = document.createElement('style');
-                        styleEl.id = 'pulse-qmark-style';
-                        styleEl.textContent = `
-                            @keyframes pulseQMarkRight {
-                                0%, 100% { transform: translateY(-50%) scale(1); box-shadow: 0 4px 10px rgba(220, 38, 38, 0.4); }
-                                50% { transform: translateY(-50%) scale(1.18); box-shadow: 0 6px 16px rgba(220, 38, 38, 0.7); }
-                            }
-                        `;
-                        document.head.appendChild(styleEl);
-                    }
-
-                    // Floating animated error badge
-                    if (!overlay.querySelector('.hint-q-badge')) {
-                        const qMark = document.createElement('div');
-                        qMark.className = 'hint-q-badge absolute z-40 flex items-center justify-center font-black text-white text-xs select-none shadow-lg cursor-pointer rounded-full';
-                        qMark.style.width = '24px';
-                        qMark.style.height = '24px';
-                        qMark.style.left = 'calc(100% + 6px)';
-                        qMark.style.top = '50%';
-                        qMark.style.backgroundColor = '#dc2626';
-                        qMark.style.border = '2px solid #ffffff';
-                        qMark.style.animation = 'pulseQMarkRight 1.8s infinite ease-in-out';
-                        qMark.textContent = '?';
-                        qMark.title = wt('imagelabel.tooltip_incorrect', 'Неверно. Наведите для просмотра ответа');
-                        overlay.appendChild(qMark);
-                    }
+                    // Corner error badge anchored without encroaching on neighbors
+                    attachZoneCornerBadge(
+                        overlay,
+                        currentZone,
+                        'hint-q-badge',
+                        '#dc2626',
+                        '<span class="material-symbols-outlined font-bold leading-none flex items-center justify-center text-white shrink-0" style="font-size: 13px;">priority_high</span>',
+                        wt('imagelabel.tooltip_incorrect', 'Неверно. Наведите для просмотра ответа')
+                    );
 
                     if (expectedLabel) {
                         let activeTooltip = null;
@@ -1621,7 +1880,8 @@ const ImageLabelUI = (function () {
                             activeTooltip.style.left = `${rect.left + rect.width / 2}px`;
                             activeTooltip.style.top = `${rect.top - 42}px`;
                             activeTooltip.style.transform = 'translateX(-50%)';
-                            activeTooltip.innerHTML = `<span class="material-symbols-outlined text-[16px]">cancel</span><span>Правильный ответ: <strong>${expectedLabel}</strong></span>`;
+                            const corrPrefix = _escapeHtml(wt('imagelabel.tooltip_correct_prefix', 'Правильный ответ:'));
+                            activeTooltip.innerHTML = `<span class="material-symbols-outlined text-[16px]">cancel</span><span>${corrPrefix} <strong>${_escapeHtml(expectedLabel)}</strong></span>`;
                             document.body.appendChild(activeTooltip);
                         });
 
@@ -1635,10 +1895,66 @@ const ImageLabelUI = (function () {
                 }
             });
 
-            // Update Level 1 Sidebar with breakdown list after check
+            if (canvasContainer) {
+                canvasContainer.querySelectorAll('.player-zone-overlay').forEach((ov) => {
+                    ov.style.transform = '';
+                    ov.style.zIndex = '10';
+                });
+            }
+
+            function resolveZoneEntryStatus(zoneEntry) {
+                if (typeof zoneEntry === 'object' && zoneEntry !== null) {
+                    if (zoneEntry.status) return zoneEntry.status;
+                    return zoneEntry.is_correct ? 'correct' : (zoneEntry.is_typo ? 'typo' : 'incorrect');
+                }
+                return zoneEntry === true ? 'correct' : 'incorrect';
+            }
+
+            function buildSummaryZoneCard(i, userVal, status, expected) {
+                let cardClass = '';
+                let statusIcon = '';
+                let statusLabel = '';
+                if (status === 'correct') {
+                    cardClass = 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/25 dark:text-emerald-300';
+                    statusIcon = '<span class="material-symbols-outlined text-[16px] text-emerald-600">check_circle</span>';
+                    statusLabel = wt('imagelabel.status_correct', 'Верно');
+                } else if (status === 'typo') {
+                    cardClass = 'bg-amber-50 text-amber-900 dark:bg-amber-950/25 dark:text-amber-300';
+                    statusIcon = '<span class="material-symbols-outlined text-[16px] text-amber-600">warning</span>';
+                    statusLabel = wt('imagelabel.status_typo_expected', 'Опечатка (Правильно: {expected})').replace('{expected}', expected);
+                } else {
+                    cardClass = 'bg-red-50 text-red-900 dark:bg-red-950/25 dark:text-red-300';
+                    statusIcon = '<span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-red-600 text-white shrink-0"><span class="material-symbols-outlined font-bold leading-none" style="font-size: 11px;">priority_high</span></span>';
+                    statusLabel = wt('imagelabel.status_incorrect_expected', 'Неверно (Правильно: {expected})').replace('{expected}', expected);
+                }
+                const card = document.createElement('div');
+                card.className = `p-2.5 rounded-xl border-0 text-xs leading-4 transition-colors flex flex-col gap-1 ${cardClass}`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <span class="w-5 h-5 rounded-full text-xs leading-4 font-semibold flex items-center justify-center shrink-0 bg-white dark:bg-surface-2 shadow-2xs">${i + 1}</span>
+                            <span class="truncate font-semibold">${_escapeHtml(userVal || wt('imagelabel.empty_val', '(пусто)'))}</span>
+                        </div>
+                        ${statusIcon}
+                    </div>
+                    <div class="text-xs leading-4 opacity-90 pl-7">${_escapeHtml(statusLabel)}</div>
+                `;
+                return card;
+            }
+
+            // Update Level 1 Sidebar with unified breakdown list after check
             if (difficulty === 1 && sidebar) {
                 const pool = sidebar.querySelector('#labels-pool');
                 if (pool) pool.classList.add('hidden');
+                const poolWrap = sidebar.querySelector('.il-pool-scroll-wrap');
+                if (poolWrap) poolWrap.classList.add('hidden');
+                const poolCount = sidebar.querySelector('#labels-pool-count');
+                if (poolCount) poolCount.classList.add('hidden');
+                const poolMore = sidebar.querySelector('#labels-pool-more');
+                if (poolMore) poolMore.classList.add('hidden');
+
+                const promptEl = sidebar.querySelector('[data-imagelabel-role="sidebar-prompt"]');
+                if (promptEl) promptEl.classList.add('hidden');
 
                 const titleSpan = sidebar.querySelector('h3 span:last-child');
                 if (titleSpan) titleSpan.textContent = wt('imagelabel.zone_summary_title', 'Результаты по меткам');
@@ -1647,12 +1963,10 @@ const ImageLabelUI = (function () {
                 if (l1Summary) l1Summary.remove();
                 l1Summary = document.createElement('div');
                 l1Summary.id = 'lvl1-zones-summary';
-                l1Summary.className = 'flex-1 p-4 flex flex-col gap-2 overflow-y-auto custom-scrollbar text-xs';
+                l1Summary.className = 'flex-1 p-4 pb-6 flex flex-col gap-2 overflow-y-auto custom-scrollbar text-xs';
+                attachScrollFade(l1Summary);
 
-                const correctCount = zones.filter(z => {
-                    const ze = zoneResults[z.id];
-                    return (typeof ze === 'object' && ze.status === 'correct') || (typeof ze === 'object' && ze.is_correct) || ze === true;
-                }).length;
+                const correctCount = zones.filter(z => resolveZoneEntryStatus(zoneResults[z.id]) === 'correct').length;
 
                 const summaryHeader = document.createElement('div');
                 summaryHeader.className = 'flex items-center justify-between font-bold text-text-main text-xs mb-1.5 pb-2 border-b border-border-subtle';
@@ -1664,77 +1978,57 @@ const ImageLabelUI = (function () {
 
                 zones.forEach((z, i) => {
                     const ze = zoneResults[z.id] || {};
-                    const isCorr = (typeof ze === 'object' && ze.status === 'correct') || (typeof ze === 'object' && ze.is_correct) || ze === true;
+                    const status = resolveZoneEntryStatus(ze);
                     const assignedLabel = (assignments[z.id] || '').trim();
                     const expected = ze.expected || z.label;
-
-                    const card = document.createElement('div');
-                    card.className = `p-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
-                        isCorr ? 'bg-emerald-50/70 border-emerald-300 text-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-300' : 'bg-red-50/70 border-red-300 text-red-900 dark:bg-red-950/20 dark:text-red-300'
-                    }`;
-                    card.innerHTML = `
-                        <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                            <span class="w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 bg-white/80 dark:bg-surface-2">${i + 1}</span>
-                            <span class="truncate font-semibold">${_escapeHtml(assignedLabel || wt('imagelabel.empty_val', '(пусто)'))}</span>
-                            ${!isCorr ? `<span class="text-text-secondary text-[11px] truncate">→ ${_escapeHtml(expected)}</span>` : ''}
-                        </div>
-                        <span class="material-symbols-outlined text-[15px] shrink-0 ${isCorr ? 'text-emerald-600' : 'text-red-600'}">
-                            ${isCorr ? 'check_circle' : 'cancel'}
-                        </span>
-                    `;
-                    l1Summary.appendChild(card);
+                    l1Summary.appendChild(buildSummaryZoneCard(i, assignedLabel, status, expected));
                 });
                 sidebar.appendChild(l1Summary);
             }
 
             // Update Level 2 Sidebar with status cards
             if (difficulty === 2 && sidebar) {
+                const headerIcon = sidebar.querySelector('h3 .material-symbols-outlined');
+                if (headerIcon) headerIcon.textContent = 'fact_check';
+                const titleSpan = sidebar.querySelector('h3 span:last-child');
+                if (titleSpan) titleSpan.textContent = wt('imagelabel.zone_summary_title', 'Результаты по меткам');
+                const promptEl = sidebar.querySelector('[data-imagelabel-role="sidebar-prompt"]');
+                if (promptEl) promptEl.classList.add('hidden');
+                const progressCounterEl = sidebar.querySelector('#lvl2-progress-counter');
+                if (progressCounterEl) progressCounterEl.classList.add('hidden');
+                const progressTrackEl = sidebar.querySelector('#lvl2-progress-track');
+                if (progressTrackEl) progressTrackEl.classList.add('hidden');
+
                 const zonesListEl = sidebar.querySelector('#lvl2-zones-list');
+                const renderL2SummaryHeader = (correctNum) => {
+                    if (!zonesListEl) return;
+                    let summaryHeader = zonesListEl.querySelector('#lvl2-zones-summary-header');
+                    if (!summaryHeader) {
+                        summaryHeader = document.createElement('div');
+                        summaryHeader.id = 'lvl2-zones-summary-header';
+                        summaryHeader.className = 'flex items-center justify-between font-bold text-text-main text-xs mb-1.5 pb-2 border-b border-border-subtle';
+                        zonesListEl.prepend(summaryHeader);
+                    }
+                    summaryHeader.innerHTML = `
+                        <span>${_escapeHtml(wt('imagelabel.zone_counter', 'Верно: {correct} из {total}').replace('{correct}', correctNum).replace('{count}', correctNum).replace('{total}', zones.length))}</span>
+                        <span class="text-text-secondary">${Math.round((correctNum / (zones.length || 1)) * 100)}%</span>
+                    `;
+                };
+
+                let l2CorrectCount = 0;
                 if (zonesListEl) {
                     zonesListEl.innerHTML = '';
                     zones.forEach((z, i) => {
                         const zoneEntry = zoneResults[z.id] || {};
                         const val = (assignments[z.id] || '').trim();
-                        const status = (typeof zoneEntry === 'object' && zoneEntry.status)
-                            ? zoneEntry.status
-                            : (typeof zoneEntry === 'object'
-                                ? (zoneEntry.is_correct ? 'correct' : (zoneEntry.is_typo ? 'typo' : 'incorrect'))
-                                : (zoneEntry === true ? 'correct' : 'incorrect'));
-                        
-                        const expected = zoneEntry.expected || z.label;
-                        
-                        let cardClass = '';
-                        let statusIcon = '';
-                        let statusLabel = '';
-                        
+                        const status = resolveZoneEntryStatus(zoneEntry);
                         if (status === 'correct') {
-                            cardClass = 'bg-emerald-50 border-emerald-300 text-emerald-900';
-                            statusIcon = '<span class="material-symbols-outlined text-[16px] text-emerald-600">check_circle</span>';
-                            statusLabel = wt('imagelabel.status_correct', 'Верно');
-                        } else if (status === 'typo') {
-                            cardClass = 'bg-amber-50 border-amber-300 text-amber-900';
-                            statusIcon = '<span class="material-symbols-outlined text-[16px] text-amber-600">warning</span>';
-                            statusLabel = wt('imagelabel.status_typo_expected', 'Опечатка (Правильно: {expected})').replace('{expected}', expected);
-                        } else {
-                            cardClass = 'bg-red-50 border-red-300 text-red-900';
-                            statusIcon = '<span class="material-symbols-outlined text-[16px] text-red-600">cancel</span>';
-                            statusLabel = wt('imagelabel.status_incorrect_expected', 'Неверно (Правильно: {expected})').replace('{expected}', expected);
+                            l2CorrectCount += 1;
                         }
-                        
-                        const card = document.createElement('div');
-                        card.className = `p-2.5 rounded-xl border text-xs transition-all flex flex-col gap-1 ${cardClass}`;
-                        card.innerHTML = `
-                            <div class="flex items-center justify-between gap-2">
-                                <div class="flex items-center gap-2 min-w-0 flex-1">
-                                    <span class="w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 bg-white shadow-2xs">${i + 1}</span>
-                                    <span class="truncate font-semibold">${_escapeHtml(val || wt('imagelabel.empty_val', '(пусто)'))}</span>
-                                </div>
-                                ${statusIcon}
-                            </div>
-                            <div class="text-[11px] opacity-80 pl-7 font-medium">${statusLabel}</div>
-                        `;
-                        zonesListEl.appendChild(card);
+                        const expected = zoneEntry.expected || z.label;
+                        zonesListEl.appendChild(buildSummaryZoneCard(i, val, status, expected));
                     });
+                    renderL2SummaryHeader(l2CorrectCount);
                 }
 
                 // Typo Self-Assessment Choice Banner
@@ -1745,21 +2039,21 @@ const ImageLabelUI = (function () {
 
                     const banner = document.createElement('div');
                     banner.id = 'typo-decision-banner';
-                    banner.className = 'm-4 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-3 shrink-0 animate-fade-in shadow-lg';
+                    banner.className = 'm-4 p-4 rounded-2xl bg-amber-500/10 border-0 text-xs leading-4 space-y-3 shrink-0 animate-fade-in';
                     banner.innerHTML = `
                         <div class="flex items-start gap-2 text-amber-800 dark:text-amber-300">
                             <span class="material-symbols-outlined text-[20px] text-amber-500 shrink-0 mt-0.5">warning</span>
                             <div class="space-y-0.5">
-                                <div class="font-bold text-sm">${_escapeHtml(wt('imagelabel.typo_banner_title', 'Обнаружена опечатка!'))}</div>
-                                <div class="opacity-90 leading-tight">${_escapeHtml(wt('imagelabel.typo_banner_desc', 'Система распознала неточности в буквах. Выберите решение:'))}</div>
+                                <div class="font-bold text-sm leading-5">${_escapeHtml(wt('imagelabel.typo_banner_title', 'Обнаружена опечатка!'))}</div>
+                                <div class="opacity-90 leading-4">${_escapeHtml(wt('imagelabel.typo_banner_desc', 'Система распознала неточности в буквах. Выберите решение:'))}</div>
                             </div>
                         </div>
                         <div class="flex flex-col gap-2 pt-1">
-                            <button id="btn-accept-typo" class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer">
+                            <button id="btn-accept-typo" class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer">
                                 <span class="material-symbols-outlined text-[16px]">check_circle</span>
                                 <span>${_escapeHtml(wt('imagelabel.btn_accept_typo', 'Зачесть как верный ответ'))}</span>
                             </button>
-                            <button id="btn-retry-typo" class="w-full py-2 px-3 rounded-xl bg-surface-1 border border-amber-500/40 text-amber-900 dark:text-amber-200 hover:bg-amber-500/10 font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer">
+                            <button id="btn-retry-typo" class="w-full py-2 px-3 rounded-xl bg-surface-1 border border-amber-500/40 text-amber-900 dark:text-amber-200 hover:bg-amber-500/10 font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer">
                                 <span class="material-symbols-outlined text-[16px]">replay</span>
                                 <span>${_escapeHtml(wt('imagelabel.btn_retry_typo', 'Повторить в колоде (1 копия)'))}</span>
                             </button>
@@ -1769,6 +2063,13 @@ const ImageLabelUI = (function () {
 
                     banner.style.pointerEvents = 'auto';
                     banner.querySelector('#btn-accept-typo').addEventListener('click', () => {
+                        let typoZonesCount = 0;
+                        Object.values(zoneResults).forEach((zRes) => {
+                            if (typeof zRes === 'object' && (zRes.status === 'typo' || zRes.is_typo)) {
+                                typoZonesCount += 1;
+                            }
+                        });
+                        renderL2SummaryHeader(Math.min(zones.length, l2CorrectCount + typoZonesCount));
                         banner.innerHTML = `
                             <div class="flex items-center gap-2 text-emerald-600 font-bold py-1">
                                 <span class="material-symbols-outlined text-[20px]">task_alt</span>
@@ -1784,6 +2085,10 @@ const ImageLabelUI = (function () {
                                 overlay.style.boxShadow = '0 0 0 3px rgba(16, 185, 129, 0.35)';
                                 const input = overlay.querySelector('input');
                                 if (input) input.style.color = '#047857';
+                                const expEl = overlay.querySelector('.zone-expected-inline');
+                                if (expEl) expEl.remove();
+                                const idxEl = overlay.querySelector('.lvl2-zone-index, .lvl1-zone-index');
+                                if (idxEl) idxEl.style.backgroundColor = '#059669';
                             }
                         });
                         if (!lastCheckResult) lastCheckResult = {};
@@ -1834,6 +2139,33 @@ const ImageLabelUI = (function () {
             // Remove review comparison if present on S1
             const existingReview = container.querySelector('[data-image-labeling="review-comparison"]');
             if (existingReview) existingReview.remove();
+
+            if (sidebar) {
+                const oldExp = sidebar.querySelector('[data-imagelabel="explanation"]');
+                if (oldExp) oldExp.remove();
+                const expCandidates = [
+                    result && result.explanation,
+                    details && details.explanation,
+                    task && task.explanation,
+                    taskData && taskData.explanation,
+                    content && content.explanation,
+                ];
+                const expText = expCandidates.find((c) => typeof c === 'string' && c.trim());
+                if (expText) {
+                    const expCard = document.createElement('div');
+                    expCard.setAttribute('data-imagelabel', 'explanation');
+                    expCard.className = 'mx-4 mb-4 p-3 rounded-xl bg-surface-2/70 dark:bg-surface-2/50 shrink-0';
+                    const expHead = document.createElement('div');
+                    expHead.className = 'flex items-center gap-1.5 mb-1 text-xs font-semibold text-text-secondary dark:text-text-muted';
+                    expHead.innerHTML = `<span class="material-symbols-outlined text-[16px] text-primary">lightbulb</span><span>${_escapeHtml(wt('imagelabel.explanation_title', 'Пояснение'))}</span>`;
+                    const expBody = document.createElement('div');
+                    expBody.className = 'text-xs leading-5 text-text-main dark:text-text-on-dark whitespace-pre-wrap';
+                    expBody.textContent = expText.trim();
+                    expCard.appendChild(expHead);
+                    expCard.appendChild(expBody);
+                    sidebar.appendChild(expCard);
+                }
+            }
         }
 
         function restoreInput(draft) {
@@ -1864,11 +2196,26 @@ const ImageLabelUI = (function () {
 
         function validateBeforeSubmit() {
             const totalZones = zones.length;
-            const filledCount = Object.keys(assignments).filter(k => assignments[k] && String(assignments[k]).trim() !== '').length;
+            const firstMissingZone = zones.find(z => !assignments[z.id] || String(assignments[z.id]).trim() === '');
+            const filledCount = totalZones - zones.filter(z => !assignments[z.id] || String(assignments[z.id]).trim() === '').length;
             if (filledCount < totalZones) {
                 const missingCount = totalZones - filledCount;
                 if (!unfilledWarningShown) {
                     unfilledWarningShown = true;
+                    try {
+                        if (firstMissingZone && canvasContainer) {
+                            const zoneOverlay = canvasContainer.querySelector(`[data-zone-id="${firstMissingZone.id}"]`);
+                            if (zoneOverlay) {
+                                if (typeof zoneOverlay.scrollIntoView === 'function') {
+                                    zoneOverlay.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+                                }
+                                const zoneInput = zoneOverlay.querySelector('input[data-zone-input-index]');
+                                if (zoneInput && typeof zoneInput.focus === 'function') {
+                                    zoneInput.focus({ preventScroll: true });
+                                }
+                            }
+                        }
+                    } catch (e) { /* ignore focus/scroll errors */ }
                     return {
                         valid: false,
                         message: wt('imagelabel.warn_unfilled_areas', 'Заполнены не все области (осталось: {missing}). Нажмите «Проверить» ещё раз, чтобы отправить как есть.').replace('{missing}', missingCount)

@@ -41,15 +41,11 @@
             <span class="s3-btn-label" data-i18n="s3.btn_to_complexes">К комплексам</span>
           </button>
 
-          <button id="to-theory-hub-btn" class="btn-secondary s3-btn s3-btn--wide s3-btn--theory hidden">
-            <span class="material-symbols-outlined" aria-hidden="true">edit_square</span>
+          <button id="to-theory-hub-btn" class="btn-secondary s3-btn s3-btn--wide hidden">
+            <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
             <span class="s3-btn-label" data-i18n="s3.btn_to_theory">К теории</span>
           </button>
         </nav>
-
-        <button id="close-btn" class="s3-icon-btn" aria-label="Закрыть" data-i18n-aria="s3.btn_close_aria">
-          <span class="material-symbols-outlined">close</span>
-        </button>
 
       </header>
 
@@ -61,17 +57,17 @@
 
           <div class="s3-hero-head">
             <div class="s3-hero-copy">
-              <span class="pill pill--neutral text-xs" id="results-badge" data-i18n="s3.badge_results">Итоги</span>
+              <span class="pill pill--neutral text-xs hidden" id="results-badge" data-i18n="s3.badge_results" hidden>Итоги</span>
               <h2 class="s3-hero-title" id="results-title" data-i18n="s3.hero_title">Результаты комплекса</h2>
             </div>
           </div>
 
           <div class="s3-stat-grid">
 
-            <div class="s3-stat-card s3-stat" aria-label="Количество итераций" data-i18n-aria="s3.stat_iterations_aria">
+            <div class="s3-stat-card s3-stat" aria-label="Количество проходов" data-i18n-aria="s3.stat_iterations_aria">
               <div class="s3-stat-label-row">
                 <span class="material-symbols-outlined s3-stat-icon" aria-hidden="true">sync</span>
-                <span class="s3-stat-label" data-i18n="s3.stat_label_iterations">Итераций</span>
+                <span class="s3-stat-label" data-i18n="s3.stat_label_iterations">Проходов</span>
               </div>
               <p class="s3-stat-value" id="summary-iterations">—</p>
             </div>
@@ -82,11 +78,12 @@
                 <span class="s3-stat-label" data-i18n="s3.stat_label_tasks">Всего заданий</span>
               </div>
               <p class="s3-stat-value" id="summary-unique-tasks">—</p>
+              <p class="s3-stat-sub hidden" id="summary-attempts-sub"></p>
             </div>
 
-            <div class="s3-stat-card s3-stat-card--success s3-stat" aria-label="Верных ответов" data-i18n-aria="s3.stat_success_aria">
+            <div class="s3-stat-card s3-stat" id="summary-success-card" aria-label="Верных ответов" data-i18n-aria="s3.stat_success_aria">
               <div class="s3-stat-label-row">
-                <span class="material-symbols-outlined s3-stat-icon" aria-hidden="true">check_circle</span>
+                <span class="material-symbols-outlined s3-stat-icon" id="summary-success-icon" aria-hidden="true">check_circle</span>
                 <span class="s3-stat-label" data-i18n="s3.stat_label_success">Верных ответов</span>
               </div>
               <p class="s3-stat-value" id="summary-completed-tasks">—</p>
@@ -109,11 +106,11 @@
         <div class="s3-content-grid s3-section-enter">
 
           <!-- Iterations panel -->
-          <section class="s3-panel card-elevated" id="iterations-card" aria-label="Динамика по итерациям" data-i18n-aria="s3.iterations_panel_aria">
+          <section class="s3-panel card-elevated" id="iterations-card" aria-label="Динамика по проходам" data-i18n-aria="s3.iterations_panel_aria">
 
             <header class="s3-panel-head">
               <div class="s3-panel-copy">
-                <h3 class="s3-panel-title" data-i18n="s3.iterations_panel_title">Динамика по итерациям</h3>
+                <h3 class="s3-panel-title" data-i18n="s3.iterations_panel_title">Динамика по проходам</h3>
               </div>
             </header>
 
@@ -121,10 +118,10 @@
             <div class="s3-empty-state" id="iterations-placeholder">
               <span class="material-symbols-outlined s3-empty-icon">trending_up</span>
               <p class="s3-empty-title" data-i18n="s3.iterations_empty_title">Динамика ещё не собрана</p>
-              <p class="s3-empty-sub" data-i18n="s3.iterations_empty_sub">Здесь появится прогресс по итерациям</p>
+              <p class="s3-empty-sub" data-i18n="s3.iterations_empty_sub">Здесь появится прогресс по проходам</p>
             </div>
 
-            <p class="s3-hint hidden" id="iterations-empty-hint" data-i18n="s3.iterations_no_data">Данных по итерациям нет.</p>
+            <p class="s3-hint hidden" id="iterations-empty-hint" data-i18n="s3.iterations_no_data">Данных по проходам нет.</p>
 
             <div class="s3-iteration-grid" id="iterations-grid" aria-live="polite"></div>
 
@@ -135,7 +132,7 @@
 
             <header class="s3-panel-head">
               <div class="s3-panel-copy">
-                <h3 class="s3-panel-title" data-i18n="s3.problems_panel_title">Проблемные задания</h3>
+                <h3 class="s3-panel-title" id="problem-panel-title" data-i18n="s3.problems_panel_title">Проблемные задания</h3>
               </div>
               <div class="s3-panel-actions">
                 <button
@@ -385,14 +382,14 @@
 
       const failedAttempts = Math.max(0, Number(summary?.failedAttempts || 0));
 
-      let message = wt('s3.guidance_default', "Следующий лучший шаг — вернуться на главную: там проще выбрать, что делать дальше без лишних поисков.");
+      let message = wt('s3.guidance_default', "Следующий лучший шаг: вернуться на главную, чтобы выбрать дальнейшее действие без лишних поисков.");
 
       if (failedAttempts > 0) {
         message = wt('s3.guidance_with_errors', "Комплекс завершён. Вернитесь на главную, чтобы выбрать следующее действие, а затем закрепите слабые места через календарь или повторение.");
       } else if ((successRate || 0) >= 90) {
         message = wt('s3.guidance_high_rate', "Сильный проход. На главной вы быстрее всего выберете, продолжать ли новым комплексом или коротким повторением.");
       } else if ((successRate || 0) > 0) {
-        message = wt('s3.guidance_some_progress', "Результат уже есть. Следующий разумный шаг — открыть главную и выбрать, что закрепить сегодня.");
+        message = wt('s3.guidance_some_progress', "Результат уже есть. Откройте главную и выберите, что закрепить сегодня.");
       }
 
       if (state.theoryBridge && state.theoryBridge.theoryId) {
@@ -528,6 +525,19 @@
         toNumberOrNull(d.total_tasks ?? d.totalTasks ?? d.unique_tasks ?? d.tasks_total) ??
         0;
 
+      const uniqueTasksCount = toNumberOrNull(d.unique_tasks_count ?? d.uniqueTasksCount ?? d.unique_tasks);
+
+      const iterations = pickBestArray(d.iterations, d.iteration_details, d.iterationDetails);
+      let finalIterationRate = null;
+      if (Array.isArray(iterations) && iterations.length > 1) {
+        const lastIter = iterations[iterations.length - 1];
+        finalIterationRate = normalizeRatePercent(
+          lastIter?.success_rate,
+          lastIter?.successful_tasks ?? lastIter?.successes,
+          lastIter?.total_tasks ?? lastIter?.tasks_total
+        );
+      }
+
       const successfulTasks =
         toNumberOrNull(
           d.successful_tasks_count ?? d.successful_tasks ?? d.successfulTasks ?? d.completed_tasks ?? d.successes
@@ -559,11 +569,13 @@
         complexName: d.complex_name || d.complexName || d.complex_id || d.complexId || "—",
         totalIterations: totalIterations || 0,
         totalTasks: totalTasks || 0,
+        uniqueTasksCount,
+        finalIterationRate,
         successfulTasks: successfulTasks || 0,
         failedAttempts: failedAttemptsRaw != null ? failedAttemptsRaw : computedFailedAttempts,
         successRate,
         difficultyProgression: Array.isArray(d.difficulty_progression) ? d.difficulty_progression : null,
-        iterations: pickBestArray(d.iterations, d.iteration_details, d.iterationDetails),
+        iterations,
         problemTasks: pickBestArray(d.problemTasks, d.problem_tasks, d.risky_tasks),
         durationSeconds,
         isSingleIteration: Boolean(d.isSingleIteration ?? d.is_single_iteration ?? (totalIterations === 1)),
@@ -588,10 +600,19 @@
     function buildProblemTaskPresentation(task, errors) {
       const rawName = String(task?.task_name || task?.name || task?.title || task?.id || "—").trim();
       const label = buildDisplayLabel(rawName, wt('s3.fallback_task', "Задание"), 72);
-      const hint = errors > 0
-        ? wt('s3.task_hint_errors', "Ошибок за все итерации: {n}").replace('{n}', errors)
-        : wt('s3.task_hint_difficulties', "Задание вызвало затруднения");
-      return { rawName, label, hint };
+      const isResolved = task?.resolved === true;
+      const resolvedIter = toNumberOrNull(task?.resolved_in_iteration);
+      let hint;
+      if (isResolved) {
+        hint = resolvedIter
+          ? wt('s3.task_resolved_in_pass', "Исправлено в проходе {n}").replace('{n}', resolvedIter)
+          : wt('s3.task_resolved_generic', "Исправлено позже");
+      } else {
+        hint = errors > 0
+          ? wt('s3.task_hint_unresolved', "Осталась ошибка")
+          : wt('s3.task_hint_difficulties', "Задание вызвало затруднения");
+      }
+      return { rawName, label, hint, isResolved };
     }
 
     function getProblemTaskKey(task) {
@@ -1302,7 +1323,7 @@
           const isTypo = isUser && zEntry && typeof zEntry === "object" && (zEntry.is_typo === true || zEntry.status === "typo");
 
           const zoneEl = document.createElement("div");
-          zoneEl.className = "absolute border rounded-full flex items-center justify-center p-0.5 box-border pointer-events-auto transition-all shadow-sm select-none";
+          zoneEl.className = "absolute border rounded-full flex items-center justify-center p-0.5 box-border pointer-events-auto transition-colors shadow-sm select-none";
           zoneEl.style.left = `${rect.x}%`;
           zoneEl.style.top = `${rect.y}%`;
           zoneEl.style.width = `${rect.width || 16}%`;
@@ -1327,7 +1348,7 @@
           }
 
           const labelSpan = document.createElement("span");
-          labelSpan.className = "text-center font-extrabold text-white text-[11px] leading-none max-w-full break-words select-none px-1 py-0.5 tracking-tight";
+          labelSpan.className = "text-center font-bold text-white text-[11px] leading-none max-w-full break-words select-none px-1 py-0.5 tracking-tight";
           labelSpan.style.textShadow = "0 1px 2px rgba(0, 0, 0, 0.35)";
           labelSpan.textContent = isAnswerEmpty ? "—" : assignedText;
           zoneEl.appendChild(labelSpan);
@@ -1455,14 +1476,17 @@
           state.complexMeta?.displayName ||
           buildDisplayLabel(summary.complexName || wt('s3.fallback_complex', "Комплекс"), wt('s3.fallback_complex', "Комплекс"), 84);
         complexNameEl.textContent = name;
-        document.title = `${wt('s3.title_results_prefix', 'Итоги —')} ${name}`;
+        document.title = `${wt('s3.title_results_prefix', 'Итоги:')} ${name}`;
       }
 
       // Stats
       const totalTasksNum = toNumberOrNull(summary.totalTasks);
+      const uniqueTasksNum = toNumberOrNull(summary.uniqueTasksCount);
       const iterationsNum = toNumberOrNull(summary.totalIterations);
       const successfulTasksNumber = toNumberOrNull(summary.successfulTasks);
       const successRate = normalizeRatePercent(summary.successRate, successfulTasksNumber, totalTasksNum);
+      const hasAttemptsDiff = !summary.isSingleIteration && uniqueTasksNum != null && totalTasksNum != null && uniqueTasksNum !== totalTasksNum;
+      const attemptsSubEl = document.getElementById("summary-attempts-sub");
 
       if (summary.isSingleIteration) {
         const iterationsEl = document.getElementById("summary-iterations");
@@ -1471,6 +1495,7 @@
         const successRateEl = document.getElementById("summary-success-rate");
         if (iterationsEl) iterationsEl.textContent = "1";
         if (tasksEl) tasksEl.textContent = String(totalTasksNum ?? "—");
+        if (attemptsSubEl) setClassHidden(attemptsSubEl, true);
         if (completedEl) completedEl.textContent = String(successfulTasksNumber ?? "—");
         if (successRateEl) successRateEl.textContent = successRate != null ? `${successRate}${wt('s3.success_rate_suffix', '% успеха')}` : "—";
       } else {
@@ -1479,20 +1504,85 @@
         const completedEl = document.getElementById("summary-completed-tasks");
         const successRateEl = document.getElementById("summary-success-rate");
         if (iterationsEl) iterationsEl.textContent = String(iterationsNum ?? "—");
-        if (tasksEl) tasksEl.textContent = String(totalTasksNum ?? "—");
+        if (tasksEl) tasksEl.textContent = String((hasAttemptsDiff ? uniqueTasksNum : totalTasksNum) ?? "—");
+        if (attemptsSubEl) {
+          if (hasAttemptsDiff) {
+            attemptsSubEl.textContent = wt('s3.stat_attempts_sub', 'Всего попыток: {n}').replace('{n}', totalTasksNum);
+            setClassHidden(attemptsSubEl, false);
+          } else {
+            attemptsSubEl.textContent = "";
+            setClassHidden(attemptsSubEl, true);
+          }
+        }
         if (completedEl) completedEl.textContent = String(successfulTasksNumber ?? "—");
-        if (successRateEl) successRateEl.textContent = successRate != null ? `${successRate}${wt('s3.success_rate_suffix', '% успеха')}` : "—";
+        if (successRateEl) {
+          if (successRate != null && hasAttemptsDiff) {
+            let rateText = `${successRate}${wt('s3.attempts_rate_suffix', '% попыток')}`;
+            if (summary.finalIterationRate != null && summary.finalIterationRate !== successRate) {
+              rateText += wt('s3.final_rate_suffix', ' · итог {rate}%').replace('{rate}', summary.finalIterationRate);
+            }
+            successRateEl.textContent = rateText;
+          } else {
+            successRateEl.textContent = successRate != null ? `${successRate}${wt('s3.success_rate_suffix', '% успеха')}` : "—";
+          }
+        }
+      }
+
+      const successCardEl = document.getElementById("summary-success-card")
+        || document.getElementById("summary-completed-tasks")?.closest(".s3-stat-card");
+      if (successCardEl) {
+        const successLabelEl = successCardEl.querySelector(".s3-stat-label");
+        if (successLabelEl) {
+          successLabelEl.textContent = hasAttemptsDiff
+            ? wt("s3.stat_label_success_attempts", "Верных попыток")
+            : wt("s3.stat_label_success", "Верных ответов");
+        }
+        const effectiveCardRate = (hasAttemptsDiff && summary.finalIterationRate != null)
+          ? summary.finalIterationRate
+          : successRate;
+        successCardEl.classList.remove("s3-stat-card--success", "s3-stat-card--warning", "s3-stat-card--error");
+        const successIconEl = document.getElementById("summary-success-icon")
+          || successCardEl.querySelector(".s3-stat-icon");
+        if (effectiveCardRate == null) {
+          if (successIconEl) successIconEl.textContent = "check_circle";
+        } else if (effectiveCardRate >= 80) {
+          successCardEl.classList.add("s3-stat-card--success");
+          if (successIconEl) successIconEl.textContent = "check_circle";
+        } else if (effectiveCardRate >= 50) {
+          successCardEl.classList.add("s3-stat-card--warning");
+          if (successIconEl) successIconEl.textContent = "task_alt";
+        } else {
+          successCardEl.classList.add("s3-stat-card--error");
+          if (successIconEl) successIconEl.textContent = "error";
+        }
       }
 
       const totalTimeEl = document.getElementById("summary-total-time");
       if (totalTimeEl) {
-        totalTimeEl.textContent = summary.durationSeconds != null ? formatDuration(summary.durationSeconds) : "—";
+        let displayDurationSeconds = summary.durationSeconds;
+        if (Array.isArray(summary.iterations) && summary.iterations.length > 0) {
+          const iterDurations = summary.iterations.map((it) => (
+            toNumberOrNull(it?.duration_seconds) ??
+            computeDurationSecondsFromTimestamps(it?.start_time, it?.end_time)
+          ));
+          if (iterDurations.every((d) => typeof d === "number" && Number.isFinite(d) && d >= 0)) {
+            const summedSec = iterDurations.reduce((acc, d) => acc + d, 0);
+            if (
+              displayDurationSeconds == null ||
+              Math.abs(summedSec - displayDurationSeconds) <= Math.max(2, summary.iterations.length)
+            ) {
+              displayDurationSeconds = summedSec;
+            }
+          }
+        }
+        totalTimeEl.textContent = displayDurationSeconds != null ? formatDuration(displayDurationSeconds) : "—";
       }
 
       if (typeof CelebrationEffects !== "undefined" && successRate != null) {
         CelebrationEffects.celebrate(successRate, {
           isPerfect: summary.failedAttempts === 0 && totalTasksNum > 0,
           isFinalResults: true,
+          zIndex: 1,
         });
       }
 
@@ -1508,12 +1598,14 @@
       const iterationsEmptyHint = document.getElementById("iterations-empty-hint");
       const iterationsPlaceholder = document.getElementById("iterations-placeholder");
 
+      const hasIterations = iterationsGrid && Array.isArray(summary.iterations) && summary.iterations.length > 0;
       if (iterationsGrid) {
-        iterationsGrid.className = "s3-iteration-grid";
+        iterationsGrid.className = hasIterations && summary.iterations.length === 1
+          ? "s3-iteration-grid s3-iteration-grid--single"
+          : "s3-iteration-grid";
         iterationsGrid.innerHTML = "";
       }
 
-      const hasIterations = iterationsGrid && Array.isArray(summary.iterations) && summary.iterations.length > 0;
       setClassHidden(iterationsGrid, !hasIterations);
       setClassHidden(iterationsPlaceholder, Boolean(hasIterations));
       setClassHidden(iterationsEmptyHint, Boolean(hasIterations));
@@ -1538,16 +1630,19 @@
           );
 
           const colorClasses = getSuccessColorClasses(iterationRate);
+          const correctPct = iterationRate != null ? Math.max(0, Math.min(100, iterationRate)) : null;
+          const errorPct = correctPct != null ? 100 - correctPct : 0;
 
           const card = document.createElement("div");
           card.className = "s3-iteration-card";
           card.innerHTML = `
             <div class="s3-iteration-head">
-              <p class="s3-iteration-name">${wt('s3.iteration_label', 'Итерация {n}').replace('{n}', escapeHtml(iterNumber))}</p>
+              <p class="s3-iteration-name">${wt('s3.iteration_label', 'Проход {n}').replace('{n}', escapeHtml(iterNumber))}</p>
               <span class="s3-badge ${colorClasses.badge}">${iterationRate ?? "—"}%</span>
             </div>
             <div class="s3-progress-track" role="progressbar" aria-valuenow="${iterationRate ?? 0}" aria-valuemin="0" aria-valuemax="100">
-              <div class="s3-progress-fill ${colorClasses.bar}" style="width:${iterationRate ?? 0}%"></div>
+              ${correctPct != null && correctPct > 0 ? `<div class="s3-progress-fill s3-progress-fill--correct" style="width:${correctPct}%"></div>` : ""}
+              ${correctPct != null && errorPct > 0 ? `<div class="s3-progress-fill s3-progress-fill--errors" style="width:${errorPct}%"></div>` : ""}
             </div>
             <div class="s3-iteration-kpi-row">
               <div class="s3-kpi">
@@ -1564,7 +1659,12 @@
                 <span class="material-symbols-outlined" aria-hidden="true">error</span>
                 <span>${formatErrorCountLabel(errors)}</span>
               </div>
-            ` : ""}
+            ` : `
+              <div class="s3-iteration-errors s3-iteration-errors--clean">
+                <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                <span>${wt('s3.iteration_clean_badge', 'Без ошибок')}</span>
+              </div>
+            `}
           `;
           iterationsGrid.appendChild(card);
         });
@@ -1574,13 +1674,38 @@
       }
 
       // Problem tasks
+      const problemCard = document.getElementById("problem-card");
+      const problemPanelTitle = document.getElementById("problem-panel-title");
       const problemList = document.getElementById("problem-tasks-list");
       const problemEmptyHint = document.getElementById("problem-empty-hint");
       const problemReviewBtn = document.getElementById("problem-review-open-btn");
+      const toMainBtn = document.getElementById("to-main-btn");
 
       if (problemList) problemList.innerHTML = "";
 
       const hasProblemTasks = problemList && Array.isArray(summary.problemTasks) && summary.problemTasks.length > 0;
+      const hasUnresolvedProblems = hasProblemTasks && summary.problemTasks.some((t) => !t?.resolved);
+      if (problemReviewBtn) {
+        problemReviewBtn.classList.toggle("btn-primary", Boolean(hasUnresolvedProblems));
+        problemReviewBtn.classList.toggle("btn-secondary", !hasUnresolvedProblems);
+      }
+      if (toMainBtn) {
+        toMainBtn.classList.toggle("btn-primary", !hasUnresolvedProblems);
+        toMainBtn.classList.toggle("btn-secondary", Boolean(hasUnresolvedProblems));
+      }
+      const problemHeadingKey = hasProblemTasks ? "s3.problems_panel_title" : "s3.problems_panel_title_clear";
+      const problemHeadingText = hasProblemTasks
+        ? wt("s3.problems_panel_title", "Проблемные задания")
+        : wt("s3.problems_panel_title_clear", "Качество выполнения");
+      if (problemPanelTitle) {
+        problemPanelTitle.setAttribute("data-i18n", problemHeadingKey);
+        problemPanelTitle.textContent = problemHeadingText;
+      }
+      if (problemCard) {
+        const problemAriaKey = hasProblemTasks ? "s3.problems_panel_aria" : "s3.problems_panel_title_clear";
+        problemCard.setAttribute("data-i18n-aria", problemAriaKey);
+        problemCard.setAttribute("aria-label", problemHeadingText);
+      }
       setClassHidden(problemList, !hasProblemTasks);
       setClassHidden(problemEmptyHint, Boolean(hasProblemTasks));
       setClassHidden(problemReviewBtn, !hasProblemTasks);
@@ -1592,13 +1717,15 @@
           const taskPresentation = buildProblemTaskPresentation(task, errors);
 
           const item = document.createElement("li");
-          item.className = "s3-problem-task";
+          item.className = taskPresentation.isResolved
+            ? "s3-problem-task s3-problem-task--resolved"
+            : "s3-problem-task";
           item.title = taskPresentation.rawName;
 
           item.innerHTML = `
             <div class="s3-problem-task-main">
               <span class="s3-problem-task-icon" aria-hidden="true">
-                <span class="material-symbols-outlined">warning</span>
+                <span class="material-symbols-outlined">${taskPresentation.isResolved ? "check_circle" : "warning"}</span>
               </span>
               <div class="s3-problem-task-copy">
                 <span class="s3-problem-task-name" title="${escapeHtml(taskPresentation.rawName)}">${escapeHtml(taskPresentation.label)}</span>
@@ -1631,7 +1758,7 @@
 
       renderProblemReviewStatus(
         list,
-        wt('s3.review_loading_title', 'Собираем ошибки со всех итераций'),
+        wt('s3.review_loading_title', 'Собираем ошибки со всех проходов'),
         wt('s3.review_loading_sub', 'Подтягиваем те же разборы, которые показываются после ошибочных ответов.')
       );
 
@@ -1674,7 +1801,7 @@
 
         const note = document.createElement("p");
         note.className = "s3-review-note";
-        note.textContent = wt('s3.review_card_note', 'Разбор собран по всем итерациям комплекса.');
+        note.textContent = wt('s3.review_card_note', 'Разбор собран по всем проходам комплекса.');
         card.appendChild(note);
 
         if (!group.entries.length) {
@@ -1694,10 +1821,10 @@
           attemptMeta.className = "s3-review-attempt-meta flex items-center justify-between gap-2 mb-2 flex-wrap";
 
           const attemptText = document.createElement("span");
-          attemptText.className = "font-bold text-xs uppercase tracking-wider text-text-tertiary";
+          attemptText.className = "font-semibold text-xs text-text-tertiary";
           attemptText.textContent = group.entries.length > 1
-            ? wt('s3.review_attempt_label', 'Итерация {iter} · ошибка {n}').replace('{iter}', entry.iteration || '—').replace('{n}', entryIndex + 1)
-            : wt('s3.review_iteration_label', 'Итерация {iter}').replace('{iter}', entry.iteration || '—');
+            ? wt('s3.review_attempt_label', 'Проход {iter} · ошибка {n}').replace('{iter}', entry.iteration || '—').replace('{n}', entryIndex + 1)
+            : wt('s3.review_iteration_label', 'Проход {iter}').replace('{iter}', entry.iteration || '—');
           attemptMeta.appendChild(attemptText);
 
           const diffLevel = Number(entry.difficulty) || 2;

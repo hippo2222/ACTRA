@@ -164,7 +164,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
 
     // Header transformed
     const titleAfter = container.querySelector('[data-clickui="targets-title"]');
-    expect(titleAfter?.textContent).toBe("Реестр результатов");
+    expect(titleAfter?.textContent).toBe("Разбор ответа");
 
     // Filter controls present
     const btnAll = container.querySelector('[data-clickui-filter="all"]');
@@ -436,7 +436,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     });
 
     // Check English initial strings
-    expect(container.querySelector('[data-clickui="targets-title"]')?.textContent).toBe("Result Registry");
+    expect(container.querySelector('[data-clickui="targets-title"]')?.textContent).toBe("Answer Review");
     expect(container.querySelector('[data-clickui="result-verdict-badge"]')?.textContent).toContain("Passed");
     expect(container.querySelector('[data-clickui-filter="all"]')?.textContent).toContain("All (2)");
     expect(container.querySelector('[data-clickui-filter="errors"]')?.textContent).toContain("Errors (0)");
@@ -446,7 +446,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     dom.window.dispatchEvent(new dom.window.CustomEvent("i18n:changed"));
 
     // Check Ukrainian translated strings
-    expect(container.querySelector('[data-clickui="targets-title"]')?.textContent).toBe("Реєстр результатів");
+    expect(container.querySelector('[data-clickui="targets-title"]')?.textContent).toBe("Розбір відповіді");
     expect(container.querySelector('[data-clickui="result-verdict-badge"]')?.textContent).toContain("Зараховано");
     expect(container.querySelector('[data-clickui-filter="all"]')?.textContent).toContain("Всі (2)");
     expect(container.querySelector('[data-clickui-filter="errors"]')?.textContent).toContain("Помилки (0)");
@@ -903,14 +903,9 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(exactPill?.textContent).not.toContain("Опечатка");
     expect(exactRow.textContent).not.toContain("Введено:");
 
-    // 3. Bottom panel USER LABELS should show typo badge with canonical hint
-    const userLabelsBlock = container.querySelector('[data-clickui="review-user-labels"]');
-    expect(userLabelsBlock).toBeTruthy();
-    const userRows = Array.from(userLabelsBlock.querySelectorAll("[data-target-index]"));
-    const userTypoRow = userRows.find((r) => r.getAttribute("data-target-index") === "0");
-    expect(userTypoRow).toBeTruthy();
-    expect(userTypoRow.textContent).toContain("Опечатка");
-    expect(userTypoRow.querySelector("span[title*='Правое легкое']")).toBeTruthy();
+    // 3. In runtimeMode review, bottom label lists are suppressed (registry is single source of truth)
+    expect(container.querySelector('[data-clickui="review-user-labels"]')).toBeNull();
+    expect(container.querySelector('[data-clickui="review-reference-labels"]')).toBeNull();
 
     // 4. Hovering on target row activates inspector with typo state
     typoRow.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
@@ -918,15 +913,6 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(inspector?.textContent).toContain("Опечатка");
     expect(inspector?.textContent).toContain("Правое легкае");
     expect(inspector?.textContent).toContain("Правое легкое");
-
-    // 5. Unhovered rows maintain gentle opacity (0.55), not collapsed to 0.08
-    const otherRow = userRows.find((r) => r.getAttribute("data-target-index") === "1");
-    if (otherRow) {
-      expect(otherRow.style.opacity).toBe("0.55");
-    }
-
-    // 6. Active row has inset box-shadow to avoid clipping
-    expect(userTypoRow.style.boxShadow).toContain("inset");
   });
 
   it("eliminates inspector jitter via grace-period debounce and sticky hover retention", async () => {
@@ -987,6 +973,136 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     } finally {
       delete dom.window._CLICKUI_FORCE_INSPECTOR_DELAY;
     }
+  });
+
+  it("syncs missed target and extra mark badge colors with canvas markers and renders clear group headers", () => {
+    const task = createL1ClickTaskFixture();
+    const container = document.getElementById("app");
+
+    dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    dom.window.ClickUI.restoreInput({
+      clicks: [{ x: 95, y: 95 }],
+      action_history: [{ kind: "click" }],
+    });
+
+    dom.window.ClickUI.applyCheckFeedback({
+      success: false,
+      details: {
+        found_targets: [],
+        click_results: [
+          { target_index: 0, click_success: false },
+          { target_index: 1, click_success: false },
+        ],
+        off_target_clicks: [0],
+      },
+    });
+
+    const targetGroupHeader = container.querySelector('[data-clickui="registry-group-targets"]');
+    const extraGroupHeader = container.querySelector('[data-clickui="registry-group-extra"]');
+    expect(targetGroupHeader?.textContent).toContain("Цели задания (Эталон)");
+    expect(extraGroupHeader?.textContent).toContain("Неточные отметки (Ваш ответ)");
+
+    const targetRows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
+    const unmatchedRows = Array.from(container.querySelectorAll('[data-clickui="unmatched-action-row"]'));
+    const missedBadge = targetRows[0]?.querySelector(".task-chip");
+    const extraBadge = unmatchedRows[0]?.querySelector(".task-chip");
+
+    // Missed target badge syncs to --color-error fallback (#ef4444 -> rgb(239, 68, 68))
+    expect(missedBadge?.style.backgroundColor).toBe("rgb(239, 68, 68)");
+    // Extra user click badge syncs to off-target action color (--color-accent-strong fallback #d97706 -> rgb(217, 119, 6))
+    expect(extraBadge?.style.backgroundColor).toBe("rgb(217, 119, 6)");
+
+    // Filter switching keeps group headers visible when both groups still have errors
+    const btnErrors = container.querySelector('[data-clickui-filter="errors"]');
+    btnErrors?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(targetGroupHeader?.classList.contains("hidden")).toBe(false);
+    expect(extraGroupHeader?.classList.contains("hidden")).toBe(false);
+  });
+
+  it("shows explicit label match count and hides opaque percentage when L2 fails on label text", () => {
+    const task = createL2ClickTaskFixture();
+    const container = document.getElementById("app");
+
+    dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    dom.window.ClickUI.restoreInput({
+      clicks: [{ x: 20, y: 20 }, { x: 45, y: 20 }],
+      labels_clicks: ["Правое легкое", "Пищевод"],
+      action_history: [{ kind: "click" }, { kind: "click" }],
+    });
+
+    const feedback = {
+      success: false,
+      score: 85,
+      details: {
+        found_targets: [0, 1],
+        labels: {
+          matched_labels: [[0, "Правое легкое", "Правое легкое"]],
+          unmatched_labels: [[1, "Пищевод", "Трахея"]],
+        },
+      },
+    };
+    dom.window.ClickUI.applyCheckFeedback(feedback);
+
+    const workspace = container.querySelector('[data-clickui="review-comparison"]');
+    const labelsCompact = workspace?.querySelector('[data-clickui="labels-found-compact"]');
+    expect(labelsCompact?.textContent).toBe("Названия: 1/2");
+    expect(workspace?.textContent).toContain("Цели: 2/2");
+    expect(workspace?.textContent).not.toContain("85%");
+    expect(container.textContent).toContain("edit_note");
+    expect(container.textContent).toContain("Ошибка названия");
+  });
+
+  it("hides redundant filter tabs and idle hint on 0-error draw review, anchors 1-decimal coverage badge outside contour, and skips duplicate dashed target in user pane", () => {
+    const task = createL3DrawTaskFixture();
+    const container = document.getElementById("app");
+
+    dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    dom.window.ClickUI.restoreInput({
+      polygons: [
+        {
+          points: [
+            { x: 20, y: 25 },
+            { x: 50, y: 25 },
+            { x: 50, y: 55 },
+            { x: 20, y: 55 },
+          ],
+        },
+      ],
+      action_history: [{ kind: "polygon" }],
+    });
+
+    dom.window.ClickUI.applyCheckFeedback({
+      success: true,
+      details: {
+        found_targets: [0],
+        polygon_results: [
+          {
+            target_index: 0,
+            matched_polygon_idx: 0,
+            polygon_success: true,
+            coverage: 91.54,
+            threshold: 75,
+          },
+        ],
+      },
+    });
+
+    const filterWrap = container.querySelector('[data-clickui="registry-filter-controls"]');
+    expect(filterWrap?.classList.contains("hidden")).toBe(true);
+
+    const inspector = container.querySelector('[data-clickui="result-inspector"]');
+    const descEl = inspector?.querySelector(".flex-col > div:nth-child(2)");
+    expect(inspector?.style.height).toBe("34px");
+    expect(descEl?.classList.contains("hidden")).toBe(true);
+
+    const userViewportSvg = container.querySelector('[data-clickui="viewport-user"] svg');
+    const badge = userViewportSvg?.querySelector(".clickui-coverage-badge");
+    expect(badge).toBeTruthy();
+    expect(badge?.textContent).toBe("91.5%");
+    // Contour top edge in default 100x100 natural space is y=25 -> badge sits outside above y=25
+    expect(Number(badge?.getAttribute("data-cy"))).toBeLessThan(25);
+    // "Ваш ответ" must not draw duplicate dashed target overlay over user contour
+    expect(userViewportSvg?.querySelector('[data-review-key="found-target:0"]')).toBeNull();
   });
 });
 

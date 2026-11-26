@@ -246,7 +246,23 @@
 
     function getCheckButtonToolbar(button = null) {
         const targetButton = button || getCheckButton();
-        return targetButton && targetButton.closest ? targetButton.closest(".s1-toolbar") : null;
+        return targetButton && targetButton.closest ? targetButton.closest("#s1-action-bar, .s1-toolbar") : null;
+    }
+
+    function setForceSubmitContainers(button, active) {
+        const containers = new Set([
+            getCheckButtonToolbar(button),
+            document.getElementById("s1-action-bar"),
+            document.querySelector(".s1-toolbar")
+        ]);
+        containers.forEach((el) => {
+            if (!el) return;
+            if (active) {
+                el.setAttribute("data-force-submit-active", "true");
+            } else {
+                el.removeAttribute("data-force-submit-active");
+            }
+        });
     }
 
     function buildCurrentTestForceSubmitTaskKey() {
@@ -293,10 +309,7 @@
             }
         }
 
-        const toolbar = getCheckButtonToolbar(checkBtn);
-        if (toolbar) {
-            toolbar.removeAttribute("data-force-submit-active");
-        }
+        setForceSubmitContainers(checkBtn, false);
 
         if (clearSidebar) {
             syncPendingIncompleteTestSidebar(null);
@@ -322,10 +335,7 @@
             setCheckButtonLabel(wt('s1.check_btn_force', 'Всё равно проверить'));
         }
 
-        const toolbar = getCheckButtonToolbar(checkBtn);
-        if (toolbar) {
-            toolbar.setAttribute("data-force-submit-active", "true");
-        }
+        setForceSubmitContainers(checkBtn, true);
 
         syncPendingIncompleteTestSidebar(progress);
 
@@ -522,10 +532,23 @@
             checkBtn.removeAttribute("aria-disabled");
             checkBtn.removeAttribute("data-test-incomplete");
             checkBtn.removeAttribute("title");
+            checkBtn.classList.remove("opacity-60");
             return;
         }
 
-        checkBtn.removeAttribute("aria-disabled");
+        const isEmptyTestSubmission = !!(
+            progress &&
+            Number.isFinite(progress.answeredCount) &&
+            progress.answeredCount === 0 &&
+            !isPendingIncompleteTestSubmitActive()
+        );
+        if (isEmptyTestSubmission) {
+            checkBtn.setAttribute("aria-disabled", "true");
+            checkBtn.classList.add("opacity-60");
+        } else {
+            checkBtn.removeAttribute("aria-disabled");
+            checkBtn.classList.remove("opacity-60");
+        }
         checkBtn.setAttribute("data-test-incomplete", "true");
         if (progress && Number.isFinite(progress.answeredCount) && Number.isFinite(progress.totalQuestions) && progress.totalQuestions > 0) {
             checkBtn.title = isPendingIncompleteTestSubmitActive()
@@ -558,6 +581,9 @@
                 checkBtn.removeAttribute("data-test-incomplete");
                 checkBtn.setAttribute("title", wt('s1.check_already_checked', 'Задание уже проверено'));
             }
+            if (typeof UIHelpers !== "undefined" && typeof UIHelpers.syncActionBarVisibility === "function") {
+                UIHelpers.syncActionBarVisibility();
+            }
             return null;
         }
 
@@ -571,6 +597,9 @@
                 checkBtn.removeAttribute("data-test-incomplete");
                 checkBtn.setAttribute("title", wt('s1.check_pending_judgement', 'Сначала выберите итог проверки'));
             }
+            if (typeof UIHelpers !== "undefined" && typeof UIHelpers.syncActionBarVisibility === "function") {
+                UIHelpers.syncActionBarVisibility();
+            }
             return null;
         }
 
@@ -578,6 +607,17 @@
         if (taskType !== "test") {
             resetPendingIncompleteTestSubmit();
             setCheckButtonBlockedVisual(false, null);
+            if (
+                taskType === "sequence_assembly" &&
+                typeof SequenceUI !== "undefined" &&
+                typeof SequenceUI.hasUserAnswer === "function" &&
+                !SequenceUI.hasUserAnswer()
+            ) {
+                const checkBtn = document.getElementById("check-answer-btn");
+                if (checkBtn) {
+                    checkBtn.setAttribute("aria-disabled", "true");
+                }
+            }
             return null;
         }
 
@@ -689,6 +729,21 @@
             if (hasNext === null) {
                 hasNext = true;
             }
+
+            try {
+                if (typeof window !== "undefined" && window.sessionStorage) {
+                    const cacheKey = `actra_s2_prefetched_results_v1:${SessionState.sessionId}:${iteration}`;
+                    window.sessionStorage.setItem(
+                        cacheKey,
+                        JSON.stringify({
+                            ts: Date.now(),
+                            sessionId: String(SessionState.sessionId),
+                            iteration: Number(iteration),
+                            results: res,
+                        })
+                    );
+                }
+            } catch (storageErr) { /* ignore storage restrictions */ }
 
             if (hasNext) {
                 navigateWithoutPrompt(`/session/${encodeURIComponent(
@@ -849,7 +904,13 @@
         else if (taskType === "image_labeling" && typeof ImageLabelUI !== "undefined") ImageLabelUI.applyCheckFeedback(result);
         else if (taskType === "click") {
             const subtype = getTaskSubtype(SessionState.currentTask);
-            if (subtype !== "error_detection" && typeof ClickUI !== "undefined") ClickUI.applyCheckFeedback(result);
+            if (subtype === "error_detection") {
+                if (typeof MistakesUI !== "undefined" && typeof MistakesUI.applyCheckFeedback === "function") {
+                    MistakesUI.applyCheckFeedback(result);
+                }
+            } else if (typeof ClickUI !== "undefined") {
+                ClickUI.applyCheckFeedback(result);
+            }
         } else if (taskType === "draw") {
             if (typeof DrawUI !== "undefined") DrawUI.applyCheckFeedback(result);
         } else if (taskType === "open_answer" && typeof OpenAnswerUI !== "undefined") OpenAnswerUI.applyCheckFeedback(result);
@@ -1349,9 +1410,14 @@
             }
         }
 
+        let busyTimerFired = false;
+        let busyTimer = setTimeout(() => {
+            busyTimerFired = true;
+            setButtonBusy("check-answer-btn", true, { label: wt('s1.btn_checking', 'Проверяем') });
+        }, 180);
+
         try {
             setLoading(true);
-            setButtonBusy("check-answer-btn", true, { label: wt('s1.btn_checking', 'Проверяем') });
             showStatus("");
 
             const { status, data } = await SessionAPI.submitAnswer(
@@ -1394,7 +1460,10 @@
             showRetryOption(handleSubmitAnswer);
             showEvaluationResult(null);
         } finally {
-            setButtonBusy("check-answer-btn", false);
+            clearTimeout(busyTimer);
+            if (busyTimerFired) {
+                setButtonBusy("check-answer-btn", false);
+            }
             setLoading(false);
             refreshCheckButtonState();
         }
@@ -1415,9 +1484,13 @@
             return;
         }
         clearPendingUiStateAutosave(true);
+        let busyTimerFired = false;
+        let busyTimer = setTimeout(() => {
+            busyTimerFired = true;
+            setButtonBusy("next-task-btn", true, { label: wt('s1.btn_loading', 'Загрузка') });
+        }, 180);
         try {
             setLoading(true);
-            setButtonBusy("next-task-btn", true, { label: wt('s1.btn_loading', 'Загрузка') });
             showStatus("");
 
             const prevTask = SessionState.currentTask || null;
@@ -1490,7 +1563,10 @@
             console.error(err);
             showStatus(wt('s1.err_next_task_fail', 'Неожиданная ошибка при загрузке следующего задания'), "error");
         } finally {
-            setButtonBusy("next-task-btn", false);
+            clearTimeout(busyTimer);
+            if (busyTimerFired) {
+                setButtonBusy("next-task-btn", false);
+            }
             setLoading(false);
             refreshCheckButtonState();
         }
@@ -1790,6 +1866,143 @@
         }
     }
 
+    let keyboardControlsBound = false;
+
+    function isElementActuallyVisible(el) {
+        if (!el || typeof el !== "object") return false;
+        if (el.classList && el.classList.contains("hidden")) return false;
+        if (typeof el.closest === "function" && el.closest(".hidden")) return false;
+        if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+            const style = window.getComputedStyle(el);
+            if (style && (style.display === "none" || style.visibility === "hidden")) {
+                return false;
+            }
+        }
+        const hasLayoutEngine =
+            typeof document !== "undefined" &&
+            document.body &&
+            typeof document.body.getClientRects === "function" &&
+            document.body.getClientRects().length > 0;
+        if (hasLayoutEngine && typeof el.getClientRects === "function") {
+            return el.getClientRects().length > 0;
+        }
+        return true;
+    }
+
+    function hasBlockingOverlayOpen() {
+        if (typeof document === "undefined") return false;
+        const modals = document.querySelectorAll(
+            'dialog[open], #pause-confirm-modal:not(.hidden), #resume-modal:not(.hidden), #s1-theory-modal:not(.hidden), [role="dialog"]:not(.hidden), [aria-modal="true"]:not(.hidden), [data-clickui="additional-modal"]:not(.hidden)'
+        );
+        for (let i = 0; i < modals.length; i += 1) {
+            if (!modals[i].classList || !modals[i].classList.contains("hidden")) {
+                return true;
+            }
+        }
+        const fullscreenOverlays = document.querySelectorAll("div.fixed.inset-0:not(.hidden)");
+        for (let i = 0; i < fullscreenOverlays.length; i += 1) {
+            const overlay = fullscreenOverlays[i];
+            if (overlay.id && overlay.id === "status-banner") continue;
+            if (!overlay.classList.contains("hidden")) return true;
+        }
+        return false;
+    }
+
+    function isTextEditableTarget(target) {
+        if (!target || typeof target.closest !== "function") return false;
+        return !!target.closest('textarea, select, [contenteditable="true"], input:not([type="radio"]):not([type="checkbox"])');
+    }
+
+    function isNativeActionControl(target) {
+        if (!target || typeof target.closest !== "function") return false;
+        return !!target.closest('button, a[href], summary, [role="button"], [role="tab"]');
+    }
+
+    function findFirstJudgementButton(choice) {
+        if (typeof document === "undefined") return null;
+        const selector = choice === "accept"
+            ? ".clickui-judgement-btn-accept, .drawui-judgement-btn-accept, #result-decision-accept"
+            : ".clickui-judgement-btn-reject, .drawui-judgement-btn-reject, #result-decision-reject";
+        const candidates = document.querySelectorAll(selector);
+        for (let i = 0; i < candidates.length; i += 1) {
+            const btn = candidates[i];
+            if (!btn.disabled && isElementActuallyVisible(btn)) {
+                return btn;
+            }
+        }
+        return null;
+    }
+
+    function initKeyboardControls() {
+        if (keyboardControlsBound || typeof document === "undefined") return;
+        keyboardControlsBound = true;
+
+        document.addEventListener("keydown", (ev) => {
+            if (!ev || ev.defaultPrevented || ev.isComposing || ev.altKey) return;
+            const hasMetaOrCtrl = !!(ev.ctrlKey || ev.metaKey);
+            if (hasMetaOrCtrl && ev.key !== "Enter") return;
+
+            if (hasBlockingOverlayOpen()) return;
+            if (!SessionState || SessionState.isLoading || SessionState.paused) return;
+
+            const target = ev.target;
+            const inEditable = isTextEditableTarget(target);
+
+            // Manual self-judgement shortcuts: 1 = accept, 2 = reject
+            if (SessionState.pendingManualJudgement && !inEditable && !hasMetaOrCtrl && !ev.shiftKey) {
+                if (ev.key === "1" || ev.key === "2") {
+                    const choice = ev.key === "1" ? "accept" : "reject";
+                    const btn = findFirstJudgementButton(choice);
+                    ev.preventDefault();
+                    if (btn && typeof btn.click === "function") {
+                        btn.click();
+                    } else {
+                        void handleUserJudgementChoice(choice);
+                    }
+                    return;
+                }
+            }
+
+            // Inside text inputs / textareas: ONLY allow Ctrl/Cmd+Enter, never hijack Space / 1..9 / plain Enter
+            if (inEditable) {
+                if (!hasMetaOrCtrl || ev.key !== "Enter") return;
+            }
+
+            // Submit / Advance on Enter (or Ctrl/Cmd+Enter from editable inputs)
+            if (ev.key === "Enter") {
+                if (!hasMetaOrCtrl && isNativeActionControl(target)) return;
+                if (SessionState.pendingManualJudgement) return;
+
+                if (SessionState.currentTaskChecked && SessionState.canGoNext) {
+                    ev.preventDefault();
+                    void handleNextTask();
+                    return;
+                }
+                if (!SessionState.currentTaskChecked) {
+                    ev.preventDefault();
+                    handleCheckAnswerClick(ev);
+                    return;
+                }
+            }
+
+            // Digits 1..9 for single active TestUI question option selection
+            if (!inEditable && !hasMetaOrCtrl && !ev.shiftKey && !SessionState.currentTaskChecked && !SessionState.pendingManualJudgement) {
+                if (/^[1-9]$/.test(ev.key) && typeof document !== "undefined") {
+                    const taskType = getCurrentEffectiveTaskType();
+                    if (taskType !== "test") return;
+                    const idx = Number(ev.key) - 1;
+                    const taskContent = document.getElementById("task-content");
+                    if (!taskContent) return;
+                    const optEl = taskContent.querySelector(`[data-testui-option-index="${idx}"]`);
+                    if (optEl && isElementActuallyVisible(optEl) && typeof optEl.click === "function") {
+                        ev.preventDefault();
+                        optEl.click();
+                    }
+                }
+            }
+        });
+    }
+
     return {
         handleCheckAnswerClick,
         handleSubmitAnswer,
@@ -1801,6 +2014,7 @@
         handleResumeConfirm,
         handleDiscardSession,
         initTestSubmitGuard,
+        initKeyboardControls,
         initUiStateAutosave,
         refreshCheckButtonState,
         initBeforeUnloadGuard,

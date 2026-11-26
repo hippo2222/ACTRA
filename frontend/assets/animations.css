@@ -333,17 +333,14 @@
   animation: a-title-bounce 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-/* --- Next Button Glow (theme-aware via --_glow set by JS) --- */
+/* --- Next Button Entrance (clean neutral transition, no colored glow or overshoot) --- */
 @keyframes a-next-btn-glow {
-  0%   { box-shadow: 0 0 0 0 transparent; transform: scale(0.95); }
-  20%  { transform: scale(1.05); }
-  40%  { box-shadow: 0 0 16px 4px var(--_glow); transform: scale(1); }
-  70%  { box-shadow: 0 0 8px 2px var(--_glow); }
-  100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); }
+  0%   { opacity: 0.85; }
+  100% { opacity: 1; }
 }
 
 .next-btn-glow {
-  animation: a-next-btn-glow 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: a-next-btn-glow 150ms ease-out both;
 }
 
 /* --- Progress Bar Shimmer --- */
@@ -520,5 +517,27 @@ span.streak-badge-inner.streak-badge-epic {
   .author-note-btn--pulse {
     animation: none !important;
     transform: none !important;
+  }
+}
+
+/* S1 inline feedback & unanswered attention entrance */
+@keyframes s1FeedbackEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.s1-feedback-enter {
+  animation: s1FeedbackEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s1-feedback-enter {
+    animation: none !important;
   }
 }

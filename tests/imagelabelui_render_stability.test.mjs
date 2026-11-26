@@ -233,4 +233,73 @@ describe("ImageLabelUI render stability", () => {
     expect(overlay.style.maxWidth).toBe("18%");
     expect(overlay.style.maxHeight).toBe("7%");
   });
+
+  it("switches difficulty 2 sidebar to results mode with score summary and hides input progress bar after check", () => {
+    const container = renderImageLabeling({
+      settings: { difficulty: 2 },
+      content: {
+        prompt: "Введите названия органелл",
+        zones: [
+          { color: "#6366f1", id: "z1", label: "Ядро", rect: { x: 10, y: 10, width: 20, height: 10 } },
+          { color: "#10b981", id: "z2", label: "Митохондрия", rect: { x: 40, y: 30, width: 20, height: 10 } },
+        ],
+      },
+    });
+    const img = container.querySelector('#player-main-image');
+    Object.defineProperty(img, 'naturalWidth', { value: 1200, configurable: true });
+    Object.defineProperty(img, 'naturalHeight', { value: 900, configurable: true });
+    img.dispatchEvent(new window.Event('load'));
+
+    ImageLabelUI.applyCheckFeedback({
+      success: false,
+      details: {
+        zone_results: {
+          z1: { status: "correct", expected: "Ядро" },
+          z2: { status: "incorrect", expected: "Митохондрия" },
+        },
+      },
+    });
+
+    const sidebar = container.querySelector('#lvl2-sidebar');
+    expect(sidebar.querySelector('h3')?.textContent).toContain("Результаты по меткам");
+    expect(sidebar.querySelector('[data-imagelabel-role="sidebar-prompt"]')?.classList.contains("hidden")).toBe(true);
+    expect(sidebar.querySelector('#lvl2-progress-counter')?.classList.contains("hidden")).toBe(true);
+    expect(sidebar.querySelector('#lvl2-progress-track')?.classList.contains("hidden")).toBe(true);
+
+    const summaryHeader = sidebar.querySelector('#lvl2-zones-summary-header');
+    expect(summaryHeader).toBeTruthy();
+    expect(summaryHeader.textContent).toContain("Верно: 1 из 2");
+    expect(summaryHeader.textContent).toContain("50%");
+
+    // Status badges anchor cleanly inside the zone's top-right corner instead of colliding outside
+    const statusBadge = container.querySelector('.status-check-badge');
+    expect(statusBadge).toBeTruthy();
+    expect(statusBadge.style.top).toBe("3px");
+    expect(statusBadge.style.right).toBe("3px");
+    expect(statusBadge.style.left).toBe("auto");
+  });
+
+  it("renders narrowed pool sidebar with item counter and scroll affordance wrapper in difficulty 1", () => {
+    const container = renderImageLabeling({
+      settings: { difficulty: 1 },
+      content: {
+        zones: Array.from({ length: 8 }, (_, idx) => ({
+          id: `z_${idx + 1}`,
+          label: `Structure ${idx + 1}`,
+          color: "#6366f1",
+          rect: { x: 5 + (idx % 4) * 22, y: idx < 4 ? 10 : 60, width: 18, height: 14 },
+        })),
+      },
+    });
+    const img = container.querySelector('#player-main-image');
+    Object.defineProperty(img, 'naturalWidth', { value: 1200, configurable: true });
+    Object.defineProperty(img, 'naturalHeight', { value: 900, configurable: true });
+    img.dispatchEvent(new window.Event('load'));
+
+    const aside = container.querySelector('aside');
+    expect(aside?.className).toContain("w-[288px]");
+    expect(container.querySelector('#labels-pool-count')?.textContent).toBe("8");
+    expect(container.querySelector('.il-pool-scroll-wrap')).toBeTruthy();
+    expect(container.querySelector('#labels-pool')?.className).toContain("il-scroll-visible");
+  });
 });

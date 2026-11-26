@@ -878,6 +878,16 @@
             if (verdictPill) {
                 verdictPill.className = "hidden";
             }
+            const retryCue = document.getElementById("toolbar-retry-cue");
+            if (retryCue) {
+                retryCue.className = "hidden";
+                const cueText = retryCue.querySelector(".retry-cue-text");
+                if (cueText) cueText.textContent = "";
+            }
+            const doneBar = document.getElementById("progress-bar");
+            if (doneBar) {
+                doneBar.removeAttribute("data-verdict");
+            }
             if (title) title.textContent = "";
             if (icon) icon.textContent = "";
             if (msg) msg.textContent = "";
@@ -894,6 +904,8 @@
                 referenceTitle
             });
             if (inner) inner.className = "flex flex-col rounded-lg border border-border-strong bg-surface-2 dark:bg-surface-2 overflow-hidden";
+            syncActionBarHost();
+        syncActionBarVisibilitySafe();
             return;
         }
 
@@ -915,30 +927,213 @@
             SessionState.currentTaskChecked = !pendingUserJudgement;
             SessionState.currentEvaluationResult = result;
             SessionState.pendingManualJudgement = pendingUserJudgement;
+            const doneBar = document.getElementById("progress-bar");
+            if (doneBar) {
+                if (pendingUserJudgement) {
+                    doneBar.removeAttribute("data-verdict");
+                } else {
+                    doneBar.setAttribute("data-verdict", success ? "success" : "fail");
+                }
+            }
+            if (!pendingUserJudgement && SessionState.currentTask) {
+                const idx = SessionState.currentTask.queue?.index ?? SessionState.currentTaskIndex ?? SessionState.currentTask.index ?? 0;
+                const tot = SessionState.currentTask.queue?.total ?? SessionState.totalTasks ?? SessionState.currentTask.total ?? 0;
+                if (doneBar && tot > 0) {
+                    doneBar.style.width = `${Math.min(100, ((idx + 1) / tot) * 100)}%`;
+                }
+            }
         }
         if (typeof UIHelpers !== "undefined" && typeof UIHelpers.setCanGoNext === "function") {
             UIHelpers.setCanGoNext(!pendingUserJudgement);
+        }
+
+        function extractMultiQuestionTestScore(candidate) {
+            if (!candidate || typeof candidate !== "object") return null;
+            const totalNum = Number(candidate.total_questions);
+            const correctNum = Number(candidate.correct_count);
+            if (Number.isFinite(totalNum) && totalNum > 1 && Number.isFinite(correctNum)) {
+                return { correct: Math.max(0, Math.round(correctNum)), total: Math.round(totalNum) };
+            }
+            if (Array.isArray(candidate.question_results) && candidate.question_results.length > 1) {
+                const correct = candidate.question_results.filter(
+                    (item) => item && (item.is_correct === true || item.correct === true || item.status === "correct")
+                ).length;
+                return { correct, total: candidate.question_results.length };
+            }
+            const perQ = candidate.per_question_ui || candidate.per_question;
+            if (perQ && typeof perQ === "object" && !Array.isArray(perQ)) {
+                const entries = Object.values(perQ);
+                if (entries.length > 1) {
+                    const correct = entries.filter(
+                        (v) => v && (v.status === "correct" || v.is_correct === true || v.correct === true)
+                    ).length;
+                    return { correct, total: entries.length };
+                }
+            }
+            return null;
         }
 
         const verdictPill = document.getElementById("toolbar-verdict-pill");
         if (verdictPill) {
             const pillIcon = verdictPill.querySelector(".verdict-icon");
             const pillText = verdictPill.querySelector(".verdict-text");
-            verdictPill.className = "flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-bold tracking-wide uppercase transition-all duration-150 shadow-xs border ";
+            const currentTaskType = typeof SessionState !== "undefined" && SessionState && SessionState.currentTask
+                ? pickEffectiveTaskType(SessionState.currentTask)
+                : null;
+            const multiTestScore = (!pendingUserJudgement && (currentTaskType === "test" || extractMultiQuestionTestScore(detailsObj)))
+                ? extractMultiQuestionTestScore(detailsObj)
+                : null;
+            verdictPill.className = "s1-feedback-enter flex items-center gap-1.5 text-xs font-semibold transition-colors duration-150 ";
+            verdictPill.setAttribute("role", "status");
             if (pendingUserJudgement) {
-                verdictPill.className += "bg-amber-500/10 text-amber-800 border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40";
+                verdictPill.className += "text-amber-800 dark:text-amber-300";
                 if (pillIcon) pillIcon.textContent = "help";
                 if (pillText) pillText.textContent = wt("s1.verdict_pending_pill", "Требуется оценка");
+            } else if (multiTestScore && multiTestScore.total > 1) {
+                if (success) {
+                    verdictPill.className += "text-emerald-700 dark:text-emerald-400";
+                    if (pillIcon) pillIcon.textContent = "check_circle";
+                    if (pillText) {
+                        pillText.textContent = wt("s1.verdict_test_passed_score", "Тест: {correct} из {total} верно")
+                            .replace("{correct}", multiTestScore.correct)
+                            .replace("{total}", multiTestScore.total);
+                    }
+                } else {
+                    const isPartialTest = multiTestScore.correct > 0;
+                    verdictPill.className += isPartialTest
+                        ? "text-amber-800 dark:text-amber-300"
+                        : "text-rose-700 dark:text-rose-400";
+                    if (pillIcon) pillIcon.textContent = isPartialTest ? "info" : "cancel";
+                    if (pillText) {
+                        pillText.textContent = wt("s1.verdict_test_score", "Тест: {correct} из {total} верно")
+                            .replace("{correct}", multiTestScore.correct)
+                            .replace("{total}", multiTestScore.total);
+                    }
+                }
             } else if (success) {
-                verdictPill.className += "bg-emerald-500/10 text-emerald-600 border-emerald-500/25 dark:text-emerald-400";
+                verdictPill.className += "text-emerald-700 dark:text-emerald-400";
                 if (pillIcon) pillIcon.textContent = "check_circle";
                 if (pillText) pillText.textContent = wt("s1.verdict_success_pill", "Верно");
             } else {
-                verdictPill.className += "bg-rose-500/10 text-rose-600 border-rose-500/25 dark:text-rose-400";
-                if (pillIcon) pillIcon.textContent = "cancel";
-                if (pillText) pillText.textContent = wt("s1.verdict_fail_pill", "Неверно");
+                const ilOk = currentTaskType === "image_labeling" && detailsObj ? Number(detailsObj.correct_count) : NaN;
+                const ilTot = currentTaskType === "image_labeling" && detailsObj ? Number(detailsObj.total_count) : NaN;
+                const seqOkRaw = detailsObj ? (detailsObj.total_correct_blocks ?? detailsObj.correct_blocks_count ?? detailsObj.correct_count) : null;
+                const seqTotRaw = detailsObj ? (detailsObj.total_blocks_in_levels ?? detailsObj.total_blocks ?? detailsObj.total_count) : null;
+                const seqOk = currentTaskType === "sequence_assembly" && seqOkRaw != null ? Number(seqOkRaw) : NaN;
+                const seqTot = currentTaskType === "sequence_assembly" && seqTotRaw != null ? Number(seqTotRaw) : NaN;
+                const oaMultiArr =
+                    currentTaskType === "open_answer" && detailsObj && Array.isArray(detailsObj.question_results)
+                        ? detailsObj.question_results
+                        : currentTaskType === "open_answer" && detailsObj && detailsObj.questions && typeof detailsObj.questions === "object"
+                          ? Object.values(detailsObj.questions)
+                          : null;
+                const oaPartial =
+                    currentTaskType === "open_answer" &&
+                    detailsObj &&
+                    ((Array.isArray(detailsObj.found_keywords) &&
+                        Array.isArray(detailsObj.missing_keywords) &&
+                        detailsObj.found_keywords.length > 0 &&
+                        detailsObj.missing_keywords.length > 0) ||
+                        (Array.isArray(oaMultiArr) &&
+                            oaMultiArr.some((qr) => qr && qr.success) &&
+                            oaMultiArr.some((qr) => qr && !qr.success)) ||
+                        (Number(result && result.score) > 0 && Number(result && result.score) < 1));
+
+                let clickLabelCorrect = NaN;
+                let clickLabelTotal = NaN;
+                let clickFoundTargets = NaN;
+                let clickTotalTargets = NaN;
+                if (currentTaskType === "click" && detailsObj) {
+                    const labelResultsArr = Array.isArray(detailsObj.label_results)
+                        ? detailsObj.label_results
+                        : (detailsObj.labels && Array.isArray(detailsObj.labels.label_results) ? detailsObj.labels.label_results : null);
+                    if (labelResultsArr && labelResultsArr.length > 0) {
+                        clickLabelTotal = labelResultsArr.length;
+                        clickLabelCorrect = labelResultsArr.filter((l) => l && (l.is_correct === true || l.status === "correct" || l.status === "matched" || l.status === "exact" || l.status === "typo")).length;
+                    } else if (detailsObj.labels && (Array.isArray(detailsObj.labels.matched_labels) || Array.isArray(detailsObj.labels.unmatched_labels))) {
+                        const mCount = Array.isArray(detailsObj.labels.matched_labels) ? detailsObj.labels.matched_labels.length : 0;
+                        const uCount = Array.isArray(detailsObj.labels.unmatched_labels) ? detailsObj.labels.unmatched_labels.length : 0;
+                        if (mCount + uCount > 0) {
+                            clickLabelCorrect = mCount;
+                            clickLabelTotal = mCount + uCount;
+                        }
+                    }
+                    clickFoundTargets = Array.isArray(detailsObj.found_targets)
+                        ? detailsObj.found_targets.length
+                        : Number(detailsObj.found_count);
+                    clickTotalTargets = Number(detailsObj.total_targets ?? detailsObj.expected_count ?? detailsObj.total_count);
+                }
+                const clickLabelsPartial = Number.isFinite(clickLabelCorrect) && Number.isFinite(clickLabelTotal) && clickLabelTotal > 1 && clickLabelCorrect > 0 && clickLabelCorrect < clickLabelTotal;
+                const clickTargetsPartial = Number.isFinite(clickFoundTargets) && Number.isFinite(clickTotalTargets) && clickTotalTargets > 1 && clickFoundTargets > 0 && clickFoundTargets < clickTotalTargets;
+                const clickFoundTargetsMissedLabels = Number.isFinite(clickLabelTotal) && clickLabelTotal > 0 && Number.isFinite(clickFoundTargets) && clickFoundTargets > 0 && clickLabelCorrect === 0;
+
+                if (Number.isFinite(ilOk) && Number.isFinite(ilTot) && ilOk > 0 && ilTot > 1 && ilOk < ilTot) {
+                    verdictPill.className += "text-amber-800 dark:text-amber-300";
+                    if (pillIcon) pillIcon.textContent = "info";
+                    if (pillText) {
+                        pillText.textContent = wt("s1.verdict_labels_score", "Метки: {correct} из {total} верно")
+                            .replace("{correct}", Math.round(ilOk))
+                            .replace("{total}", Math.round(ilTot));
+                    }
+                } else if (Number.isFinite(seqOk) && Number.isFinite(seqTot) && seqOk > 0 && seqTot > 1 && seqOk < seqTot) {
+                    verdictPill.className += "text-amber-800 dark:text-amber-300";
+                    if (pillIcon) pillIcon.textContent = "info";
+                    if (pillText) {
+                        pillText.textContent = wt("s1.verdict_sequence_score", "Верно: {correct} из {total}")
+                            .replace("{correct}", Math.round(seqOk))
+                            .replace("{total}", Math.round(seqTot));
+                    }
+                } else if (clickLabelsPartial) {
+                    verdictPill.className += "text-amber-800 dark:text-amber-300";
+                    if (pillIcon) pillIcon.textContent = "info";
+                    if (pillText) {
+                        if (Number.isFinite(clickFoundTargets) && Number.isFinite(clickTotalTargets) && clickTotalTargets > 0) {
+                            pillText.textContent = wt("s1.verdict_click_combined_partial", "Цели: {found}/{total} · Названия: {correct}/{labelTotal}")
+                                .replace("{found}", Math.round(clickFoundTargets))
+                                .replace("{total}", Math.round(clickTotalTargets))
+                                .replace("{correct}", Math.round(clickLabelCorrect))
+                                .replace("{labelTotal}", Math.round(clickLabelTotal));
+                        } else {
+                            pillText.textContent = wt("s1.verdict_click_labels_score", "Названия: {correct} из {total} верно")
+                                .replace("{correct}", Math.round(clickLabelCorrect))
+                                .replace("{total}", Math.round(clickLabelTotal));
+                        }
+                    }
+                } else if (clickTargetsPartial) {
+                    verdictPill.className += "text-amber-800 dark:text-amber-300";
+                    if (pillIcon) pillIcon.textContent = "info";
+                    if (pillText) {
+                        pillText.textContent = wt("s1.verdict_click_targets_score", "Цели: {correct} из {total} найдено")
+                            .replace("{correct}", Math.round(clickFoundTargets))
+                            .replace("{total}", Math.round(clickTotalTargets));
+                    }
+                } else if (oaPartial || clickFoundTargetsMissedLabels) {
+                    verdictPill.className += "text-amber-800 dark:text-amber-300";
+                    if (pillIcon) pillIcon.textContent = "info";
+                    if (pillText) pillText.textContent = wt("s1.verdict_partial_pill", "Частично верно");
+                } else {
+                    verdictPill.className += "text-rose-700 dark:text-rose-400";
+                    if (pillIcon) pillIcon.textContent = "cancel";
+                    if (pillText) pillText.textContent = wt("s1.verdict_fail_pill", "Неверно");
+                }
             }
         }
+        const retryCue = document.getElementById("toolbar-retry-cue");
+        if (retryCue) {
+            const scheduled = !pendingUserJudgement && !!(detailsObj && detailsObj.smart_retry && detailsObj.smart_retry.scheduled === true);
+            const cueText = retryCue.querySelector(".retry-cue-text");
+            if (scheduled) {
+                retryCue.className = "pointer-events-auto flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted";
+                if (cueText) {
+                    cueText.textContent = wt("s1.smart_retry_scheduled_cue", "Вернёмся к этому заданию позже в этой сессии");
+                }
+            } else {
+                retryCue.className = "hidden";
+                if (cueText) cueText.textContent = "";
+            }
+        }
+        syncActionBarHost();
+        syncActionBarVisibilitySafe();
         if (inner) {
             inner.className =
                 "flex flex-col rounded-xl border-l-4 border overflow-hidden shadow-sm " +
@@ -1295,6 +1490,18 @@
 
         if (details) details.textContent = extra;
 
+        resetExtendedResultBlocks({
+            keywordsBox,
+            userAnswerBox,
+            decisionContext,
+            decisionActions,
+            decisionAcceptBtn,
+            decisionRejectBtn,
+            referenceWrap,
+            referenceText,
+            referenceTitle
+        });
+
         // Render visual error comparison chips for image_labeling
         try {
             if (getCurrentEffectiveTaskType() === "image_labeling" && userAnswerBox && detailsObj && detailsObj.zone_results) {
@@ -1340,18 +1547,6 @@
                 }
             }
         } catch (e) { /* ignore */ }
-
-        resetExtendedResultBlocks({
-            keywordsBox,
-            userAnswerBox,
-            decisionContext,
-            decisionActions,
-            decisionAcceptBtn,
-            decisionRejectBtn,
-            referenceWrap,
-            referenceText,
-            referenceTitle
-        });
 
         // D-4 fix: Render Keywords, UserAnswer, Reference for open_answer
         try {
@@ -1454,7 +1649,109 @@
 
     // Main Render Function
 
+    function syncSequenceCheckButton(hasAnswer) {
+        const checkBtn = document.getElementById("check-answer-btn");
+        if (!checkBtn) return;
+        if (SessionState && (SessionState.currentTaskChecked || SessionState.pendingManualJudgement)) return;
+        if (hasAnswer) {
+            checkBtn.removeAttribute("aria-disabled");
+            checkBtn.removeAttribute("title");
+        } else {
+            checkBtn.setAttribute("aria-disabled", "true");
+            checkBtn.setAttribute("title", wt('s1.err_add_element', 'Сначала разместите хотя бы один элемент перед проверкой'));
+        }
+    }
+
+    function reclaimActionBar() {
+        const actionBar = document.getElementById("s1-action-bar");
+        const stage = document.getElementById("s1-task-stage");
+        if (!actionBar || !stage) return;
+        if (actionBar.parentElement !== stage) {
+            stage.appendChild(actionBar);
+        }
+        actionBar.removeAttribute("data-docked");
+    }
+
+    function syncActionBarHost() {
+        const actionBar = document.getElementById("s1-action-bar");
+        const taskContent = document.getElementById("task-content");
+        if (!actionBar) return;
+        const slot = taskContent ? taskContent.querySelector("[data-s1-action-slot]") : null;
+        if (slot) {
+            if (actionBar.parentElement !== slot) {
+                slot.appendChild(actionBar);
+            }
+            actionBar.setAttribute("data-docked", slot.getAttribute("data-s1-action-slot") || "card-footer");
+            slot.classList.toggle("hidden", actionBar.classList.contains("hidden"));
+            return;
+        }
+        reclaimActionBar();
+    }
+
+    function syncActionBarVisibilitySafe() {
+        if (typeof UIHelpers !== "undefined" && typeof UIHelpers.syncActionBarVisibility === "function") {
+            UIHelpers.syncActionBarVisibility();
+            return;
+        }
+        const actionBar = document.getElementById("s1-action-bar");
+        if (!actionBar) return;
+        const hasVisibleControl = ["check-answer-btn", "next-task-btn", "toolbar-verdict-pill"].some((id) => {
+            const el = document.getElementById(id);
+            return Boolean(el && !el.classList.contains("hidden"));
+        });
+        actionBar.classList.toggle("hidden", !hasVisibleControl);
+        actionBar.setAttribute("aria-hidden", hasVisibleControl ? "false" : "true");
+        const slotParent = actionBar.parentElement;
+        if (slotParent && slotParent.hasAttribute("data-s1-action-slot")) {
+            slotParent.classList.toggle("hidden", !hasVisibleControl);
+        }
+    }
+
+    function syncShellWidthClass(el, targetWidthClass) {
+        if (!el || !el.classList) return;
+        ["max-w-4xl", "max-w-5xl", "max-w-6xl"].forEach((cls) => el.classList.remove(cls));
+        if (targetWidthClass) {
+            el.classList.add(targetWidthClass);
+        }
+        el.classList.add("mx-auto");
+    }
+
+    function syncTaskStageLayout(task) {
+        const stage = document.getElementById("s1-task-stage");
+        const toolbar = document.querySelector(".s1-toolbar");
+        if (!stage) return;
+        let widthClass = "max-w-6xl";
+        let paddingClass = "pt-2 pb-8 px-1 @container s1-page-enter w-full";
+        if (task) {
+            const effType = pickEffectiveTaskType(task);
+            const effSubtype = getTaskSubtype(task);
+            if ((effType === "click" && effSubtype === "error_detection") || effType === "open_answer") {
+                widthClass = "max-w-4xl";
+                paddingClass = "pt-2 pb-8 px-1 @container s1-page-enter w-full";
+            } else if (effType === "sequence_assembly") {
+                const td = (task.task_data && typeof task.task_data === "object") ? task.task_data : {};
+                const content = (td.content && typeof td.content === "object") ? td.content : td;
+                const seqLevels = Array.isArray(content.levels) ? content.levels : [];
+                const seqDifficulty = Number(task.difficulty ?? td._difficulty_level ?? content.settings?.difficulty ?? task.settings?.difficulty ?? 1);
+                const seqDisplayMode = String(content.display_mode || td.display_mode || "").toLowerCase();
+                const isHierarchyTask = seqDisplayMode === "hierarchy" || Boolean(content.hierarchy || content.nodes);
+                if (!isHierarchyTask && seqDifficulty === 1 && seqLevels.length <= 1) {
+                    widthClass = "max-w-5xl";
+                    paddingClass = "pt-2 pb-8 px-1 @container s1-page-enter w-full";
+                } else if (!isHierarchyTask && seqLevels.length > 1) {
+                    widthClass = "max-w-6xl";
+                    paddingClass = "pt-2 pb-8 px-1 @container s1-page-enter w-full";
+                }
+            }
+        }
+        stage.className = `${paddingClass} ${widthClass} mx-auto`;
+        syncShellWidthClass(toolbar, widthClass);
+    }
+
     function renderTask(task) {
+        // Reclaim docked action bar before previous UI cleanup or taskContent wipe
+        reclaimActionBar();
+
         // Phase 2: Cleanup previous task to prevent memory leaks
         try {
             if (SessionState && SessionState.currentTask) {
@@ -1497,6 +1794,7 @@
         }
 
         if (SessionState) SessionState.currentTask = task;
+        syncTaskStageLayout(task);
 
         const titleEl = document.getElementById("task-title");
         const metaEl = document.getElementById("task-meta");
@@ -1543,9 +1841,16 @@
             if (imgEl) {
                 imgEl.style.backgroundImage = "none";
             }
-            if (progressLabel) progressLabel.textContent = wt('s1.task_indicator_dash', 'Задание –');
+            if (progressLabel) {
+                progressLabel.textContent = "";
+                progressLabel.classList.add("hidden");
+            }
+            const progressTrackEmpty = document.getElementById("progress-track");
+            if (progressTrackEmpty) progressTrackEmpty.classList.add("hidden");
+            const progressClusterEmpty = document.querySelector(".s1-progress-cluster");
+            if (progressClusterEmpty) progressClusterEmpty.setAttribute("data-single-task", "true");
             if (difficultyLabel) {
-                difficultyLabel.textContent = wt('s1.difficulty_dash', 'Сложность: -');
+                difficultyLabel.textContent = wt('s1.difficulty_dash', 'Уровень: -');
                 difficultyLabel.classList.add("hidden");
             }
             if (progressBar) progressBar.style.width = "0%";
@@ -1554,6 +1859,8 @@
                 checkBtn.disabled = true;
                 checkBtn.classList.add("hidden");
             }
+            syncActionBarHost();
+        syncActionBarVisibilitySafe();
             const taskHeaderMeta = document.getElementById("task-header-meta");
             if (taskHeaderMeta) taskHeaderMeta.classList.add("hidden");
             if (taskHeaderBlock) taskHeaderBlock.classList.add("hidden");
@@ -1648,7 +1955,7 @@
             ? (normalizedTitle && normalizedTitle !== normalizedQuestion
                 ? normalizedTitle
                 : wt('s1.open_answer_label', 'Открытый ответ'))
-            : wt('s1.iteration_label', 'Попытка {iter}').replace('{iter}', task.iteration ?? '?');
+            : wt('s1.iteration_label', 'Проход {iter}').replace('{iter}', task.iteration ?? '?');
         const headerDescription = isOpenAnswerTask
             ? ((normalizedDescription && normalizedDescription !== normalizedQuestion)
                 ? normalizedDescription
@@ -1696,22 +2003,66 @@
 
         const index = task.queue?.index ?? (typeof SessionState !== 'undefined' && SessionState?.currentTaskIndex != null ? SessionState.currentTaskIndex : null) ?? task.index ?? 0;
         const total = task.queue?.total ?? (typeof SessionState !== 'undefined' && SessionState?.totalTasks != null ? SessionState.totalTasks : null) ?? task.total ?? 0;
+        const progressCluster = document.querySelector(".s1-progress-cluster");
+        const progressTrack = document.getElementById("progress-track");
+        const isSingleTaskProgress = !total || total <= 1;
+        const iterVal = Number(task.iteration ?? task.task_data?._iteration ?? task.task_data?.iteration ?? 1);
+        const hasMultipleIterations = Number.isFinite(iterVal) && iterVal > 1;
         if (progressLabel) {
-            const progressParts = [];
-            progressParts.push(
-                total && index != null
-                    ? `${index + 1}/${total}`
-                    : wt('s1.task_type_default', 'Задание') + ' \u2013'
-            );
-            progressParts.push(wt('s1.iteration_label', 'Попытка {iter}').replace('{iter}', task.iteration ?? task.task_data?._iteration ?? task.task_data?.iteration ?? 1));
-            progressLabel.textContent = progressParts.join(" \u2022 ");
+            if (isSingleTaskProgress) {
+                progressLabel.textContent = hasMultipleIterations
+                    ? wt('s1.iteration_label', 'Проход {iter}').replace('{iter}', iterVal)
+                    : "";
+                progressLabel.classList.toggle("hidden", !hasMultipleIterations);
+            } else {
+                const progressParts = [];
+                progressParts.push(
+                    total && index != null
+                        ? wt('s1.task_n_of_total_short', 'Задание {n}/{total}').replace('{n}', index + 1).replace('{total}', total)
+                        : wt('s1.task_indicator_dash', 'Задание –')
+                );
+                if (hasMultipleIterations) {
+                    progressParts.push(wt('s1.iteration_label', 'Проход {iter}').replace('{iter}', iterVal));
+                }
+                progressLabel.textContent = progressParts.join(" \u2022 ");
+                progressLabel.classList.remove("hidden");
+            }
+        }
+        if (progressTrack) {
+            progressTrack.classList.toggle("hidden", isSingleTaskProgress);
+        }
+        if (progressCluster) {
+            if (isSingleTaskProgress) {
+                progressCluster.setAttribute("data-single-task", "true");
+            } else {
+                progressCluster.removeAttribute("data-single-task");
+            }
         }
 
         const difficulty = task.difficulty ?? task.task_data?._difficulty_level ?? task.task_data?.difficulty ?? (task.settings && (task.settings.difficulty_level || task.settings.difficulty)) ?? null;
+        const availableLevels = Array.isArray(task.available_levels)
+            ? task.available_levels.map(Number).filter((n) => Number.isFinite(n) && n > 0)
+            : [];
+        const maxLevel = availableLevels.length > 0
+            ? Math.max(Number(difficulty) || 0, ...availableLevels)
+            : 0;
+        const hasMultipleLevels = availableLevels.length > 1 || (maxLevel > 1 && availableLevels.length > 0);
+        const showDifficultyLabel =
+            difficulty != null && (
+                task.adaptive_difficulty === true
+                || (task.adaptive_difficulty == null && hasMultipleLevels)
+            );
         if (difficultyLabel) {
-            difficultyLabel.textContent =
-                difficulty != null ? wt('s1.difficulty_label', 'Сложность: {n}').replace('{n}', difficulty) : wt('s1.difficulty_unknown', 'Сложность: -');
-            difficultyLabel.classList.remove("hidden");
+            if (difficulty != null) {
+                difficultyLabel.textContent = hasMultipleLevels && maxLevel > 1
+                    ? wt('s1.difficulty_of_total', 'Уровень {n}/{total}')
+                        .replace('{n}', difficulty)
+                        .replace('{total}', maxLevel)
+                    : wt('s1.difficulty_label', 'Уровень {n}').replace('{n}', difficulty);
+            } else {
+                difficultyLabel.textContent = wt('s1.difficulty_unknown', 'Уровень: -');
+            }
+            difficultyLabel.classList.toggle("hidden", !showDifficultyLabel);
         }
 
         const taskHeaderMeta = document.getElementById("task-header-meta");
@@ -1720,14 +2071,14 @@
                 total && index != null
                     ? wt('s1.question_n_of_total', 'Вопрос {n} из {total}').replace('{n}', index + 1).replace('{total}', total)
                     : wt('s1.question_label', 'Вопрос');
-            const iterInfo = wt('s1.iteration_label', 'Попытка {iter}').replace('{iter}', task.iteration ?? '?');
+            const iterInfo = wt('s1.iteration_label', 'Проход {iter}').replace('{iter}', task.iteration ?? '?');
             taskHeaderMeta.textContent = `${qInfo} - ${iterInfo}`;
             taskHeaderMeta.classList.remove("hidden");
         }
         if (taskProgressMetaEl) {
             const metaParts = [];
             if (total && index != null) metaParts.push(wt('s1.task_n_of_total', 'Задание {n} из {total}').replace('{n}', index + 1).replace('{total}', total));
-            metaParts.push(wt('s1.iteration_label', 'Попытка {iter}').replace('{iter}', task.iteration ?? '?'));
+            metaParts.push(wt('s1.iteration_label', 'Проход {iter}').replace('{iter}', task.iteration ?? '?'));
             taskProgressMetaEl.textContent = metaParts.join(" • ");
             taskProgressMetaEl.textContent = "";
             taskProgressMetaEl.classList.add("hidden");
@@ -1757,18 +2108,21 @@
 
         scheduleHeaderTitleToggleSync();
 
-        const percent = total > 0 ? Math.min(100, ((index + 1) / total) * 100) : 0;
+        if (SessionState) {
+            SessionState.currentTaskChecked = false;
+            SessionState.currentEvaluationResult = null;
+            SessionState.pendingManualJudgement = false;
+        }
+        const completedCount = (typeof SessionState !== 'undefined' && SessionState?.currentTaskChecked) ? (index + 1) : index;
+        const percent = total > 0 ? Math.min(100, Math.max(0, (completedCount / total) * 100)) : 0;
         if (progressBar) {
             progressBar.style.width = `${percent}%`;
+            progressBar.removeAttribute("data-verdict");
         }
 
         const taskContent = document.getElementById("task-content");
         if (taskContent) {
-            if (SessionState) SessionState.currentTaskChecked = false;
-            if (SessionState) SessionState.currentEvaluationResult = null;
-            if (SessionState) SessionState.pendingManualJudgement = false;
             UIHelpers.setCanGoNext(false);
-            taskContent.classList.add("task-entering");
             taskContent.innerHTML = "";
             taskContent.classList.remove("opacity-50", "pointer-events-none"); // Ensure interactable
 
@@ -1790,10 +2144,13 @@
             if (checkBtn && taskType !== "open_answer") {
                 checkBtn.disabled = false;
                 checkBtn.classList.remove("hidden");
+                checkBtn.removeAttribute("aria-disabled");
+                checkBtn.removeAttribute("title");
             } else if (checkBtn && taskType === "open_answer") {
                 // D-10 fix: ensure button is visible for open_answer
                 // (OpenAnswerUI._syncCheckButtonState will manage disabled state)
                 checkBtn.classList.remove("hidden");
+                checkBtn.removeAttribute("aria-disabled");
             }
 
             let handled = false;
@@ -1835,7 +2192,14 @@
                 TestUI.render(taskContent, task);
             } else if (!handled && taskType === "sequence_assembly" && typeof SequenceUI !== "undefined") {
                 handled = true;
-                SequenceUI.render(taskContent, task);
+                SequenceUI.render(taskContent, task, {
+                    onStateChange: (detail) => {
+                        syncSequenceCheckButton(Boolean(detail && detail.hasAnswer));
+                    },
+                });
+                const hasInitialAnswer =
+                    typeof SequenceUI.hasUserAnswer === "function" ? SequenceUI.hasUserAnswer() : false;
+                syncSequenceCheckButton(hasInitialAnswer);
             } else if (!handled && taskType === "image_labeling" && typeof ImageLabelUI !== "undefined") {
                 handled = true;
                 ImageLabelUI.render(taskContent, task);
@@ -1896,10 +2260,34 @@
             showEvaluationResult(null);
         }
 
-        // UX-17: Fade task content in after render
-        requestAnimationFrame(() => {
-            if (taskContent) taskContent.classList.remove("task-entering");
-        });
+        syncActionBarHost();
+        syncActionBarVisibilitySafe();
+
+        // UX-17: Compositor-only Web Animations API entrance (skips under reduced motion or JSDOM)
+        if (task && taskContent && typeof taskContent.animate === "function") {
+            try {
+                const reduceMotion =
+                    typeof window !== "undefined" &&
+                    typeof window.matchMedia === "function" &&
+                    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                if (!reduceMotion) {
+                    if (taskContent._entranceAnim && typeof taskContent._entranceAnim.cancel === "function") {
+                        taskContent._entranceAnim.cancel();
+                    }
+                    taskContent._entranceAnim = taskContent.animate(
+                        [
+                            { opacity: 0, transform: "translateY(6px)" },
+                            { opacity: 1, transform: "translateY(0)" }
+                        ],
+                        {
+                            duration: 180,
+                            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                            fill: "none"
+                        }
+                    );
+                }
+            } catch (e) { /* ignore WAAPI failures */ }
+        }
 
         // Restore draft
         try {
@@ -1961,6 +2349,8 @@
             checkBtn.setAttribute("aria-disabled", "true");
             checkBtn.setAttribute("title", pendingUserJudgement ? wt('s1.check_pending_judgement', 'Сначала выберите итог проверки') : wt('s1.check_already_checked', 'Задание уже проверено'));
         }
+        syncActionBarHost();
+        syncActionBarVisibilitySafe();
 
         try {
             const taskType = pickEffectiveTaskType(task);
@@ -1973,7 +2363,11 @@
             } else if (taskType === "image_labeling" && typeof ImageLabelUI !== "undefined" && typeof ImageLabelUI.applyCheckFeedback === "function") {
                 ImageLabelUI.applyCheckFeedback(result);
             } else if (taskType === "click") {
-                if (subtype !== "error_detection" && typeof ClickUI !== "undefined" && typeof ClickUI.applyCheckFeedback === "function") {
+                if (subtype === "error_detection") {
+                    if (typeof MistakesUI !== "undefined" && typeof MistakesUI.applyCheckFeedback === "function") {
+                        MistakesUI.applyCheckFeedback(result);
+                    }
+                } else if (typeof ClickUI !== "undefined" && typeof ClickUI.applyCheckFeedback === "function") {
                     ClickUI.applyCheckFeedback(result);
                 }
             } else if (taskType === "draw" && typeof DrawUI !== "undefined" && typeof DrawUI.applyCheckFeedback === "function") {
@@ -1988,6 +2382,8 @@
 
     return {
         renderTask: renderTask,
+        reclaimActionBar: reclaimActionBar,
+        syncActionBarHost: syncActionBarHost,
         getTaskSubtype: getTaskSubtype,
         getRawTaskType: getRawTaskType,
         isValidTaskType: isValidTaskType,

@@ -802,7 +802,7 @@
     block.appendChild(
       _createEl(
         "div",
-        "text-xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-muted",
+        "text-xs font-semibold text-text-secondary dark:text-text-muted",
         titleText || wt("drawui.labels_default", "Названия")
       )
     );
@@ -1183,8 +1183,8 @@
         "div",
         "mt-1 text-sm leading-6 text-text-secondary dark:text-text-muted",
         result && result.success === true
-          ? wt("drawui.review_success_desc", "Сохраняем рядом ваш рисунок и эталон. Наведите на структуру — она подсветится на обоих изображениях и в обеих таблицах названий.")
-          : wt("drawui.review_error_desc", "Показываем ваш рисунок и эталон прямо поверх исходного изображения. Наведите на структуру — она подсветится на обоих изображениях и в обеих таблицах названий, чтобы сразу видеть, что вы нарисовали/назвали и что нужно было.")
+          ? wt("drawui.review_success_desc", "Сохраняем рядом ваш рисунок и эталон. Наведите на структуру, чтобы подсветить её на обоих изображениях и в таблицах.")
+          : wt("drawui.review_error_desc", "Показываем ваш рисунок и эталон поверх исходного изображения. Наведите на структуру, чтобы подсветить её на обоих изображениях и в таблицах.")
       )
     );
 
@@ -1198,6 +1198,26 @@
 
     // Связанная подсветка по всему разделу (оба изображения + обе таблицы).
     _setupReviewHoverEffects(section);
+
+    const explanationCandidates = [
+      result && result.explanation,
+      result && result.details && result.details.explanation,
+      state.taskDto && state.taskDto.explanation,
+      state.taskDto && state.taskDto.task_data && state.taskDto.task_data.explanation,
+      state.taskDto && state.taskDto.task_data && state.taskDto.task_data.content && state.taskDto.task_data.content.explanation,
+    ];
+    const explanationText = explanationCandidates.find((c) => typeof c === "string" && c.trim());
+    if (explanationText) {
+      const expCard = _createEl("div", "mt-3 rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-3.5", "");
+      expCard.setAttribute("data-drawui", "explanation");
+      const expHead = _createEl("div", "flex items-center gap-2 mb-1 text-xs font-semibold text-text-secondary dark:text-text-muted", "");
+      expHead.appendChild(_createEl("span", "material-symbols-outlined text-[18px] text-primary", "lightbulb"));
+      expHead.appendChild(_createEl("span", "", wt("drawui.explanation_title", "Пояснение")));
+      const expBody = _createEl("div", "text-sm text-text-main dark:text-text-on-dark leading-relaxed whitespace-pre-wrap", explanationText.trim());
+      expCard.appendChild(expHead);
+      expCard.appendChild(expBody);
+      section.appendChild(expCard);
+    }
 
     state.reviewHost.classList.remove("hidden");
     state.reviewHost.appendChild(section);
@@ -1797,7 +1817,7 @@
       card.appendChild(
         _createEl(
           "div",
-          "text-xs font-semibold uppercase tracking-wide text-warning-dark",
+          "text-xs font-semibold text-warning-dark",
           wt("drawui.label_n", "Название {n}").replace("{n}", mismatchIdx + 1)
         )
       );
@@ -1819,12 +1839,12 @@
     const actions = _createEl("div", "mt-4 flex flex-col gap-2 sm:flex-row", "");
     const acceptBtn = _createEl(
       "button",
-      "flex-1 rounded-xl border border-success-light bg-success-light px-4 py-3 text-sm font-semibold text-success-dark transition-colors hover:bg-success-light/80",
+      "drawui-judgement-btn-accept flex-1 rounded-xl border border-success-light bg-success-light px-4 py-3 text-sm font-semibold text-success-dark transition-colors hover:bg-success-light/80",
       wt("drawui.grade_correct", "Засчитать как верное")
     );
     const rejectBtn = _createEl(
       "button",
-      "flex-1 rounded-xl border border-border-strong bg-surface-1 px-4 py-3 text-sm font-semibold text-text-main transition-colors hover:bg-surface-2 dark:text-text-on-dark",
+      "drawui-judgement-btn-reject flex-1 rounded-xl border border-border-strong bg-surface-1 px-4 py-3 text-sm font-semibold text-text-main transition-colors hover:bg-surface-2 dark:text-text-on-dark",
       wt("drawui.grade_incorrect", "Оставить как неверное")
     );
 
@@ -2148,7 +2168,7 @@
     function toolBtn(icon, title) {
       const b = _createEl(
         "button",
-        "flex items-center justify-center w-full h-12 sm:h-14 overflow-hidden border border-border-strong bg-surface-2 text-text-main dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark hover:bg-bg-hover dark:hover:bg-bg-hover transition-all hover:-translate-y-[1px] focus:outline-none",
+        "flex items-center justify-center w-full h-12 sm:h-14 overflow-hidden border border-border-strong bg-surface-2 text-text-main dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark hover:bg-bg-hover dark:hover:bg-bg-hover transition-colors focus:outline-none",
         ""
       );
       b.title = title;
@@ -2198,7 +2218,7 @@
 
     const clearBtn = _createEl(
       "button",
-      "flex flex-col items-center justify-center w-full h-14 overflow-hidden bg-error-light dark:bg-error-light rounded-xl border-2 border-border-strong dark:border-border-strong text-error-text dark:text-error-lighter shadow-sm hover:bg-error-light dark:hover:bg-error-light transition-all hover:-translate-y-[1px]",
+      "flex flex-col items-center justify-center w-full h-14 overflow-hidden bg-error-light dark:bg-error-light rounded-xl border-2 border-border-strong dark:border-border-strong text-error-text dark:text-error-lighter shadow-sm hover:bg-error-light dark:hover:bg-error-light transition-colors",
       ""
     );
     clearBtn.title = wt("drawui.clear_title", "Очистить");
@@ -2365,7 +2385,7 @@
 
     function _inactiveBtn(btn) {
       btn.className =
-        "flex items-center justify-center w-full h-12 sm:h-14 border border-border-strong bg-surface-2 text-text-main dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark hover:bg-bg-hover dark:hover:bg-bg-hover transition-all hover:-translate-y-[1px] focus:outline-none";
+        "flex items-center justify-center w-full h-12 sm:h-14 border border-border-strong bg-surface-2 text-text-main dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark hover:bg-bg-hover dark:hover:bg-bg-hover transition-colors focus:outline-none";
       const m = btn.querySelector("div");
       if (m && m.classList && m.classList.contains("absolute")) m.remove();
     }
@@ -2824,6 +2844,30 @@
       _renderJudgementPrompt(result);
     } else {
       _renderReviewComparison(result);
+      if (state.isRuntimeSession && state.reviewHost) {
+        const expCandidates = [
+          result && result.explanation,
+          result && result.details && result.details.explanation,
+          state.taskDto && state.taskDto.explanation,
+          state.taskDto && state.taskDto.task_data && state.taskDto.task_data.explanation,
+          state.taskDto && state.taskDto.task_data && state.taskDto.task_data.content && state.taskDto.task_data.content.explanation,
+        ];
+        const expText = expCandidates.find((c) => typeof c === "string" && c.trim());
+        const oldExp = state.reviewHost.querySelector('[data-drawui="explanation"]');
+        if (oldExp) oldExp.remove();
+        if (expText) {
+          const expCard = _createEl("div", "mt-3 rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-4", "");
+          expCard.setAttribute("data-drawui", "explanation");
+          const expHead = _createEl("div", "flex items-center gap-2 mb-1 text-xs font-semibold text-text-secondary dark:text-text-muted", "");
+          expHead.appendChild(_createEl("span", "material-symbols-outlined text-[18px] text-primary", "lightbulb"));
+          expHead.appendChild(_createEl("span", "", wt("drawui.explanation_title", "Пояснение")));
+          const expBody = _createEl("div", "text-sm text-text-main dark:text-text-on-dark leading-relaxed whitespace-pre-wrap", expText.trim());
+          expCard.appendChild(expHead);
+          expCard.appendChild(expBody);
+          state.reviewHost.classList.remove("hidden");
+          state.reviewHost.appendChild(expCard);
+        }
+      }
     }
     if (typeof state._updateLiveProgress === "function") state._updateLiveProgress();
     if (typeof state._updateToolbar === "function") state._updateToolbar();

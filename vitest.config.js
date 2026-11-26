@@ -8,6 +8,8 @@ export default defineConfig({
             '.venv/**',
             // Untracked nested agent worktrees — not part of the active project
             'radioproject_git/**',
+            // Third-party agent skill node:test suites — not project Vitest tests
+            '.agents/**',
             // Playwright e2e suites share the *.test.mjs extension but run under
             // `npx playwright test` (see playwright.config.js), NOT vitest. Without
             // these excludes vitest sweeps them in and they fail en masse

@@ -95,7 +95,6 @@
       selections: {},
       answers: {}, // questionId -> index | index[] | string (для open)
       isOpenMode,
-      flags: {}, // questionId -> boolean (flagged for review)
       mode: "answering", // or "review"
       difficulty: difficultyFromTask,
       questionResults: {}, // per_question review data from backend

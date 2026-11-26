@@ -265,7 +265,8 @@ describe("ClickUI runtime targets panel", () => {
     expect(instruction?.textContent).toContain("кликни по соответствующей области");
     expect(instruction?.textContent).not.toContain("проведи линию");
     expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toContain("Область #1");
+    expect(rows[0].textContent).toContain("Центр");
+    expect(rows[0].textContent).not.toContain("Область #1");
     expect(rows[0].textContent).toContain("Цвет цели");
   });
 
@@ -286,7 +287,8 @@ describe("ClickUI runtime targets panel", () => {
 
     expect(instruction?.textContent).toContain("проведи линию");
     expect(instruction?.textContent).not.toContain("кликни по соответствующей области");
-    expect(row?.textContent).toContain("Линия #1");
+    expect(row?.textContent).toContain("Обведи береговую линию");
+    expect(row?.textContent).not.toContain("Линия #1");
   });
 
   it("renders contour-oriented guidance for draw polygon targets", () => {
@@ -301,7 +303,8 @@ describe("ClickUI runtime targets panel", () => {
     expect(panel?.textContent).toContain("Что нужно отметить");
     expect(instruction?.textContent).toContain("обведи нужную область");
     expect(instruction?.textContent).not.toContain("кликни по соответствующей области");
-    expect(row?.textContent).toContain("Контур #1");
+    expect(row?.textContent).toContain("Центр мишени");
+    expect(row?.textContent).not.toContain("Контур #1");
   });
 
   it("accentuates outline guidance for click level 3 runtime tasks", () => {
@@ -382,8 +385,10 @@ describe("ClickUI runtime targets panel", () => {
     expect(instruction?.textContent).toContain("Контур");
     expect(instruction?.textContent).toContain("Линия");
     expect(instruction?.textContent).not.toContain("кликать");
-    expect(rows[0]?.textContent).toContain("Контур #1");
-    expect(rows[1]?.textContent).toContain("Линия #1");
+    expect(rows[0]?.textContent).toContain("Контур");
+    expect(rows[0]?.textContent).not.toContain("#1");
+    expect(rows[1]?.textContent).toContain("Линия");
+    expect(rows[1]?.textContent).not.toContain("#1");
   });
 
   it("keeps draw action colors distinct from target colors before check", () => {
@@ -439,8 +444,8 @@ describe("ClickUI runtime targets panel", () => {
     const progress = container.querySelector('[data-clickui="targets-progress"]');
 
     expect(progress).toBeNull();
-    expect(rows[0]?.className || "").toContain("ring-success-light");
-    expect(rows[1]?.className || "").toContain("ring-success-light");
+    expect(rows[0]?.className || "").toContain("bg-emerald-50");
+    expect(rows[1]?.className || "").toContain("bg-emerald-50");
     expect(toggles?.classList.contains("hidden")).toBe(false);
     expect(userMarksCheckbox?.checked).toBe(true);
   });
@@ -538,8 +543,8 @@ describe("ClickUI runtime targets panel", () => {
     expect(prompt?.textContent || "").toContain("Кликните по нужной области и назовите её.");
     // L2 скрывает список целей и показывает инструкцию «кликай и называй».
     expect(instruction?.textContent || "").toContain("Кликай по областям и давай каждой название.");
-    expect(instruction?.textContent || "").toContain("Сделано 1 кликов из 1 доступных.");
-    expect(instruction?.textContent || "").toContain("Введи названия для отмеченных целей");
+    expect(instruction?.textContent || "").toContain("Сделано 1 клик из 1.");
+    expect(instruction?.textContent || "").toContain("Введи названия для отмеченных целей и нажми «Проверить».");
     expect(list).toBeNull();
     expect(rows).toHaveLength(0);
     expect(statusCard).toBeNull();

@@ -120,40 +120,46 @@
     const status = getNormalizedQuestionStatus(qr); // correct / incorrect / unanswered
 
     let cls =
-      "relative flex items-center justify-center size-10 rounded-xl border-2 border-border-strong bg-surface-2 text-text-main shadow-sm hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark dark:hover:bg-bg-hover font-bold text-sm transition-all";
+      "relative flex items-center justify-center size-10 rounded-xl border-2 border-border-strong bg-surface-2 text-text-main shadow-sm hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark dark:hover:bg-bg-hover font-bold text-sm transition-colors";
 
     if (!status) {
       if (isPendingUnanswered && isCurrent) {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-warning-light bg-warning-lighter text-warning-darker font-bold text-sm ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-warning shadow-sm";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-warning-light bg-warning-lighter text-warning-darker font-bold text-sm ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-primary/40 shadow-sm";
       } else if (isPendingUnanswered) {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-warning-light bg-warning-lighter text-warning-darker font-bold text-sm shadow-sm hover:-translate-y-[1px] hover:bg-warning-light transition-all";
-      } else if (isCurrent) {
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-warning-light bg-warning-lighter text-warning-darker font-bold text-sm shadow-sm hover:-translate-y-[1px] hover:bg-warning-light transition-colors";
+      } else if (isAnswered && isCurrent) {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-primary bg-primary text-primary-fg font-bold text-sm ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-primary shadow-sm";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-primary bg-primary text-primary-fg font-bold text-sm ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-primary/40 shadow-sm";
       } else if (isAnswered) {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl bg-primary text-primary-fg font-bold text-sm shadow-sm";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-primary bg-primary text-primary-fg font-bold text-sm shadow-sm hover:-translate-y-[1px] transition-colors";
+      } else if (isCurrent) {
+        cls =
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-primary bg-surface-1 text-primary font-bold text-sm ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-primary/30 shadow-sm";
       } else if (state.visitedIndices && state.visitedIndices[idx]) {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-border-strong bg-surface-2 text-text-main shadow-sm hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark dark:hover:bg-bg-hover font-bold text-sm transition-all";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-border-strong bg-surface-2 text-text-main shadow-sm hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark dark:hover:bg-bg-hover font-bold text-sm transition-colors";
       } else {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-dashed border-border-strong bg-transparent text-text-muted shadow-sm hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-transparent dark:text-text-muted dark:hover:bg-bg-hover font-bold text-sm transition-all";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-dashed border-border-strong bg-transparent text-text-muted shadow-sm hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-transparent dark:text-text-muted dark:hover:bg-bg-hover font-bold text-sm transition-colors";
       }
     }
 
     if (state.mode === "review" && status) {
+      const activeRing = isCurrent
+        ? " ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-slate-900/25 dark:ring-white/35"
+        : "";
       if (status === "correct") {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-border-strong bg-success-light text-text-main font-bold text-sm shadow-sm dark:bg-success-light dark:text-text-main";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-success bg-success-light text-text-main font-bold text-sm shadow-sm dark:border-success dark:bg-success-light dark:text-text-main" + activeRing;
       } else if (status === "incorrect") {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-border-strong bg-error-light text-text-main font-bold text-sm shadow-sm dark:bg-error-light dark:text-text-main";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-error bg-error-light text-text-main font-bold text-sm shadow-sm dark:border-error dark:bg-error-light dark:text-text-main" + activeRing;
       } else if (status === "unanswered") {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-border-strong bg-surface-2 text-text-main font-bold text-sm shadow-sm dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-border-strong bg-surface-2 text-text-main font-bold text-sm shadow-sm dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark" + activeRing;
       }
     }
 
@@ -169,14 +175,6 @@
     const label = document.createElement("span");
     label.textContent = String(idx + 1);
     item.appendChild(label);
-
-    if (state.flags && state.flags[q.id]) {
-      const flagIcon = document.createElement("span");
-      flagIcon.className =
-        "material-symbols-outlined fill absolute -top-1.5 -right-1.5 text-warning dark:text-warning text-lg";
-      flagIcon.textContent = "flag";
-      item.appendChild(flagIcon);
-    }
   }
 
   function renderSidebar(ctx) {

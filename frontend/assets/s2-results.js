@@ -306,7 +306,7 @@
       title: humanLabel(source.title || taskName, taskName || wt('s2.task_fallback_label', 'Задание'), 96),
       prompt: reviewPrompt,
       userLabel: compactText(source.user_label || source.userLabel, 48) || wt('s2.user_label', 'Твоё решение'),
-      referenceLabel: compactText(source.reference_label || source.referenceLabel, 48) || wt('s2.reference_label', 'Референс'),
+      referenceLabel: compactText(source.reference_label || source.referenceLabel, 48) || wt('s2.reference_label', 'Эталон'),
       userLines,
       referenceLines,
       userItems,
@@ -765,7 +765,7 @@
 
     appendReviewAnswerContent(
       answersWrap,
-      review.referenceLabel || wt('s2.reference_label', 'Референс'),
+      review.referenceLabel || wt('s2.reference_label', 'Эталон'),
       Array.isArray(review.referenceLines) ? review.referenceLines : [],
       Array.isArray(review.referenceItems) ? review.referenceItems : [],
       "s2-review-answer--success"
@@ -929,8 +929,8 @@
         focusCopy: firstFailed
           ? wt('s2.outcome_one_error_focus_copy_named', 'Перед следующим раундом вернись к заданию «{name}».').replace('{name}', firstFailed.name)
           : wt('s2.outcome_one_error_focus_copy', 'Перед следующим раундом стоит коротко разобрать ошибку.'),
-        recommendationTitle: wt('s2.outcome_one_error_rec_title', 'Разбери ошибку и переходи дальше'),
-        recommendationCopy: wt('s2.outcome_one_error_rec_copy', 'Сначала посмотри ошибку выше, затем запускай следующую итерацию.'),
+        recommendationTitle: wt('s2.outcome_one_error_rec_title', 'Одна ошибка на заметку'),
+        recommendationCopy: wt('s2.outcome_one_error_rec_copy', 'При желании открой разбор ниже или сразу переходи дальше.'),
       };
     }
 
@@ -942,8 +942,8 @@
         focusLabel: wt('s2.outcome_error_focus_label', 'Критично'),
         focusTitle: `${wt('s2.outcome_errors_focus_prefix', 'Есть')} ${formatErrorCount(failed)}`,
         focusCopy: wt('s2.outcome_few_errors_focus_copy', 'Лучше учесть ошибки до следующей итерации.'),
-        recommendationTitle: wt('s2.outcome_few_errors_rec_title', 'Короткий разбор перед продолжением'),
-        recommendationCopy: wt('s2.outcome_few_errors_rec_copy', 'Посмотри, где сбился ответ, и переходи дальше увереннее.'),
+        recommendationTitle: wt('s2.outcome_few_errors_rec_title', 'Есть несколько ошибок'),
+        recommendationCopy: wt('s2.outcome_few_errors_rec_copy', 'Детали доступны в списке ниже — их можно открыть до следующего шага.'),
       };
     }
 
@@ -954,8 +954,8 @@
       focusLabel: wt('s2.outcome_error_focus_label', 'Критично'),
       focusTitle: `${wt('s2.outcome_errors_focus_prefix', 'Есть')} ${formatErrorCount(failed)}`,
       focusCopy: wt('s2.outcome_many_errors_focus_copy', 'Сейчас важнее понять ошибки, чем ускоряться.'),
-      recommendationTitle: wt('s2.outcome_many_errors_rec_title', 'Начни с разбора'),
-      recommendationCopy: wt('s2.outcome_many_errors_rec_copy', 'Разбери ошибки выше, затем запускай следующую попытку.'),
+      recommendationTitle: wt('s2.outcome_many_errors_rec_title', 'Стоит заглянуть в разбор'),
+      recommendationCopy: wt('s2.outcome_many_errors_rec_copy', 'Список ошибок доступен ниже — открой его при желании или продолжай сейчас.'),
     };
   }
 
@@ -1138,7 +1138,7 @@
     const outcome = deriveOutcome(summary);
     const failedChip = getById("hero-failed-chip");
     const reviewPanel = getById("result-review-panel");
-    const showReviewPanel = true;
+    const showReviewPanel = summary.failed > 0;
 
     setText("complex-name", summary.complexName);
     setText("iteration-number-label", summary.iteration);
@@ -1196,7 +1196,7 @@
     setText(
       "result-review-copy",
       summary.failed > 0
-        ? wt('s2.review_copy', 'Показываем твое решение рядом с референсом, чтобы быстро понять, что поправить перед следующей итерацией.')
+        ? wt('s2.review_copy', 'Показываем твоё решение рядом с эталоном, чтобы быстро понять, что поправить перед следующей итерацией.')
         : ""
     );
     setText("recommendation-title", outcome.recommendationTitle);
@@ -1461,20 +1461,20 @@
 
     const title = document.createElement("span");
     title.className = "text-xs font-bold uppercase tracking-wider text-text-secondary";
-    title.textContent = isUser ? wt("s2.click_your_answer", "Твоё решение") : wt("s2.click_reference", "Референс");
+    title.textContent = isUser ? wt("s2.click_your_answer", "Твоё решение") : wt("s2.click_reference", "Эталон");
 
     const badge = document.createElement("span");
     if (isUser) {
       const hitCount = Object.keys(clickToTargetMap).length;
       const totalClicks = clicks.length;
-      badge.className = "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold " +
+      badge.className = "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold " +
         (hitCount === targets.length && totalClicks === hitCount
           ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
           : "bg-amber-500/10 text-amber-600 border border-amber-500/20");
       badge.textContent = `${totalClicks} ${formatPlural(totalClicks, wt("s2.click_one", "клик"), wt("s2.click_few", "клика"), wt("s2.click_many", "кликов"))}`;
     } else {
       const totalTargets = targets.length;
-      badge.className = "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/10 text-blue-600 border border-blue-500/20";
+      badge.className = "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/10 text-blue-600 border border-blue-500/20";
       badge.textContent = `${totalTargets} ${formatPlural(totalTargets, wt("s2.target_one", "мишень"), wt("s2.target_few", "мишени"), wt("s2.target_many", "мишеней"))}`;
     }
 
@@ -1491,7 +1491,7 @@
     const img = document.createElement("img");
     img.className = "absolute inset-0 w-full h-full object-contain pointer-events-none select-none";
     img.src = imageUrl;
-    img.alt = isUser ? wt("s2.click_your_answer", "Твоё решение") : wt("s2.click_reference", "Референс");
+    img.alt = isUser ? wt("s2.click_your_answer", "Твоё решение") : wt("s2.click_reference", "Эталон");
     frame.appendChild(img);
 
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1742,7 +1742,7 @@
       img.addEventListener("load", renderSvgOverlay);
     }
 
-    const zoomTitle = isUser ? wt("s2.click_your_answer", "Твоё решение") : wt("s2.click_reference", "Референс");
+    const zoomTitle = isUser ? wt("s2.click_your_answer", "Твоё решение") : wt("s2.click_reference", "Эталон");
     const zoomBtn = createReviewImageZoomButton(function () {
       openSharedReviewImageLightbox(imageUrl, zoomTitle);
     });
@@ -1767,7 +1767,7 @@
         left.className = "flex items-center gap-2 min-w-0";
 
         const numBadge = document.createElement("span");
-        numBadge.className = "inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold text-white shrink-0";
+        numBadge.className = "inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold text-white shrink-0";
         numBadge.style.backgroundColor = color;
         numBadge.textContent = String(targetIdx + 1);
 
@@ -1779,7 +1779,7 @@
         left.appendChild(nameSpan);
 
         const statusBadge = document.createElement("span");
-        statusBadge.className = "shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold " +
+        statusBadge.className = "shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold " +
           (isMissed ? "bg-red-500/10 text-red-600" : "bg-emerald-500/10 text-emerald-600");
         statusBadge.textContent = isMissed ? wt("s2.target_missed", "Не найдено") : wt("s2.target_found", "Найдено");
 
@@ -1804,7 +1804,7 @@
         }
 
         const numBadge = document.createElement("span");
-        numBadge.className = "inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold text-white shrink-0 bg-primary";
+        numBadge.className = "inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold text-white shrink-0 bg-primary";
         numBadge.textContent = String(labelIdx + 1);
 
         const textSpan = document.createElement("span");
@@ -1900,7 +1900,7 @@
         }
 
         const labelSpan = document.createElement("span");
-        labelSpan.className = "text-center font-extrabold text-white text-[11px] leading-none max-w-full break-words select-none px-1 py-0.5 tracking-tight";
+        labelSpan.className = "text-center font-extrabold text-white text-xs leading-none max-w-full break-words select-none px-1 py-0.5 tracking-tight";
         labelSpan.style.textShadow = "0 1px 2px rgba(0, 0, 0, 0.35)";
         labelSpan.textContent = isAnswerEmpty ? "—" : assignedText;
         zoneEl.appendChild(labelSpan);
@@ -2169,9 +2169,9 @@
       setHidden(reviewBtn, summary.failed === 0);
     }
 
-    setHidden(container, false);
-    container.classList.toggle("is-open", summary.failed === 0 || state.reviewExpanded);
-    container.setAttribute("aria-hidden", summary.failed > 0 && !state.reviewExpanded ? "true" : "false");
+    setHidden(container, summary.failed === 0);
+    container.classList.toggle("is-open", summary.failed > 0 && state.reviewExpanded);
+    container.setAttribute("aria-hidden", summary.failed === 0 || !state.reviewExpanded ? "true" : "false");
 
     if (summary.failed > 0 && !state.reviewExpanded && container.childElementCount > 0) {
       syncLayoutState(summary);
@@ -2180,7 +2180,6 @@
 
     container.innerHTML = "";
     if (summary.failed === 0) {
-      container.appendChild(createReviewEmptyState());
       syncLayoutState(summary);
       return;
     }
@@ -2198,7 +2197,7 @@
       title.appendChild(titleText);
 
       const diffBadge = document.createElement("span");
-      diffBadge.className = "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20";
+      diffBadge.className = "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20";
       diffBadge.textContent = wt('s2.meta_difficulty_val', 'Сложность {d}').replace('{d}', task.difficulty || 2);
       title.appendChild(diffBadge);
 
@@ -2243,7 +2242,7 @@
 
       appendReviewAnswerContent(
         answersWrap,
-        task.review && task.review.referenceLabel ? task.review.referenceLabel : wt('s2.reference_label', 'Референс'),
+        task.review && task.review.referenceLabel ? task.review.referenceLabel : wt('s2.reference_label', 'Эталон'),
         task.review && Array.isArray(task.review.referenceLines) ? task.review.referenceLines : [],
         task.review && Array.isArray(task.review.referenceItems) ? task.review.referenceItems : [],
         "s2-review-answer--success"
@@ -2469,15 +2468,29 @@
 
     if (state.hasNextIteration) {
       try {
-        await fetch(`/api/session/${encodeURIComponent(state.sessionId)}/resume`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ source: "s2_continue" }),
-        });
-        await fetch(`/api/session/${encodeURIComponent(state.sessionId)}/task/next`, {
+        const nextResp = await root.fetch(`/api/session/${encodeURIComponent(state.sessionId)}/task/next`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
         });
+        if (nextResp && typeof nextResp.json === "function") {
+          const nextPayload = await nextResp.json().catch(function () {
+            return null;
+          });
+          if (nextResp.ok && nextPayload && nextPayload.ok === true && nextPayload.task && root.sessionStorage) {
+            try {
+              root.sessionStorage.setItem(
+                `actra_s1_prefetched_task_v1:${state.sessionId}`,
+                JSON.stringify({
+                  ts: Date.now(),
+                  sessionId: String(state.sessionId),
+                  payload: { ok: true, paused: false, task: nextPayload.task },
+                })
+              );
+            } catch (_) {
+              // ignore storage errors
+            }
+          }
+        }
       } catch (err) {
         console.error("[S2] Failed to advance to next task/iteration:", err);
       }
@@ -2612,7 +2625,11 @@
     }
   }
 
-  function renderIterationResults(data) {
+  function renderIterationResults(data, options) {
+    const skipEnrich = !!(options && options.skipEnrich);
+    const hasFailedTasks = Array.isArray(data && data.iteration_results) && data.iteration_results.some(function (task) {
+      return !(task && task.success);
+    });
     const rawFailedTaskNames = (Array.isArray(data && data.iteration_results) ? data.iteration_results : [])
       .filter(function (task) {
         return !(task && task.success);
@@ -2655,7 +2672,9 @@
     renderProblemPreview(summary);
     updateIterationNextStepGuidance();
     if (
+      !skipEnrich &&
       state.sessionId &&
+      hasFailedTasks &&
       (!rawFailedTaskNames || /^(Задание|Завдання|Task) \d+(,\s*(Задание|Завдання|Task) \d+)*$/.test(rawFailedTaskNames))
     ) {
       const query = new URLSearchParams();
@@ -2680,27 +2699,6 @@
     }
 
     const continueLabel = summary.hasNextIteration ? wt('s2.continue_btn_label', 'К следующей итерации') : wt('s2.finish_btn_label', 'К итогам комплекса');
-    if (state.sessionId) {
-      const legacyQuery = new URLSearchParams();
-      if (summary.iteration) {
-        legacyQuery.set("iteration", String(summary.iteration));
-      }
-      const legacyRequestUrl = `/api/session/${encodeURIComponent(state.sessionId)}/iteration-results${legacyQuery.toString() ? `?${legacyQuery.toString()}` : ""}`;
-      root.fetch(legacyRequestUrl, { credentials: "same-origin" })
-        .then(function (response) {
-          return response.json().catch(function () {
-            return null;
-          });
-        })
-        .then(function (payload) {
-          if (payload && payload.ok) {
-            const enrichedSummary = normalizeIterationResults(payload.results || payload);
-            state.latestSummary = enrichedSummary;
-            renderProblemPreview(enrichedSummary);
-          }
-        })
-        .catch(function () {});
-    }
     setText("continue-btn-label", continueLabel);
     const continueCard = getById("continue-btn");
     if (continueCard) {
@@ -2715,6 +2713,27 @@
   async function loadIterationResults() {
     if (!state.sessionId) {
       return null;
+    }
+
+    if (root.sessionStorage && state.iteration != null) {
+      try {
+        const cacheKey = `actra_s2_prefetched_results_v1:${state.sessionId}:${state.iteration}`;
+        const rawCache = root.sessionStorage.getItem(cacheKey);
+        if (rawCache) {
+          root.sessionStorage.removeItem(cacheKey);
+          const parsed = JSON.parse(rawCache);
+          if (
+            parsed &&
+            isObject(parsed.results) &&
+            (!parsed.ts || (Date.now() - Number(parsed.ts)) <= 15000)
+          ) {
+            renderIterationResults(parsed.results, { skipEnrich: true });
+            return parsed.results;
+          }
+        }
+      } catch (_) {
+        // fallback to network fetch
+      }
     }
 
     try {
@@ -2733,7 +2752,7 @@
         return null;
       }
 
-      renderIterationResults(payload.results);
+      renderIterationResults(payload.results, { skipEnrich: true });
       return payload.results;
     } catch (_) {
       showToast(wt('s2.load_failed', 'Не удалось загрузить результаты итерации.'), "error");
@@ -2799,8 +2818,12 @@
         if (state.reviewExpanded) {
           setTimeout(function () {
             var inlineReview = getById("review-inline");
-            if (inlineReview) {
-              inlineReview.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            if (inlineReview && typeof inlineReview.getBoundingClientRect === "function") {
+              var rect = inlineReview.getBoundingClientRect();
+              var viewportH = root.innerHeight || 720;
+              if (rect.top > viewportH - 96) {
+                inlineReview.scrollIntoView({ behavior: "smooth", block: "start" });
+              }
             }
           }, 60);
         }
@@ -2934,13 +2957,6 @@
     const pauseBtnLabel = document.querySelector("#to-complex-list-btn .truncate");
     if (pauseBtnLabel) {
       pauseBtnLabel.textContent = wt('s2.pause_btn_label', 'Сделать паузу');
-    }
-
-    const hint = getById("next-step-hint");
-    if (hint) {
-      hint.textContent = state.hasNextIteration
-        ? wt('s2.next_step_hint_iteration', 'Следующий шаг — новая итерация в этой же сессии.')
-        : wt('s2.next_step_hint_finish', 'Следующий шаг — просмотр итогов комплекса.');
     }
 
     const pauseCard = getById("to-complex-list-btn");

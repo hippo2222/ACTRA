@@ -19,13 +19,30 @@
       font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
     }
 
-    /* UX-17: Smooth task transition */
+    /* UX-17: Compositor-only task entrance + inline feedback reveal */
     #task-content {
-      transition: opacity 0.25s ease-in-out;
+      will-change: auto;
     }
 
-    #task-content.task-entering {
-      opacity: 0;
+    @keyframes s1FeedbackEnter {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .s1-feedback-enter {
+      animation: s1FeedbackEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .s1-feedback-enter {
+        animation: none !important;
+      }
     }
 
     /* UX-19: Result box slide-in */
@@ -131,17 +148,20 @@
       transform: scale(0.97);
     }
 
-    /* Fixed-header toolbar buttons: lock geometry to prevent hover jumps and boundary clipping */
-    .s1-toolbar .s1-btn {
+    /* Fixed-header & bottom action bar buttons: lock geometry to prevent hover jumps and boundary clipping */
+    .s1-toolbar .s1-btn,
+    .s1-action-bar .s1-btn {
       transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
     }
 
-    .s1-toolbar .s1-btn:hover {
+    .s1-toolbar .s1-btn:hover,
+    .s1-action-bar .s1-btn:hover {
       transform: none;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
 
-    .s1-toolbar .s1-btn:active {
+    .s1-toolbar .s1-btn:active,
+    .s1-action-bar .s1-btn:active {
       transform: scale(0.98);
     }
 
@@ -151,6 +171,8 @@
     }
 
     .s1-toolbar,
+    .s1-action-bar,
+    .s1-action-bar-primary,
     .s1-toolbar-main,
     .s1-toolbar-actions,
     .s1-toolbar-primary,
@@ -270,27 +292,130 @@
       align-items: center;
       justify-content: flex-end;
       gap: 0.45rem;
-      transition: gap 180ms ease, transform 180ms ease;
+      transition: transform 180ms ease, opacity 180ms ease;
     }
 
     .s1-progress-cluster {
       flex: 0 0 auto;
-      min-width: min(150px, 100%);
-      max-width: 260px;
-      padding: 0.45rem 0.65rem;
-      border-radius: 0.8rem;
-      border: 1px solid var(--color-border-subtle);
-      background: var(--color-page-s1-progress-cluster-bg);
+      min-width: min(140px, 100%);
+      max-width: 280px;
+      padding: 0 0.25rem;
+      border: none;
+      background: transparent;
       overflow: hidden;
-      transition: min-width 180ms ease, flex-basis 180ms ease, padding 180ms ease, transform 180ms ease;
+      transition: opacity 180ms ease;
     }
 
-    #check-answer-btn {
-      transition: min-width 180ms ease, padding 180ms ease, transform 180ms ease, background-color 180ms ease, border-color 180ms ease;
+    .s1-progress-cluster[data-single-task="true"] {
+      min-width: 0;
+      padding: 0 0.15rem;
+      border-color: transparent;
+      background: transparent;
     }
 
-    #check-answer-btn .truncate {
+    .s1-action-bar:not([data-docked]) {
+      width: 100%;
+      border-radius: 1rem;
+      border: 1px solid var(--color-border-subtle, #e2e8f0);
+      background: color-mix(in srgb, var(--color-surface-1, #ffffff) 96%, transparent);
+      padding: 0.75rem 1rem;
+      box-shadow: 0 4px 14px -4px rgb(15 23 42 / 0.08);
+      backdrop-filter: blur(6px);
+      pointer-events: auto;
+    }
+
+    .s1-action-bar:not([data-docked]):has(> #toolbar-verdict-pill.hidden):has(> #toolbar-retry-cue.hidden) {
+      width: fit-content;
+      margin-left: auto;
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+      backdrop-filter: none;
+      padding: 0;
+    }
+
+    html.dark .s1-action-bar:not([data-docked]),
+    [data-theme="dark"] .s1-action-bar:not([data-docked]) {
+      border-color: var(--color-border-strong, #334155);
+      background: color-mix(in srgb, var(--color-surface-1, #1e293b) 94%, transparent);
+    }
+
+    .s1-action-bar[data-docked="card-footer"],
+    .s1-action-bar[data-docked="inline"] {
+      position: static !important;
+      bottom: auto !important;
+      z-index: auto;
+      margin-top: 0 !important;
+      width: 100%;
+      pointer-events: auto;
+    }
+
+    .s1-action-bar[data-docked="inline"] {
+      flex-wrap: nowrap;
+      gap: 0.5rem;
+    }
+
+    .s1-action-bar[data-docked="inline"] #next-task-btn,
+    .s1-action-bar[data-docked="inline"] #check-answer-btn {
+      min-width: 0;
+      padding-left: 0.75rem;
+      padding-right: 0.75rem;
+    }
+
+    .s1-action-bar[data-docked] .s1-action-bar-primary {
+      background: transparent;
+      backdrop-filter: none;
+      border-radius: 0;
+    }
+
+    .s1-action-slot {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .s1-action-slot[data-s1-action-slot="inline"] {
+      width: auto;
+      flex: 1 1 auto;
+    }
+
+    .s1-action-slot:has(> #s1-action-bar.hidden) {
+      display: none !important;
+    }
+
+    #check-answer-btn,
+    #next-task-btn {
+      transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+
+    #status-banner {
+      transition: opacity 200ms ease, transform 200ms ease;
+    }
+
+    #check-answer-btn .truncate,
+    #next-task-btn .truncate {
       white-space: nowrap;
+    }
+
+    #check-answer-btn[data-test-force-mode="true"],
+    .s1-toolbar[data-force-submit-active="true"] #check-answer-btn,
+    .s1-action-bar[data-force-submit-active="true"] #check-answer-btn {
+      background-color: var(--color-warning-dark, #d97706) !important;
+      border-color: var(--color-warning, #f59e0b) !important;
+      color: #ffffff !important;
+      box-shadow: 0 2px 10px rgba(217, 119, 6, 0.28);
+    }
+
+    #check-answer-btn[data-test-force-mode="true"]:hover,
+    .s1-toolbar[data-force-submit-active="true"] #check-answer-btn:hover,
+    .s1-action-bar[data-force-submit-active="true"] #check-answer-btn:hover {
+      background-color: var(--color-warning, #f59e0b) !important;
+    }
+
+    #check-answer-btn[data-test-force-mode="true"]:focus-visible,
+    .s1-toolbar[data-force-submit-active="true"] #check-answer-btn:focus-visible,
+    .s1-action-bar[data-force-submit-active="true"] #check-answer-btn:focus-visible {
+      outline: 2px solid transparent;
+      box-shadow: 0 0 0 1px var(--color-surface-1, #ffffff), 0 0 0 3px var(--color-warning-dark, #b45309), 0 2px 10px rgba(217, 119, 6, 0.24);
     }
 
     @media (min-width: 1024px) {
@@ -298,7 +423,7 @@
         display: grid !important;
         grid-template-columns: minmax(0, 1fr) auto auto;
         align-items: center;
-        column-gap: 0.9rem;
+        column-gap: 0.75rem;
         row-gap: 0.6rem;
       }
 
@@ -316,8 +441,8 @@
       .s1-progress-cluster {
         justify-self: end;
         width: auto;
-        min-width: 220px;
-        max-width: 300px;
+        min-width: 150px;
+        max-width: 280px;
       }
 
       .s1-toolbar-primary {
@@ -325,8 +450,8 @@
       }
 
       .s1-toolbar[data-force-submit-active="true"] .s1-progress-cluster {
-        min-width: min(180px, 100%);
-        flex-basis: 180px;
+        min-width: min(168px, 100%);
+        flex-basis: 168px;
       }
     }
 
@@ -337,13 +462,14 @@
       }
       .s1-progress-cluster {
         min-width: 180px !important;
-        max-width: 215px !important;
+        max-width: 250px !important;
       }
       #finish-complex-btn {
         min-width: 0 !important;
         padding-inline: 0.75rem !important;
       }
-      #check-answer-btn {
+      #check-answer-btn,
+      #next-task-btn {
         min-width: 0 !important;
         padding-inline: 0.85rem !important;
       }
@@ -368,9 +494,9 @@
         padding: 0.25rem 0.5rem !important;
       }
       #current-task-title {
-        white-space: nowrap !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
       }
     }
 
@@ -382,12 +508,13 @@
     }
 
     #current-task-title {
-      font-size: clamp(0.8125rem, 0.75rem + 0.25vw, 1.05rem);
+      font-size: clamp(0.8125rem, 0.75rem + 0.22vw, 0.98rem);
       line-height: 1.25;
       display: block;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
+      white-space: normal !important;
+      overflow: visible !important;
+      text-overflow: clip !important;
+      overflow-wrap: break-word;
       min-width: 0;
       max-width: 100%;
       cursor: default;
@@ -661,11 +788,27 @@
   <link href="/assets/lightB-components.css" rel="stylesheet" />
   <link href="/assets/animations.css" rel="stylesheet" />
   <style>
-    .s1-toolbar[data-force-submit-active="true"] #check-answer-btn {
-      width: 204px;
-      min-width: 204px;
-      padding-left: 1.1rem;
-      padding-right: 1.1rem;
+    .s1-toolbar[data-force-submit-active="true"] #check-answer-btn,
+    .s1-action-bar[data-force-submit-active="true"] #check-answer-btn {
+      width: auto;
+      min-width: 184px;
+      padding-left: 1rem;
+      padding-right: 1rem;
+    }
+
+    #check-answer-btn[aria-disabled="true"] {
+      background-color: var(--color-surface-2, #f1f5f9);
+      color: var(--color-text-secondary, #475569);
+      border: 1px solid var(--color-border-subtle, #e2e8f0);
+      box-shadow: none;
+    }
+
+    #check-answer-btn[aria-disabled="true"]:hover {
+      background-color: var(--color-surface-3, #e2e8f0);
+    }
+
+    #progress-bar[data-verdict="fail"] {
+      background-color: var(--color-border-strong, #94a3b8);
     }
   </style>
 </head>
@@ -673,14 +816,14 @@
 <body class="font-display bg-bg-main text-text-main antialiased selection:bg-primary-light selection:text-primary">
   <div class="s1-root-shell relative flex min-h-screen w-full flex-col group/design-root">
     <div class="layout-container flex h-full grow flex-col">
-      <div class="s1-shell-row flex flex-1 justify-center sm:px-4 md:px-8 lg:px-12 xl:px-16">
+      <div class="s1-shell-row flex flex-1 justify-center sm:px-4 md:px-6 lg:px-6 xl:px-8">
         <div class="layout-content-container flex w-full flex-1 flex-col">
           <!-- TopNavBar -->
           <header
-            class="s1-toolbar task-chip mb-3 flex items-center rounded-xl border border-solid border-border-strong bg-surface-1 px-4 py-2 shadow-sm sm:px-5 lg:px-6">
+            class="s1-toolbar task-chip mb-3 flex w-full max-w-6xl mx-auto items-center rounded-xl border border-solid border-border-strong bg-surface-1 px-4 py-2 shadow-sm sm:px-5 lg:px-5">
             <div class="s1-toolbar-main flex items-center text-text-main">
               <button id="back-to-complexes-btn"
-                class="flex shrink-0 whitespace-nowrap h-9 min-w-[122px] max-w-[480px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface-2 hover:bg-surface-3 px-4 text-sm font-semibold leading-normal tracking-[0.015em] text-text-main transition-all disabled:cursor-default disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
+                class="flex shrink-0 whitespace-nowrap h-9 min-w-0 max-w-[480px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-transparent hover:bg-surface-2 hover:text-text-main px-2.5 text-sm font-medium leading-normal tracking-[0.01em] text-text-secondary transition-all disabled:cursor-default disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
                 type="button">
                 <span aria-hidden="true">←</span>
                 <span data-i18n="s1.back_to_list">К списку</span>
@@ -713,23 +856,19 @@
             <div class="s1-toolbar-actions">
               <div class="s1-progress-cluster flex flex-col">
                 <div class="flex items-center justify-between gap-3 min-w-0">
-                  <p id="progress-label" class="text-xs font-medium leading-normal text-text-secondary whitespace-nowrap min-w-0" data-i18n="s1.progress_label_prefix">
+                  <p id="progress-label" class="text-xs font-medium leading-normal text-text-secondary whitespace-nowrap shrink-0" data-i18n="s1.progress_label_prefix">
                     Задание –
                   </p>
                   <p id="difficulty-label" class="hidden text-xs font-normal leading-normal text-text-secondary shrink-0 whitespace-nowrap" data-i18n="s1.difficulty_label_prefix">
-                    Сложность: –
+                    Уровень: –
                   </p>
                 </div>
-                <div class="task-chip mt-1.5 h-2 w-full rounded-full bg-bg-secondary">
+                <div id="progress-track" class="task-chip mt-1.5 h-2 w-full rounded-full bg-bg-secondary">
                   <div id="progress-bar" class="task-chip h-2 rounded-full bg-primary progress-animated"
                     style="width: 0%"></div>
                 </div>
               </div>
               <div class="s1-toolbar-primary flex items-center gap-2">
-                <div id="toolbar-verdict-pill" class="hidden items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-bold tracking-wide uppercase transition-all duration-150 shadow-xs" data-s1="toolbar-verdict-pill">
-                  <span class="material-symbols-outlined text-[16px] verdict-icon">check_circle</span>
-                  <span class="verdict-text truncate"></span>
-                </div>
                 <button id="s1-theory-btn"
                   class="hidden flex h-9 items-center gap-1.5 cursor-pointer overflow-hidden whitespace-nowrap rounded-lg border border-border-strong bg-surface-2 hover:bg-surface-3 active:scale-[0.98] px-3.5 text-sm font-semibold leading-normal tracking-[0.015em] text-text-main transition-all s1-btn"
                   type="button"
@@ -740,26 +879,15 @@
                   <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">menu_book</span>
                   <span class="truncate" data-i18n="s1.theory_btn">Теория</span>
                 </button>
-                <button id="check-answer-btn"
-                  class="flex h-9 min-w-[118px] max-w-[480px] cursor-pointer items-center justify-center overflow-hidden whitespace-nowrap rounded-lg bg-primary hover:bg-primary/90 active:scale-[0.98] shadow-sm px-5 text-sm font-bold leading-normal tracking-[0.015em] text-primary-fg disabled:cursor-default disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
-                  type="button">
-                  <span class="truncate" data-i18n="s1.check_btn">Проверить</span>
-                </button>
-                <button id="next-task-btn"
-                  class="hidden flex h-9 min-w-[132px] max-w-[480px] cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-primary hover:bg-primary/90 active:scale-[0.98] shadow-sm px-5 text-sm font-bold leading-normal tracking-[0.015em] text-primary-fg disabled:cursor-default disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
-                  type="button">
-                  <span class="truncate" data-i18n="s1.next_btn">Следующее</span>
-                  <span aria-hidden="true" class="text-sm font-bold leading-none">→</span>
-                </button>
                 <button id="finish-complex-btn"
-                  class="flex h-9 min-w-[180px] max-w-[480px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-border-strong bg-surface-2 hover:bg-surface-3 active:scale-[0.98] px-4 text-sm font-semibold leading-normal tracking-[0.015em] text-text-main transition-all disabled:cursor-default disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
+                  class="flex h-9 min-w-0 max-w-[480px] cursor-pointer items-center justify-center overflow-hidden whitespace-nowrap rounded-lg border border-border-strong bg-surface-1 hover:border-error/60 hover:bg-error/5 hover:text-error active:scale-[0.98] px-3.5 text-sm font-semibold leading-normal tracking-[0.015em] text-text-secondary transition-all disabled:cursor-default disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
                   type="button">
                   <span class="truncate" data-i18n="s1.finish_btn">Завершить комплекс</span>
                 </button>
               </div>
             </div>
           </header>
-          <main class="flex-grow">
+          <main class="flex-grow flex flex-col">
             <!-- Global status / error banner (Toast Overlay) -->
             <div id="status-banner"
               class="hidden fixed bottom-6 right-6 z-60 max-w-md min-w-[280px] rounded-xl border-2 border-warning bg-surface-1 px-4 py-3 text-sm text-text-main shadow-lg pointer-events-auto">
@@ -896,7 +1024,7 @@
               </div>
             </dialog>
             <!-- Task header + content (без дополнительной белой карточки) -->
-            <div class="p-4 @container s1-page-enter">
+            <div id="s1-task-stage" class="pt-2 pb-8 px-1 @container s1-page-enter w-full max-w-6xl mx-auto">
               <div id="task-header-block"
                 class="mb-4 hidden flex-col gap-1 rounded-2xl border border-border-strong bg-surface-1 px-4 py-4 shadow-sm">
                 <p id="task-header-label" class="text-xs font-semibold uppercase tracking-wide text-text-secondary" data-i18n="s1.task_header_label">
@@ -958,36 +1086,62 @@
               <div id="task-content" class="flex min-w-0 flex-col gap-3">
                 <!-- Task type-specific UI will be injected here -->
               </div>
+              <div id="s1-action-bar"
+                class="s1-action-bar hidden sticky bottom-3 z-20 mt-3 flex flex-wrap items-center justify-between gap-3 pointer-events-none"
+                data-s1="action-bar"
+                aria-hidden="true">
+                <div id="toolbar-verdict-pill" class="pointer-events-auto hidden items-center gap-1.5 text-xs font-semibold transition-colors duration-150" data-s1="toolbar-verdict-pill" role="status">
+                  <span class="material-symbols-outlined text-[16px] verdict-icon" aria-hidden="true">check_circle</span>
+                  <span class="verdict-text truncate"></span>
+                </div>
+                <div id="toolbar-retry-cue" class="pointer-events-auto hidden items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted" data-s1="toolbar-retry-cue">
+                  <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">replay</span>
+                  <span class="retry-cue-text truncate"></span>
+                </div>
+                <div class="s1-action-bar-primary pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2 rounded-xl bg-surface-1">
+                  <button id="check-answer-btn"
+                    class="flex h-9 min-w-[116px] max-w-[480px] cursor-pointer items-center justify-center overflow-hidden whitespace-nowrap rounded-lg bg-primary hover:bg-primary/90 active:scale-[0.98] shadow-sm px-3.5 text-sm font-semibold leading-normal text-primary-fg disabled:cursor-default disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
+                    type="button">
+                    <span class="truncate" data-i18n="s1.check_btn">Проверить</span>
+                  </button>
+                  <button id="next-task-btn"
+                    class="hidden flex h-9 min-w-[116px] max-w-[480px] cursor-pointer items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-lg bg-primary hover:bg-primary/90 active:scale-[0.98] shadow-sm px-3.5 text-sm font-semibold leading-normal text-primary-fg disabled:cursor-default disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
+                    type="button">
+                    <span class="truncate" data-i18n="s1.next_btn">Следующее</span>
+                    <span aria-hidden="true" class="text-sm font-semibold leading-none">→</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </main>
           <footer class="mt-auto pt-4"></footer>
         </div>
       </div>
     </div>
-    <script src="/TestUI/TestUI.web.js?v=20260402-reviewfix1"></script>
-    <script src="/TestUI/TestUI.question.js?v=20260402-reviewfix1"></script>
+    <script src="/TestUI/TestUI.web.js?v=20261111-phase1"></script>
+    <script src="/TestUI/TestUI.question.js?v=20261111-phase1"></script>
     <script src="/TestUI/TestUI.sidebar.js"></script>
     <script src="/SequenceUI/SequenceUI.web.js"></script>
-    <script src="/SequenceUI/ImageLabelUI.web.js?v=20260911-slotsizefix1"></script>
+    <script src="/SequenceUI/ImageLabelUI.web.js?v=20261111-phase1"></script>
     <script src="/ClickUI/TaskMetadataPanel.js"></script>
-    <script src="/ClickUI/ClickUI.web.js?v=20260923-l2i18n"></script>
-    <script src="/DrawUI/DrawUI.web.js"></script>
-    <script src="/OpenAnswerUI/OpenAnswerUI.web.js?v=20260402-reviewfix1"></script>
+    <script src="/ClickUI/ClickUI.web.js?v=20261111-phase1"></script>
+    <script src="/DrawUI/DrawUI.web.js?v=20261111-phase1"></script>
+    <script src="/OpenAnswerUI/OpenAnswerUI.web.js?v=20261111-phase1"></script>
     <script src="/MistakesUI/MistakesUI.web.js"></script>
     <script src="/S1/routes.js"></script>
     <script src="/S1/api-client.js"></script>
     <script src="/S1/session-state.js"></script>
-    <script src="/S1/ui-helpers.js"></script>
+    <script src="/S1/ui-helpers.js?v=20261111-phase1"></script>
     <script src="/S1/session_flow.js"></script>
     <script src="/S1/task_renderer_selector.js"></script>
     <script src="/S1/draft-storage.js"></script>
     <script src="/S1/config.js"></script>
-    <script src="/S1/task-renderer.js?v=20260923-l2i18n"></script>
-    <script src="/S1/success-effects.js"></script>
+    <script src="/S1/task-renderer.js?v=20261111-phase1"></script>
+    <script src="/S1/success-effects.js?v=20261111-phase1"></script>
     <script src="/S1/session_validation.js"></script>
-    <script src="/S1/session-controls.js?v=20260727-judgementbtn5"></script>
+    <script src="/S1/session-controls.js?v=20261111-phase1"></script>
     <script src="/S1/author-note.js"></script>
-    <script src="/S1/main.js?v=20260727-judgementbtn5"></script>
+    <script src="/S1/main.js?v=20261111-phase1"></script>
     <script>
       function wt(key, fallback) {
         if (!window.i18n) return fallback;

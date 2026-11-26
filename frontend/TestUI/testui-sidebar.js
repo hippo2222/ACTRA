@@ -29,7 +29,6 @@
         state.answers || {},
         questionId
       );
-      const isFlagged = !!(state.flags && state.flags[questionId]);
       const qr = state.questionResults && state.questionResults[questionId];
       const status = qr && qr.status; // correct | incorrect | unanswered
 
@@ -74,17 +73,9 @@
       item.className = baseClass.trim();
 
       const label = document.createElement("span");
-      label.className = "inline-flex h-5 w-5 items-center justify-center text-[11px]";
+      label.className = "inline-flex h-5 w-5 items-center justify-center text-xs";
       label.textContent = String(idx + 1);
       item.appendChild(label);
-
-      if (isFlagged) {
-        const flag = document.createElement("span");
-        flag.className =
-          "absolute -top-1 -right-1 text-[14px] text-warning dark:text-warning-light";
-        flag.textContent = "⚑";
-        item.appendChild(flag);
-      }
 
       item.addEventListener("click", () => {
         onSelectQuestion(idx);

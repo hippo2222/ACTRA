@@ -195,4 +195,109 @@ describe("S3 final results visibility", () => {
     expect(items[0]?.imageUrl).toBe("/api/assets/asset_s3_1/content");
     expect(items[1]?.imageUrl).toBe("/api/assets/asset_s3_nested/content");
   });
+
+  it("distinguishes unique tasks from total attempts and marks later-resolved problem tasks", async () => {
+    const dom = await setupDom({
+      ok: true,
+      results: {
+        complex_name: "Трёхпроходный комплекс",
+        total_iterations: 3,
+        unique_tasks_count: 4,
+        total_tasks: 9,
+        successful_tasks: 6,
+        failed_tasks: 3,
+        duration_seconds: 15,
+        success_rate: 0.67,
+        iterations: [
+          { iteration: 1, total_tasks: 4, successful_tasks: 2, failed_tasks: 2, duration_seconds: 6, success_rate: 0.5 },
+          { iteration: 2, total_tasks: 3, successful_tasks: 2, failed_tasks: 1, duration_seconds: 5, success_rate: 0.67 },
+          { iteration: 3, total_tasks: 2, successful_tasks: 2, failed_tasks: 0, duration_seconds: 4, success_rate: 1.0 },
+        ],
+        problem_tasks: [
+          { id: "t_fixed", task_name: "Роль рибосом", errors: 2, resolved: true, resolved_in_iteration: 3 },
+          { id: "t_open", task_name: "Строение ядра", errors: 1, resolved: false },
+        ],
+      },
+    });
+
+    const doc = dom.window.document;
+    expect(doc.getElementById("summary-unique-tasks")?.textContent).toBe("4");
+    const attemptsSub = doc.getElementById("summary-attempts-sub");
+    expect(attemptsSub?.classList.contains("hidden")).toBe(false);
+    expect(attemptsSub?.textContent).toBe("Всего попыток: 9");
+    expect(doc.getElementById("summary-success-rate")?.textContent).toBe("67% попыток · итог 100%");
+
+    const rows = Array.from(doc.querySelectorAll("#problem-tasks-list .s3-problem-task"));
+    expect(rows).toHaveLength(2);
+    expect(rows[0].classList.contains("s3-problem-task--resolved")).toBe(true);
+    expect(rows[0].textContent).toContain("Исправлено в проходе 3");
+    expect(rows[1].classList.contains("s3-problem-task--resolved")).toBe(false);
+    expect(rows[1].textContent).toContain("Осталась ошибка");
+
+    // 4C-4 assertions: single primary CTA inversion, clean header icons, warning icon != info, clean pass badge
+    const reviewBtn = doc.getElementById("problem-review-open-btn");
+    const toMainBtn = doc.getElementById("to-main-btn");
+    const theoryBtn = doc.getElementById("to-theory-hub-btn");
+    expect(doc.getElementById("close-btn")).toBeNull();
+    expect(reviewBtn?.classList.contains("btn-primary")).toBe(true);
+    expect(toMainBtn?.classList.contains("btn-secondary")).toBe(true);
+    expect(theoryBtn?.classList.contains("s3-btn--theory")).toBe(false);
+    expect(theoryBtn?.querySelector(".material-symbols-outlined")?.textContent?.trim()).toBe("menu_book");
+    expect(doc.getElementById("summary-success-icon")?.textContent?.trim()).toBe("check_circle");
+    expect(doc.getElementById("summary-success-card")?.classList.contains("s3-stat-card--success")).toBe(true);
+    expect(doc.querySelector("#summary-success-card .s3-stat-label")?.textContent).toBe("Верных попыток");
+    const iterCards = Array.from(doc.querySelectorAll("#iterations-grid .s3-iteration-card"));
+    expect(iterCards[0]?.textContent).toContain("Проход 1");
+    expect(iterCards[2]?.textContent).toContain("Без ошибок");
+  });
+
+  it("switches primary CTA back to #to-main-btn when all historical problem tasks are resolved", async () => {
+    const dom = await setupDom({
+      ok: true,
+      results: {
+        complex_name: "Исправленный комплекс",
+        total_iterations: 2,
+        unique_tasks_count: 2,
+        total_tasks: 3,
+        successful_tasks: 2,
+        failed_tasks: 1,
+        duration_seconds: 10,
+        success_rate: 0.67,
+        iterations: [
+          { iteration: 1, total_tasks: 2, successful_tasks: 1, failed_tasks: 1, duration_seconds: 6, success_rate: 0.5 },
+          { iteration: 2, total_tasks: 1, successful_tasks: 1, failed_tasks: 0, duration_seconds: 4, success_rate: 1.0 },
+        ],
+        problem_tasks: [
+          { id: "t_fixed", task_name: "Роль рибосом", errors: 1, resolved: true, resolved_in_iteration: 2 },
+        ],
+      },
+    });
+    const doc = dom.window.document;
+    expect(doc.getElementById("to-main-btn")?.classList.contains("btn-primary")).toBe(true);
+    expect(doc.getElementById("problem-review-open-btn")?.classList.contains("btn-secondary")).toBe(true);
+  });
+
+  it("keeps primary CTA on #to-main-btn when no problem tasks exist and reconciles 1s duration rounding", async () => {
+    const dom = await setupDom({
+      ok: true,
+      results: {
+        complex_name: "Идеальный проход",
+        total_iterations: 3,
+        total_tasks: 6,
+        successful_tasks: 6,
+        failed_tasks: 0,
+        duration_seconds: 11,
+        success_rate: 1.0,
+        iterations: [
+          { iteration: 1, total_tasks: 2, successful_tasks: 2, failed_tasks: 0, duration_seconds: 3, success_rate: 1.0 },
+          { iteration: 2, total_tasks: 2, successful_tasks: 2, failed_tasks: 0, duration_seconds: 4, success_rate: 1.0 },
+          { iteration: 3, total_tasks: 2, successful_tasks: 2, failed_tasks: 0, duration_seconds: 3, success_rate: 1.0 },
+        ],
+        problem_tasks: [],
+      },
+    });
+    const doc = dom.window.document;
+    expect(doc.getElementById("to-main-btn")?.classList.contains("btn-primary")).toBe(true);
+    expect(doc.getElementById("summary-total-time")?.textContent).toBe("0:10");
+  });
 });

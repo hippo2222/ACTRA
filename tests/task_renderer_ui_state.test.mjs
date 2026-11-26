@@ -320,8 +320,8 @@ describe("TaskRenderer UI state", () => {
     expect(promptEl?.textContent || "").toContain(
       "Who ruled after Robert Baratheon?"
     );
-    expect(promptEl?.textContent || "").toContain("Текст задания");
-    expect(promptEl?.className || "").toContain("border-2");
+    expect(promptEl?.tagName).toBe("H3");
+    expect(promptEl?.textContent || "").not.toContain("Текст задания");
     expect(promptEl?.nextElementSibling?.querySelector("img")).toBeTruthy();
   });
 
@@ -397,7 +397,7 @@ describe("TaskRenderer UI state", () => {
     expect(document.getElementById("current-task-type").textContent).toBe("Клик");
     expect(document.getElementById("task-progress-meta").classList.contains("hidden")).toBe(true);
     expect(document.getElementById("progress-label").textContent).toBe(
-      "2/4 • Попытка 2"
+      "Задание 2/4 • Проход 2"
     );
     expect(document.getElementById("task-header-block").classList.contains("hidden")).toBe(true);
     expect(document.getElementById("task-header-label").textContent).toBe("Что нужно сделать");
@@ -832,5 +832,265 @@ describe("TaskRenderer UI state", () => {
 
     expect(window.SessionState.currentTaskChecked).toBe(false);
     expect(window.UIHelpers.setCanGoNext).toHaveBeenCalledWith(false);
+  });
+
+  it("hides 1/1 progress label and track on single-task sessions while syncing toolbar/stage widths and #s1-action-bar", () => {
+    document.body.innerHTML = `
+      <header class="s1-toolbar max-w-6xl mx-auto">
+        <div class="s1-progress-cluster">
+          <div id="progress-label"></div>
+          <div id="difficulty-label"></div>
+          <div id="progress-track"><div id="progress-bar"></div></div>
+        </div>
+      </header>
+      <div id="status-banner"></div>
+      <div id="current-task-title"></div>
+      <div id="current-task-type"></div>
+      <div id="task-progress-meta"></div>
+      <button id="current-task-title-toggle" class="hidden" type="button"></button>
+      <div id="s1-task-stage">
+        <div id="task-header-block"><div id="task-header-label"></div><div id="task-title"></div><div id="task-meta"></div><div id="task-ref-label"></div><div id="task-description"></div></div>
+        <div id="task-image"></div>
+        <div id="task-header-meta"></div>
+        <div id="result-box"><div id="result-inner"><div id="result-header"><div id="result-icon-wrap"><span id="result-icon"></span></div><div id="result-title"></div></div><div id="result-body"><div id="result-message"></div><div id="result-details"></div><div id="result-keywords"></div><div id="result-user-answer"></div><div id="result-decision-context"></div><div id="result-reference"><div id="result-reference-card"><div id="result-reference-title"></div><div id="result-reference-text"></div></div></div><div id="result-decision-actions"><button id="result-decision-accept" type="button"></button><button id="result-decision-reject" type="button"></button></div></div></div></div>
+        <div id="task-content"></div>
+        <div id="s1-action-bar" class="hidden">
+          <div id="toolbar-verdict-pill" class="hidden"><span class="verdict-icon"></span><span class="verdict-text"></span></div>
+          <button id="check-answer-btn" type="button"></button>
+          <button id="next-task-btn" type="button" class="hidden"></button>
+        </div>
+      </div>
+    `;
+    window.MistakesUI = { render: vi.fn(), cleanup: vi.fn() };
+    window.SequenceUI = { render: vi.fn(), hasUserAnswer: () => false };
+
+    try {
+      const TaskRenderer = initTaskRenderer();
+      const stage = document.getElementById("s1-task-stage");
+      const toolbar = document.querySelector(".s1-toolbar");
+      const cluster = document.querySelector(".s1-progress-cluster");
+      const progressLabel = document.getElementById("progress-label");
+      const difficultyLabel = document.getElementById("difficulty-label");
+      const progressTrack = document.getElementById("progress-track");
+      const actionBar = document.getElementById("s1-action-bar");
+
+      TaskRenderer.renderTask({
+        task_type: "click",
+        task_id: "err-single-1",
+        difficulty: 1,
+        adaptive_difficulty: false,
+        available_levels: [1, 2],
+        queue: { index: 0, total: 1 },
+        task_data: { subtype: "error_detection", text: "Текст" },
+      });
+
+      expect(progressLabel.classList.contains("hidden")).toBe(true);
+      expect(progressTrack.classList.contains("hidden")).toBe(true);
+      expect(cluster.getAttribute("data-single-task")).toBe("true");
+      expect(difficultyLabel.classList.contains("hidden")).toBe(true);
+      expect(difficultyLabel.textContent).toBe("Уровень 1/2");
+      expect(stage.classList.contains("max-w-4xl")).toBe(true);
+      expect(toolbar.classList.contains("max-w-4xl")).toBe(true);
+      expect(actionBar.classList.contains("hidden")).toBe(true);
+
+      TaskRenderer.showEvaluationResult({ success: false, message: "Есть ошибка", details: {} });
+      expect(actionBar.classList.contains("hidden")).toBe(false);
+
+      TaskRenderer.renderTask({
+        task_type: "open_answer",
+        task_id: "open-adapt-1",
+        difficulty: 2,
+        adaptive_difficulty: true,
+        available_levels: [1, 2, 3],
+        queue: { index: 0, total: 1 },
+        task_data: { content: { question: "Опишите механизм" } },
+      });
+
+      expect(difficultyLabel.classList.contains("hidden")).toBe(false);
+      expect(difficultyLabel.textContent).toBe("Уровень 2/3");
+      expect(stage.classList.contains("max-w-4xl")).toBe(true);
+      expect(toolbar.classList.contains("max-w-4xl")).toBe(true);
+
+      TaskRenderer.renderTask({
+        task_type: "sequence_assembly",
+        task_id: "seq-multi-1",
+        difficulty: 1,
+        adaptive_difficulty: false,
+        queue: { index: 0, total: 3 },
+        task_data: { items: ["A", "B"] },
+      });
+
+      expect(progressLabel.classList.contains("hidden")).toBe(false);
+      expect(progressLabel.textContent).toBe("Задание 1/3");
+      expect(progressTrack.classList.contains("hidden")).toBe(false);
+      expect(cluster.hasAttribute("data-single-task")).toBe(false);
+      expect(difficultyLabel.classList.contains("hidden")).toBe(true);
+      expect(stage.classList.contains("max-w-5xl")).toBe(true);
+      expect(toolbar.classList.contains("max-w-5xl")).toBe(true);
+      expect(actionBar.classList.contains("hidden")).toBe(false);
+    } finally {
+      delete window.MistakesUI;
+      delete window.SequenceUI;
+    }
+  });
+
+  it("docks #s1-action-bar into [data-s1-action-slot] and reclaims it before clearing task content", () => {
+    document.body.innerHTML = `
+      <div class="s1-toolbar max-w-6xl mx-auto">
+        <div class="s1-progress-cluster">
+          <span id="progress-label"></span>
+          <div id="progress-track"><div id="progress-fill"></div></div>
+        </div>
+        <span id="difficulty-label"></span>
+        <span id="current-task-title"></span>
+        <button id="finish-complex-btn" type="button"></button>
+      </div>
+      <div id="s1-task-stage" class="max-w-6xl mx-auto">
+        <div id="task-content"></div>
+        <div id="s1-action-bar" class="hidden" aria-hidden="true">
+          <div id="toolbar-verdict-pill" class="hidden"></div>
+          <button id="check-answer-btn" type="button"></button>
+          <button id="next-task-btn" type="button" class="hidden"></button>
+        </div>
+      </div>
+    `;
+
+    window.OpenAnswerUI = {
+      render: vi.fn((container) => {
+        const card = document.createElement("div");
+        const slot = document.createElement("div");
+        slot.id = "oa-slot";
+        slot.className = "s1-action-slot";
+        slot.setAttribute("data-s1-action-slot", "inline");
+        card.appendChild(slot);
+        container.appendChild(card);
+      }),
+      hasUserAnswer: () => false,
+    };
+    window.SequenceUI = {
+      render: vi.fn((container) => {
+        const plain = document.createElement("div");
+        plain.id = "seq-no-slot";
+        container.appendChild(plain);
+      }),
+      hasUserAnswer: () => false,
+    };
+
+    try {
+      const TaskRenderer = initTaskRenderer();
+      const stage = document.getElementById("s1-task-stage");
+      const actionBar = document.getElementById("s1-action-bar");
+
+      TaskRenderer.renderTask({
+        task_type: "open_answer",
+        task_id: "oa-dock-1",
+        queue: { index: 0, total: 2 },
+        task_data: { content: { question: "Вопрос" } },
+      });
+
+      const oaSlot = document.getElementById("oa-slot");
+      expect(actionBar.parentElement).toBe(oaSlot);
+      expect(actionBar.getAttribute("data-docked")).toBe("inline");
+      expect(oaSlot.classList.contains("hidden")).toBe(false);
+
+      // Simulate internal TestUI/OpenAnswerUI step transition reclaiming before wipe
+      TaskRenderer.reclaimActionBar();
+      expect(actionBar.parentElement).toBe(stage);
+      expect(actionBar.hasAttribute("data-docked")).toBe(false);
+
+      // Re-dock then switch to a mode without a slot: bar must survive wipe intact
+      TaskRenderer.syncActionBarHost();
+      expect(actionBar.parentElement).toBe(oaSlot);
+
+      TaskRenderer.renderTask({
+        task_type: "sequence_assembly",
+        task_id: "seq-fallback-1",
+        queue: { index: 1, total: 2 },
+        task_data: { items: ["A", "B"] },
+      });
+
+      expect(document.getElementById("s1-action-bar")).toBe(actionBar);
+      expect(actionBar.parentElement).toBe(stage);
+      expect(actionBar.hasAttribute("data-docked")).toBe(false);
+    } finally {
+      delete window.OpenAnswerUI;
+      delete window.SequenceUI;
+    }
+  });
+
+  it("shows aggregate test score on #toolbar-verdict-pill for multi-question test and resets header progress before next task calculation", () => {
+    document.body.innerHTML = `
+      <div class="s1-toolbar max-w-6xl mx-auto">
+        <div class="s1-progress-cluster">
+          <span id="progress-label"></span>
+          <div id="progress-track"><div id="progress-bar" style="width: 0%"></div></div>
+        </div>
+        <span id="difficulty-label"></span>
+        <span id="current-task-title"></span>
+        <button id="finish-complex-btn" type="button"></button>
+      </div>
+      <div id="s1-task-stage" class="max-w-6xl mx-auto">
+        <div id="task-header-block"><div id="task-header-label"></div><div id="task-title"></div><div id="task-meta"></div><div id="task-ref-label"></div><div id="task-description"></div></div>
+        <div id="task-image"></div>
+        <div id="task-header-meta"></div>
+        <div id="result-box"><div id="result-inner"><div id="result-header"><div id="result-icon-wrap"><span id="result-icon"></span></div><div id="result-title"></div></div><div id="result-body"><div id="result-message"></div><div id="result-details"></div><div id="result-keywords"></div><div id="result-user-answer"></div><div id="result-decision-context"></div><div id="result-reference"><div id="result-reference-card"><div id="result-reference-title"></div><div id="result-reference-text"></div></div></div><div id="result-decision-actions"><button id="result-decision-accept" type="button"></button><button id="result-decision-reject" type="button"></button></div></div></div></div>
+        <div id="task-content"></div>
+        <div id="s1-action-bar" class="hidden">
+          <div id="toolbar-verdict-pill" class="hidden"><span class="verdict-icon"></span><span class="verdict-text"></span></div>
+          <button id="check-answer-btn" type="button"></button>
+          <button id="next-task-btn" type="button" class="hidden"></button>
+        </div>
+      </div>
+    `;
+
+    window.TestUI = { render: vi.fn(), getUserAnswerPayload: () => ({}), cleanup: vi.fn() };
+    window.OpenAnswerUI = { render: vi.fn(), hasUserAnswer: () => false, cleanup: vi.fn() };
+    try {
+      const TaskRenderer = initTaskRenderer();
+      const progressBar = document.getElementById("progress-bar");
+      const verdictPill = document.getElementById("toolbar-verdict-pill");
+
+      TaskRenderer.renderTask({
+        task_type: "test",
+        task_id: "test-l2-multi",
+        queue: { index: 0, total: 2 },
+        task_data: {
+          type: "test",
+          content: {
+            questions: [
+              { id: "q1", text: "Вопрос 1" },
+              { id: "q2", text: "Вопрос 2" },
+            ],
+          },
+        },
+      });
+      expect(progressBar.style.width).toBe("0%");
+
+      TaskRenderer.showEvaluationResult({
+        success: false,
+        message: "Некоторые ответы неверны",
+        details: {
+          question_results: [
+            { question_id: "q1", is_correct: true },
+            { question_id: "q2", is_correct: false },
+          ],
+        },
+      });
+      expect(progressBar.style.width).toBe("50%");
+      expect(verdictPill.querySelector(".verdict-text").textContent).toBe("Тест: 1 из 2 верно");
+      expect(verdictPill.querySelector(".verdict-icon").textContent).toBe("info");
+
+      // Advancing to task 2/2 right after checking task 1/2 must NOT show 100% on header bar
+      TaskRenderer.renderTask({
+        task_type: "open_answer",
+        task_id: "oa-step-2",
+        queue: { index: 1, total: 2 },
+        task_data: { content: { question: "Второй шаг" } },
+      });
+      expect(progressBar.style.width).toBe("50%");
+    } finally {
+      delete window.TestUI;
+      delete window.OpenAnswerUI;
+    }
   });
 });

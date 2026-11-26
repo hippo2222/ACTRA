@@ -62,8 +62,27 @@ describe("SequenceUI runtime panel", () => {
     SequenceUI.cleanup();
   });
 
-  it("shows the real task prompt, keeps the available panel sticky, and lets levels follow page scroll", () => {
-    renderSequence();
+  it("shows the real task prompt, keeps the available panel sticky for user-created levels, and lets levels follow page scroll", () => {
+    renderSequence({
+      task_data: {
+        content: {
+          prompt: "Расположите элементы по уровням эволюции",
+          elements: [
+            { id: "wolf_a", text: "Волк" },
+            { id: "dog", text: "Собака" },
+          ],
+          levels: [
+            { level_id: "level_1", label: "Дикие", blocks: ["slot_1"] },
+          ],
+          settings: {
+            difficulty: 2,
+          },
+        },
+        settings: {
+          difficulty: 2,
+        },
+      },
+    });
 
     const prompt = document.querySelector('[data-sequenceui="task-prompt"]');
     const availableList = document.querySelector('[data-sequenceui="available-list"]');
@@ -168,8 +187,8 @@ describe("SequenceUI runtime panel", () => {
     const [upButton, downButton] = buttons;
 
     expect(upButton.disabled).toBe(true);
-    expect(upButton.className).toContain("bg-surface-2");
-    expect(upButton.className).toContain("opacity-70");
+    expect(upButton.className).toContain("bg-surface-1");
+    expect(upButton.className).toContain("opacity-40");
     expect(downButton.disabled).toBe(false);
     expect(downButton.className).toContain("bg-surface-1");
     expect(downButton.className).toContain("shadow-sm");
@@ -673,6 +692,68 @@ describe("SequenceUI runtime panel", () => {
     const badges = Array.from(document.querySelectorAll('[data-sequenceui="level-index-badge"]'));
     expect(badges).toHaveLength(3);
     expect(badges.map((b) => b.textContent?.trim())).toEqual(["1", "2", "3"]);
+  });
+
+  it("caps inline available dock height, keeps line-clamp-3 on selection, and animates dock height changes", () => {
+    renderSequence({
+      task_data: {
+        content: {
+          prompt: "Расположите 12 подробных шагов",
+          elements: Array.from({ length: 12 }, (_, idx) => ({
+            id: `b${idx + 1}`,
+            text: `Подробное описание шага ${idx + 1}: проверка параметров, подготовка реактивов и контроль температуры в процессе реакции.`,
+          })),
+          levels: [
+            { level_id: "l1", label: "Этап 1", blocks: ["s1", "s2"] },
+            { level_id: "l2", label: "Этап 2", blocks: ["s3", "s4"] },
+          ],
+          settings: {
+            difficulty: 1,
+            sequence_within_level_matters: true,
+            shuffle_elements: false,
+          },
+        },
+      },
+    });
+
+    const availableList = document.querySelector('[data-sequenceui="available-list"]');
+    expect(availableList).toBeTruthy();
+    expect(availableList.classList.contains("seq-available-list--inline-capped")).toBe(true);
+    expect(availableList.className).toContain("overflow-y-auto");
+
+    const inlineSection = document.querySelector('[data-sequenceui="available-inline"]');
+    expect(inlineSection).toBeTruthy();
+    let mockHeight = 240;
+    inlineSection.getBoundingClientRect = () => ({ width: 800, height: mockHeight, top: 0, left: 0, bottom: mockHeight, right: 800 });
+    const animateCalls = [];
+    inlineSection.animate = (keyframes, options) => {
+      animateCalls.push({ keyframes, options });
+      return { cancel: () => {}, onfinish: null, oncancel: null };
+    };
+
+    // Selecting a long card shows full readable text without line-clamp-3 truncation
+    const firstCard = document.querySelector('[data-sequenceui="available-item"]');
+    firstCard.click();
+    const selectedCard = document.querySelector('[data-sequenceui="available-item"]');
+    const selectedText = document.querySelector('[data-sequenceui="available-item"] .break-words');
+    expect(selectedCard?.className || "").toContain("border-primary");
+    expect(selectedText).toBeTruthy();
+    expect(document.querySelector('[data-sequenceui="available-item"] .line-clamp-3')).toBeNull();
+
+    // Shrinking dock height triggers smooth height animation
+    const slotBtn = document.querySelector('[data-sequenceui-slot-idx="0"]');
+    if (slotBtn) {
+      mockHeight = 180;
+      let call = 0;
+      inlineSection.getBoundingClientRect = () => {
+        const h = call === 0 ? 240 : 180;
+        call += 1;
+        return { width: 800, height: h, top: 0, left: 0, bottom: h, right: 800 };
+      };
+      slotBtn.click();
+      expect(animateCalls.length).toBeGreaterThan(0);
+      expect(animateCalls.at(-1).keyframes).toEqual([{ height: "240px" }, { height: "180px" }]);
+    }
   });
 });
 

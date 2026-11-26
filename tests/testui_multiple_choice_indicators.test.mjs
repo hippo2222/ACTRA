@@ -33,7 +33,7 @@ describe("TestUI Multiple Choice Indicators (Level 1 & Level 2)", () => {
     };
   });
 
-  it("Level 1 single-choice: renders radio buttons and single-choice instruction badge", () => {
+  it("Level 1 single-choice: renders radio buttons without redundant single-choice instruction badge", () => {
     const TestUIQuestion = initTestUIQuestion();
     const currentMeta = { id: "q1", text: "Одиночный вопрос", index: 0 };
     const raw = {
@@ -60,8 +60,7 @@ describe("TestUI Multiple Choice Indicators (Level 1 & Level 2)", () => {
     renderer.renderQuestionView();
 
     const badge = main.querySelector('[data-testui="choice-instruction-badge"]');
-    expect(badge).toBeTruthy();
-    expect(badge.textContent).toContain("Выберите один верный вариант");
+    expect(badge).toBeNull();
 
     const radioIcons = main.querySelectorAll('[data-testui="choice-radio"]');
     expect(radioIcons.length).toBe(2);
@@ -244,5 +243,112 @@ describe("TestUI Multiple Choice Indicators (Level 1 & Level 2)", () => {
     const icon0 = labels[0].querySelector('[data-testui="choice-radio"]');
     expect(icon0).toBeTruthy();
     expect(icon0.className).toContain("tui-choice-icon--selected");
+  });
+
+  it("Level 1 multiple-choice review renders empty dashed indicator for missed correct option and filled check for chosen correct", () => {
+    const TestUIQuestion = initTestUIQuestion();
+    const raw = {
+      id: "q_mc_rev",
+      text: "Какие органеллы имеют двойную мембрану?",
+      test_type: "multiple_choice",
+      answers: [
+        { id: 0, text: "Митохондрия", correct: true },
+        { id: 1, text: "Рибосома", correct: false },
+        { id: 2, text: "Хлоропласт", correct: true },
+      ],
+    };
+    const state = {
+      questions: [{ id: "q_mc_rev", text: raw.text, index: 0 }],
+      rawQuestions: [raw],
+      currentIndex: 0,
+      answers: { q_mc_rev: [0] },
+      selections: { q_mc_rev: true },
+      questionResults: {
+        q_mc_rev: {
+          status: "incorrect",
+          correct_option_ids: [0, 2],
+          user_option_ids: [0],
+        },
+      },
+      flags: {},
+      mode: "review",
+      isOpenMode: false,
+    };
+    const main = document.getElementById("test-host");
+    const renderer = TestUIQuestion.createQuestionRenderer(state, main);
+    renderer.renderQuestionView();
+
+    const labels = Array.from(main.querySelectorAll("label"));
+    expect(labels).toHaveLength(3);
+
+    const chosenCorrectIcon = labels[0].querySelector('[data-testui="choice-checkbox"]');
+    expect(chosenCorrectIcon.className).toContain("tui-choice-icon--success");
+    expect(chosenCorrectIcon.className).not.toContain("tui-choice-icon--reference");
+    expect(chosenCorrectIcon.innerHTML).toContain("<svg");
+    expect(chosenCorrectIcon.dataset.reviewState).toBe("chosen-correct");
+
+    const missedCorrectIcon = labels[2].querySelector('[data-testui="choice-checkbox"]');
+    expect(missedCorrectIcon.className).toContain("tui-choice-icon--reference");
+    expect(missedCorrectIcon.className).not.toContain("tui-choice-icon--success");
+    expect(missedCorrectIcon.innerHTML).toBe("");
+    expect(missedCorrectIcon.dataset.reviewState).toBe("missed-correct");
+    expect(labels[2].textContent).toContain("Правильный (не выбран)");
+  });
+
+  it("renders unobstructed image option cards with header zoom button, subtle neutral border, full-width 3-col grid, and consistent 1-of-1 counter", () => {
+    const TestUIQuestion = initTestUIQuestion();
+    const raw = {
+      id: "q_img_3",
+      text: "На какой схеме изображён хлоропласт?",
+      answers: [
+        { id: 0, text: "Вариант 1", image_url: "/api/img/1.svg", correct: false },
+        { id: 1, text: "Вариант 2", image_url: "/api/img/2.svg", correct: true },
+        { id: 2, text: "Вариант 3", image_url: "/api/img/3.svg", correct: false },
+      ],
+    };
+    const state = {
+      questions: [{ id: "q_img_3", text: raw.text, index: 0 }],
+      rawQuestions: [raw],
+      currentIndex: 0,
+      answers: { q_img_3: 0 },
+      selections: { q_img_3: true },
+      questionResults: {
+        q_img_3: {
+          status: "incorrect",
+          correct_option_ids: [1],
+          user_option_ids: [0],
+        },
+      },
+      flags: {},
+      mode: "review",
+      isOpenMode: false,
+    };
+    const main = document.getElementById("test-host");
+    const renderer = TestUIQuestion.createQuestionRenderer(state, main);
+    renderer.renderQuestionView();
+
+    expect(main.querySelector('[data-testui="question-counter"]')?.textContent).toBe("Вопрос 1 из 1");
+
+    const grid = main.querySelector(".grid");
+    expect(grid?.className).toContain("sm:grid-cols-3");
+
+    const labels = Array.from(main.querySelectorAll("label"));
+    expect(labels).toHaveLength(3);
+    // Neutral unselected variant 3 must use subtle 1px border (no heavy border-2 border-border-strong)
+    expect(labels[2].className).toContain("border-border-subtle");
+    expect(labels[2].className).not.toContain("border-2 border-border-strong");
+
+    // Header holds controls, image stage holds only clean <img> without overlays
+    labels.forEach((lbl) => {
+      expect(lbl.querySelector('[data-testui="image-option-header"]')).toBeTruthy();
+      const img = lbl.querySelector("img");
+      const imgStage = img?.parentElement;
+      expect(imgStage?.children.length).toBe(1);
+      expect(imgStage?.className).not.toContain("border-border-strong");
+    });
+
+    const zoomButtons = main.querySelectorAll('[data-testui="image-option-zoom"]');
+    expect(zoomButtons).toHaveLength(3);
+    expect(zoomButtons[0].closest("label")).toBeNull();
   });
 });

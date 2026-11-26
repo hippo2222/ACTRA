@@ -140,4 +140,41 @@ describe("TaskRenderer structured message feedback", () => {
       "❌ You found 2 of 5 required annotations (18 total). Try again!"
     );
   });
+
+  it("shows amber partial verdict pill on ClickUI L2 when some labels are correct", () => {
+    document.body.innerHTML += `
+      <div id="s1-action-bar" class="hidden">
+        <div id="toolbar-verdict-pill" class="hidden">
+          <span class="verdict-icon"></span>
+          <span class="verdict-text"></span>
+        </div>
+      </div>
+    `;
+    const SessionState = require(path.resolve(process.cwd(), "frontend/S1/session-state.js"));
+    SessionState.currentTask = {
+      task_type: "click",
+      difficulty: 2,
+      task_data: { task_type: "click", type: "click", content: {} },
+    };
+    window.i18n = undefined;
+
+    TaskRenderer.showEvaluationResult({
+      success: false,
+      message: "Частично верно",
+      details: {
+        found_targets: [0, 1],
+        total_targets: 2,
+        labels: {
+          success: false,
+          matched_labels: [[0, "Ядро", "Ядро"]],
+          unmatched_labels: [[1, "Рибосома", "Митохондрия"]],
+        },
+      },
+    });
+
+    const pill = document.getElementById("toolbar-verdict-pill");
+    expect(pill.className).toContain("text-amber-800");
+    expect(pill.className).not.toContain("border-amber-500");
+    expect(pill.querySelector(".verdict-text").textContent).toBe("Цели: 2/2 · Названия: 1/2");
+  });
 });

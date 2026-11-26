@@ -205,6 +205,17 @@
             );
         },
 
+        async checkTaskStep(sessionId, payload = {}) {
+            return requestJson(
+                SessionRoutes.API.CHECK_STEP(sessionId),
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload || {}),
+                }
+            );
+        },
+
         async nextTask(sessionId) {
             return requestJson(
                 SessionRoutes.API.NEXT_TASK(sessionId),

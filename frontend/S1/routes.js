@@ -31,6 +31,7 @@
             PAUSE: (sessionId) => `/api/session/${encode(sessionId)}/pause`,
             RESUME: (sessionId) => `/api/session/${encode(sessionId)}/resume`,
             SUBMIT_ANSWER: (sessionId) => `/api/session/${encode(sessionId)}/task/submit`,
+            CHECK_STEP: (sessionId) => `/api/session/${encode(sessionId)}/task/check-step`,
             NEXT_TASK: (sessionId) => `/api/session/${encode(sessionId)}/task/next`,
             ITERATION_RESULTS: (sessionId) => `/api/session/${encode(sessionId)}/iteration-results`,
             FINAL_RESULTS: (sessionId) => `/api/session/${encode(sessionId)}/final-results`,

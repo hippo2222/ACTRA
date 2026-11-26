@@ -19,15 +19,19 @@
       "@keyframes tuiSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }" +
       ".tui-question-enter { animation: tuiSlideUp 220ms ease-out forwards; }" +
       ".tui-option-enter { animation: tuiSlideUp 180ms ease-out both; }" +
-      ".tui-choice-icon { width: 20px; height: 20px; min-width: 20px; min-height: 20px; max-width: 20px; max-height: 20px; border-width: 2px; border-style: solid; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; box-sizing: border-box; transition: all 150ms ease; }" +
+      ".tui-choice-icon { width: 20px; height: 20px; min-width: 20px; min-height: 20px; max-width: 20px; max-height: 20px; border-width: 2px; border-style: solid; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; box-sizing: border-box; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }" +
+      "details[data-testui=\"sidebar-legend\"] summary::-webkit-details-marker { display: none; }" +
       ".tui-choice-icon--radio { border-radius: 9999px; }" +
       ".tui-choice-icon--checkbox { border-radius: 5px; }" +
       ".tui-choice-icon--neutral { border-color: var(--color-border-strong, #94a3b8); background-color: var(--color-surface-1, #ffffff); }" +
+      ".tui-choice-icon--muted { border-color: var(--color-border-subtle, #cbd5e1); background-color: var(--color-surface-2, #f1f5f9); opacity: 0.45; }" +
       ".tui-choice-icon--selected { border-color: var(--color-primary, #4338ca); background-color: var(--color-primary, #4338ca); color: #ffffff; }" +
       ".tui-choice-icon--success { border-color: var(--color-success, #10b981); background-color: var(--color-success, #10b981); color: #ffffff; }" +
+      ".tui-choice-icon--reference { border-color: var(--color-success, #10b981); border-style: dashed; background-color: var(--color-surface-1, #ffffff); color: var(--color-success, #10b981); }" +
       ".tui-choice-icon--error { border-color: var(--color-error, #ef4444); background-color: var(--color-error, #ef4444); color: #ffffff; }" +
       ".tui-choice-dot { width: 8px; height: 8px; border-radius: 9999px; background-color: currentColor; display: block; flex-shrink: 0; }" +
-      ".tui-choice-check { width: 13px; height: 13px; stroke-width: 2.5; stroke: currentColor; fill: none; display: block; flex-shrink: 0; }";
+      ".tui-choice-check { width: 13px; height: 13px; stroke-width: 2.5; stroke: currentColor; fill: none; display: block; flex-shrink: 0; }" +
+      "mark[data-testui=\"l2-reference-diff\"] { background-color: color-mix(in srgb, var(--color-warning-light, #fde68a) 55%, transparent); color: inherit; padding: 0; border: 0; border-radius: 2px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--color-warning-darker, #b45309); text-decoration-thickness: 2px; text-underline-offset: 3px; }";
     document.head.appendChild(s);
   })();
 
@@ -35,25 +39,25 @@
     l1: {
       textOption: {
         neutral:
-          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-border-strong/80 hover:border-border-strong bg-surface-1 px-5 py-4 text-[15px] text-text-main dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark shadow-xs transition-all hover:bg-surface-2/60 active:scale-[.99]",
+          "flex cursor-pointer items-start gap-3 rounded-xl border border-border-strong/80 hover:border-primary/40 bg-surface-1 px-4 py-3.5 text-sm text-text-main dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark transition-colors hover:bg-surface-2/60 active:scale-[.99]",
         selected:
-          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-primary bg-primary/5 dark:bg-primary/10 px-5 py-4 text-[15px] font-medium text-text-main dark:text-text-on-dark ring-2 ring-primary/20 shadow-xs transition-all active:scale-[.99]",
+          "flex cursor-pointer items-start gap-3 rounded-xl border-2 border-primary bg-primary/5 dark:bg-primary/10 px-4 py-3.5 text-sm font-medium text-text-main dark:text-text-on-dark ring-2 ring-primary/15 shadow-xs transition-colors active:scale-[.99]",
         reviewCorrectChosen:
-          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-success bg-success-light px-5 py-4 text-[15px] text-success-text shadow-sm transition-colors dark:border-success dark:bg-success-light dark:text-success-lighter",
+          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-success bg-success-light px-5 py-4 text-sm text-success-text shadow-sm transition-colors dark:border-success dark:bg-success-light dark:text-success-lighter",
         reviewCorrectMissed:
-          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-dashed border-success bg-surface-1 px-5 py-4 text-[15px] text-success-text shadow-sm transition-colors dark:border-success dark:bg-surface-1 dark:text-success-lighter",
+          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-dashed border-success bg-surface-1 px-5 py-4 text-sm text-success-text shadow-sm transition-colors dark:border-success dark:bg-surface-1 dark:text-success-lighter",
         reviewWrongChosen:
-          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-error bg-error-light px-5 py-4 text-[15px] text-error-dark shadow-sm transition-colors dark:border-error dark:bg-error-light dark:text-error-lighter",
+          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-error bg-error-light px-5 py-4 text-sm text-error-dark shadow-sm transition-colors dark:border-error dark:bg-error-light dark:text-error-lighter",
       },
     },
     l2: {
       open: {
         textareaAnswering:
-          "w-full rounded-xl border-2 border-border-strong dark:border-border-strong bg-surface-1 dark:bg-bg-hover p-4 text-text-main dark:text-text-on-dark placeholder:text-text-secondary dark:placeholder:text-text-secondary focus:ring-2 focus:ring-primary focus:border-primary transition-colors min-h-[132px] leading-relaxed",
+          "w-full rounded-xl border border-border-strong dark:border-border-strong bg-surface-1 dark:bg-bg-hover p-3.5 text-sm text-text-main dark:text-text-on-dark placeholder:text-text-secondary dark:placeholder:text-text-secondary focus:ring-2 focus:ring-primary focus:border-primary transition-colors min-h-[120px] leading-relaxed",
         textareaReviewCorrect:
-          "w-full rounded-2xl border-2 border-success bg-surface-1 dark:bg-surface-1 p-4 text-text-main dark:text-text-on-dark min-h-[132px] cursor-not-allowed leading-relaxed shadow-sm",
+          "w-full rounded-xl border-2 border-success bg-surface-1 dark:bg-surface-1 px-3.5 py-2.5 text-sm text-text-main dark:text-text-on-dark cursor-not-allowed leading-relaxed resize-none",
         textareaReviewIncorrect:
-          "w-full rounded-2xl border-2 border-error bg-surface-1 dark:bg-surface-1 p-4 text-text-main dark:text-text-on-dark min-h-[132px] cursor-not-allowed leading-relaxed shadow-sm",
+          "w-full rounded-xl border-2 border-error bg-surface-1 dark:bg-surface-1 px-3.5 py-2.5 text-sm text-text-main dark:text-text-on-dark cursor-not-allowed leading-relaxed resize-none",
       },
     },
   };
@@ -86,37 +90,47 @@
     return false;
   }
 
-  function createChoiceControlIcon(isMultiple, isSelected, reviewTone) {
+  function createChoiceControlIcon(isMultiple, isSelected, reviewTone, isLocked) {
     const icon = document.createElement("span");
     icon.dataset.testui = isMultiple ? "choice-checkbox" : "choice-radio";
-    updateChoiceControlIcon(icon, isMultiple, isSelected, reviewTone);
+    updateChoiceControlIcon(icon, isMultiple, isSelected, reviewTone, isLocked);
     return icon;
   }
 
-  function updateChoiceControlIcon(icon, isMultiple, isSelected, reviewTone) {
+  function updateChoiceControlIcon(icon, isMultiple, isSelected, reviewTone, isLocked) {
     if (!icon) return;
     const baseShape = isMultiple ? "tui-choice-icon--checkbox" : "tui-choice-icon--radio";
-    let toneClass = "tui-choice-icon--neutral";
+    let toneClass = isLocked ? "tui-choice-icon--muted" : "tui-choice-icon--neutral";
     let innerContent = "";
 
     if (reviewTone === "success") {
-      toneClass = "tui-choice-icon--success";
-      innerContent = isMultiple
-        ? '<svg class="tui-choice-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-        : '<span class="tui-choice-dot"></span>';
+      if (isSelected) {
+        toneClass = "tui-choice-icon--success";
+        innerContent = isMultiple
+          ? '<svg class="tui-choice-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+          : '<span class="tui-choice-dot"></span>';
+        icon.dataset.reviewState = "chosen-correct";
+      } else {
+        toneClass = "tui-choice-icon--reference";
+        innerContent = "";
+        icon.dataset.reviewState = "missed-correct";
+      }
     } else if (reviewTone === "error") {
       toneClass = "tui-choice-icon--error";
       innerContent = isMultiple
         ? '<svg class="tui-choice-check" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4L4 12" stroke-linecap="round" stroke-linejoin="round"/></svg>'
         : '<span class="tui-choice-dot"></span>';
+      icon.dataset.reviewState = "chosen-wrong";
     } else if (isSelected) {
       toneClass = "tui-choice-icon--selected";
       innerContent = isMultiple
         ? '<svg class="tui-choice-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
         : '<span class="tui-choice-dot"></span>';
+      delete icon.dataset.reviewState;
     } else {
-      toneClass = "tui-choice-icon--neutral";
+      toneClass = isLocked ? "tui-choice-icon--muted" : "tui-choice-icon--neutral";
       innerContent = "";
+      delete icon.dataset.reviewState;
     }
 
     const isImageOption = icon.classList && (icon.classList.contains("absolute") || (icon.parentElement && icon.parentElement.classList.contains("image-box")));
@@ -128,14 +142,14 @@
   function createInstructionBadge(isMultiple) {
     const badge = document.createElement("div");
     badge.className =
-      "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold " +
+      "mt-2 inline-flex items-center gap-1.5 text-xs font-semibold " +
       (isMultiple
-        ? "bg-primary/10 text-primary-dark dark:text-primary-light border border-primary/20"
-        : "bg-surface-2 text-text-secondary dark:text-text-muted border border-border-subtle");
+        ? "text-primary-dark dark:text-primary-light"
+        : "text-text-secondary dark:text-text-muted");
     badge.dataset.testui = "choice-instruction-badge";
     const icon = document.createElement("span");
-    icon.className = "material-symbols-outlined text-[15px]";
-    icon.textContent = isMultiple ? "checklist" : "radio_button_checked";
+    icon.className = "material-symbols-outlined text-[16px] shrink-0 opacity-85";
+    icon.textContent = isMultiple ? "checklist" : "info";
     const badgeText = document.createElement("span");
     badgeText.textContent = isMultiple
       ? wt('testui_q.instruction_select_multiple', 'Выберите все верные варианты')
@@ -306,7 +320,7 @@
         const escapedChunk = escapeHtml(chunk);
         if (currentChanged) {
           hasHighlights = true;
-          html += `<mark data-testui="l2-reference-diff" class="rounded-md border border-warning-light bg-warning-lighter px-1 py-0.5 font-semibold text-warning-darker dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter">${escapedChunk}</mark>`;
+          html += `<mark data-testui="l2-reference-diff" class="bg-warning-lighter font-semibold text-warning-darker underline decoration-amber-500 decoration-2 underline-offset-2 dark:bg-warning-light dark:text-warning-lighter">${escapedChunk}</mark>`;
         } else {
           html += escapedChunk;
         }
@@ -342,20 +356,21 @@
       const referenceWrapper = document.createElement("div");
       referenceWrapper.dataset.testui = dataTestUi;
       referenceWrapper.className =
-        "mt-4 overflow-hidden rounded-2xl border border-border-strong bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1";
+        "mt-1 rounded-xl bg-success-lighter/45 dark:bg-success-light/15 px-3.5 py-2.5 space-y-1.5";
 
       const referenceHeader = document.createElement("div");
       referenceHeader.className =
-        "flex items-center gap-2 border-b border-border-strong bg-success-light px-4 py-3 dark:border-border-strong dark:bg-success-light";
+        "flex items-center gap-1.5 text-xs font-semibold text-success-text dark:text-success-lighter";
 
       const referenceIcon = document.createElement("span");
       referenceIcon.className =
-        "material-symbols-outlined text-[18px] text-success-text dark:text-success-lighter";
+        "material-symbols-outlined text-[16px] shrink-0 select-none";
+      referenceIcon.setAttribute("aria-hidden", "true");
       referenceIcon.textContent = "check_circle";
 
       const referenceLabel = document.createElement("div");
       referenceLabel.className =
-        "text-[12px] font-semibold uppercase tracking-[0.08em] text-success-text dark:text-success-lighter";
+        "text-xs font-semibold text-success-text dark:text-success-lighter";
       referenceLabel.textContent = title;
 
       referenceHeader.appendChild(referenceIcon);
@@ -366,14 +381,14 @@
         const hint = document.createElement("div");
         hint.dataset.testui = `${dataTestUi}-hint`;
         hint.className =
-          "border-b border-warning-light bg-warning-lighter px-4 py-3 text-[13px] leading-5 text-warning-darker dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter";
+          "text-xs font-medium leading-relaxed text-warning-darker dark:text-warning-lighter";
         hint.textContent = hintText;
         referenceWrapper.appendChild(hint);
       }
 
       const referenceText = document.createElement("div");
       referenceText.className =
-        "px-4 py-4 text-sm leading-relaxed text-text-main dark:text-text-on-dark whitespace-pre-wrap";
+        "text-sm leading-relaxed text-text-main dark:text-text-on-dark whitespace-pre-wrap";
       referenceText.innerHTML = html;
       referenceWrapper.appendChild(referenceText);
 
@@ -384,7 +399,7 @@
     function createCompactStatusBadge(label, tone = "neutral") {
       const badge = document.createElement("span");
       let badgeClass =
-        "inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-[0.04em] ";
+        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-[0.02em] ";
 
       if (tone === "success") {
         badgeClass +=
@@ -397,7 +412,7 @@
           "border-warning-light bg-warning-lighter text-warning-darker dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter";
       } else {
         badgeClass +=
-          "border-border-strong bg-surface-2 text-text-secondary dark:border-border-strong dark:bg-surface-2 dark:text-text-secondary";
+          "border-border-strong bg-bg-main text-text-main dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark";
       }
 
       badge.className = badgeClass;
@@ -408,9 +423,13 @@
     function appendSectionShell(body, options = {}) {
       const wrapper = document.createElement("section");
       wrapper.className = (
-        "mt-5 overflow-hidden rounded-[24px] border border-border-strong bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1 " +
+        "mt-3 " +
         String(options.wrapperClass || "")
       ).trim();
+
+      const content = document.createElement("div");
+      content.className = String(options.contentClass || "space-y-3");
+      wrapper.appendChild(content);
 
       const title = String(options.title || "").trim();
       const description = String(options.description || "").trim();
@@ -420,17 +439,17 @@
       if (title || description || badge) {
         const header = document.createElement("div");
         header.className = (
-          "flex items-start justify-between gap-3 border-b border-border-strong px-4 py-4 dark:border-border-strong " +
-          (headerClass || "bg-surface-2 dark:bg-surface-2")
+          "mt-4 px-3.5 py-2.5 rounded-lg flex items-center justify-between gap-3 " +
+          headerClass
         ).trim();
 
         const textBlock = document.createElement("div");
-        textBlock.className = "min-w-0 space-y-1";
+        textBlock.className = "min-w-0 space-y-0.5";
 
         if (title) {
           const titleEl = document.createElement("div");
           titleEl.className =
-            "text-[12px] font-semibold uppercase tracking-[0.08em] text-text-secondary dark:text-text-secondary";
+            "text-xs font-semibold text-text-main dark:text-text-on-dark";
           titleEl.textContent = title;
           textBlock.appendChild(titleEl);
         }
@@ -450,9 +469,6 @@
         wrapper.appendChild(header);
       }
 
-      const content = document.createElement("div");
-      content.className = String(options.contentClass || "px-4 py-4");
-      wrapper.appendChild(content);
       body.appendChild(wrapper);
       return { wrapper, content };
     }
@@ -460,57 +476,53 @@
     function getChoiceReviewMeta(questionFeedback, isMultiple) {
       const status = getNormalizedFeedbackStatus(questionFeedback) || "unknown";
 
-      if (status === "correct") {
+      // For answered choice questions (correct / incorrect), the option cards themselves
+      // (Правильный / Ваш выбор), sidebar chip color, and footer status badge already
+      // communicate the outcome — omit the redundant "Разбор ответа" summary banner.
+      if (status === "correct" || status === "incorrect") {
         return {
-          title: wt('testui_q.analysis_title', 'Разбор ответа'),
-          description: isMultiple
-            ? wt('testui_q.correct_multiple', 'Вы выбрали все правильные варианты.')
-            : wt('testui_q.correct_single', 'Вы выбрали правильный вариант.'),
-          badge: createCompactStatusBadge(wt('testui_q.badge_correct', 'Верно'), "success"),
-          headerClass: "bg-success-light dark:bg-success-light",
-        };
-      }
-
-      if (status === "incorrect") {
-        return {
-          title: wt('testui_q.analysis_title', 'Разбор ответа'),
-          description: isMultiple
-            ? wt('testui_q.incorrect_multiple', 'Зеленым отмечены правильные варианты, красным отмечены лишние выбранные.')
-            : wt('testui_q.incorrect_single', 'Зеленым отмечен правильный вариант, красным отмечен ваш неверный выбор.'),
-          badge: createCompactStatusBadge(wt('testui_q.badge_incorrect', 'Есть ошибка'), "error"),
-          headerClass: "bg-error-light dark:bg-error-light",
+          title: "",
+          description: "",
+          badge: null,
+          headerClass: "",
         };
       }
 
       if (status === "unanswered") {
         return {
-          title: wt('testui_q.analysis_title', 'Разбор ответа'),
+          title: "",
           description: wt('testui_q.unanswered_description', 'Ответ на этот вопрос не был выбран.'),
           badge: createCompactStatusBadge(wt('testui_q.badge_unanswered', 'Без ответа')),
-          headerClass: "bg-surface-2 dark:bg-surface-2",
+          headerClass: "bg-bg-secondary dark:bg-surface-2",
         };
       }
 
       return {
-        title: wt('testui_q.analysis_title', 'Разбор ответа'),
+        title: "",
         description: "",
         badge: null,
-        headerClass: "bg-surface-2 dark:bg-surface-2",
+        headerClass: "",
       };
     }
 
     function renderQuestionView() {
+      if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.reclaimActionBar === "function") {
+        window.TaskRenderer.reclaimActionBar();
+      }
       main.innerHTML = "";
       const currentMeta =
         state.questions[state.currentIndex] || state.questions[0] || null;
       const body = renderQuestionBody(currentMeta);
       main.appendChild(body);
+      if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.syncActionBarHost === "function") {
+        window.TaskRenderer.syncActionBarHost();
+      }
     }
 
     function renderQuestionBody(currentMeta) {
       const body = document.createElement("div");
       body.className =
-        "space-y-6 rounded-[28px] border-2 border-border-strong bg-surface-2 px-5 py-5 text-sm text-text-main shadow-md dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark tui-question-enter lg:px-7 lg:py-6";
+        "space-y-3 rounded-2xl border border-border-subtle bg-surface-1 px-6 py-5 text-sm text-text-main shadow-sm dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark tui-question-enter lg:px-7 lg:py-6";
 
       if (!currentMeta || !state.questions.length) {
         const empty = document.createElement("p");
@@ -526,13 +538,26 @@
           state.rawQuestions[currentMeta.index ?? state.currentIndex]) ||
         null;
 
-      // Question text
-      const qText = document.createElement("p");
+      // Question heading (+ "Вопрос X из Y" counter consistently for all questions)
+      const qHeader = document.createElement("div");
+      qHeader.className = "space-y-1";
+      if (state.questions.length >= 1) {
+        const qCounter = document.createElement("div");
+        qCounter.dataset.testui = "question-counter";
+        qCounter.className = "text-xs font-semibold text-text-secondary dark:text-text-muted";
+        qCounter.textContent = wt('s1.question_n_of_total', 'Вопрос {n} из {total}')
+          .replace('{n}', (state.currentIndex || 0) + 1)
+          .replace('{total}', state.questions.length);
+        qHeader.appendChild(qCounter);
+      }
+
+      const qText = document.createElement("h3");
       qText.className =
-        "mb-1 max-w-3xl text-[1.05rem] font-semibold leading-7 text-text-main dark:text-text-on-dark";
+        "max-w-3xl text-base font-semibold leading-snug text-text-main dark:text-text-on-dark";
       const promptText = (currentMeta && (currentMeta.text || currentMeta.question || currentMeta.prompt)) || (raw && (raw.question || raw.prompt || raw.text)) || wt('testui_q.question_fallback', 'Вопрос теста');
       qText.textContent = promptText;
-      body.appendChild(qText);
+      qHeader.appendChild(qText);
+      body.appendChild(qHeader);
 
       // Optional question images (L1.C / L2)
       if (raw) {
@@ -602,16 +627,10 @@
         if (explanation) {
           const expCard = document.createElement("div");
           expCard.dataset.testui = "question-explanation";
-          expCard.className = "mt-4 rounded-2xl border border-border-subtle bg-surface-2/60 dark:bg-surface-2/40 p-4 shadow-sm";
+          expCard.className = "mt-3 rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-4";
           const expHeader = document.createElement("div");
-          expHeader.className = "flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wider text-text-secondary dark:text-text-muted";
-          const expIcon = document.createElement("span");
-          expIcon.className = "material-symbols-outlined text-[18px] text-primary";
-          expIcon.textContent = "lightbulb";
-          const expTitle = document.createElement("span");
-          expTitle.textContent = wt('testui_q.explanation_title', 'Пояснение');
-          expHeader.appendChild(expIcon);
-          expHeader.appendChild(expTitle);
+          expHeader.className = "mb-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted";
+          expHeader.textContent = wt('testui_q.explanation_title', 'Пояснение');
           const expBody = document.createElement("div");
           expBody.className = "text-sm text-text-main dark:text-text-on-dark leading-relaxed whitespace-pre-wrap";
           expBody.textContent = explanation;
@@ -643,19 +662,18 @@
       const isMultiple = isMultipleChoiceQuestion(raw, state);
 
       const textWrapper = document.createElement("div");
-      textWrapper.className =
-        "mt-5 space-y-3 rounded-2xl border border-border-strong bg-surface-1 px-4 py-4 shadow-sm dark:border-border-strong dark:bg-surface-1";
+      textWrapper.className = "mt-2 space-y-3";
 
       if (isMultiple) {
         const multiHint = document.createElement("div");
         multiHint.dataset.testui = "open-multiple-hint";
         multiHint.className =
-          "flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-3.5 py-2.5 text-xs font-medium text-primary-dark dark:text-primary-light";
+          "flex items-center gap-2 rounded-xl bg-primary/10 px-3.5 py-2.5 text-xs font-medium text-primary-dark dark:text-primary-light";
         const hintIcon = document.createElement("span");
         hintIcon.className = "material-symbols-outlined text-[18px] shrink-0";
         hintIcon.textContent = "checklist";
         const hintText = document.createElement("span");
-        hintText.textContent = wt('testui_q.open_multiple_hint', 'Вопрос предполагает несколько ответов — перечислите все верные варианты');
+        hintText.textContent = wt('testui_q.open_multiple_hint', 'Вопрос предполагает несколько ответов: перечислите все верные варианты');
         multiHint.appendChild(hintIcon);
         multiHint.appendChild(hintText);
         textWrapper.appendChild(multiHint);
@@ -663,7 +681,7 @@
 
       const label = document.createElement("label");
       label.className =
-        "flex items-center justify-between gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-text-secondary dark:text-text-secondary";
+        "flex items-center justify-between gap-2 text-xs font-semibold text-text-secondary dark:text-text-secondary";
       label.textContent = wt('testui_q.your_answer', 'Ваш ответ:');
 
       textWrapper.appendChild(label);
@@ -704,8 +722,7 @@
       const referenceAnswer = getOpenQuestionReferenceAnswer(currentMeta, feedback);
 
       const textWrapper = document.createElement("div");
-      textWrapper.className =
-        "mt-4 space-y-3 rounded-2xl border border-border-strong bg-surface-1 px-4 py-4 shadow-sm dark:border-border-strong dark:bg-surface-1";
+      textWrapper.className = "mt-2 space-y-3";
 
       const labelRow = document.createElement("div");
       labelRow.className =
@@ -713,7 +730,7 @@
 
       const label = document.createElement("span");
       label.className =
-        "text-[12px] font-semibold uppercase tracking-[0.08em] text-text-secondary dark:text-text-secondary";
+        "text-xs font-semibold text-text-secondary dark:text-text-secondary";
       label.textContent = wt('testui_q.your_answer', 'Ваш ответ:');
 
       const badge = document.createElement("div");
@@ -743,14 +760,12 @@
       }
 
       let badgeClass =
-        "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium ";
-      let badgeDotClass = "w-1.5 h-1.5 rounded-full ";
+        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ";
       let badgeText = "";
 
       if (status === "correct") {
         badgeClass +=
           "bg-success-light text-success-text border-success dark:bg-success-light dark:text-success-light dark:border-success";
-        badgeDotClass += "bg-success";
         if (tolType === "typo") {
           badgeText = wt('testui_q.badge_correct_typo', 'Верно (опечатка)');
         } else if (tolType === "ending") {
@@ -765,22 +780,45 @@
       } else if (status === "incorrect") {
         badgeClass +=
           "bg-error-light text-error-text border-error-light dark:bg-error-light dark:text-error-light dark:border-error";
-        badgeDotClass += "bg-error";
         badgeText = wt('testui_q.badge_wrong', 'Неверно');
       } else {
         badgeClass +=
-          "bg-surface-2 text-text-secondary border-border-strong dark:bg-surface-2 dark:text-text-on-dark dark:border-border-strong";
-        badgeDotClass += "bg-bg-hover";
+          "bg-bg-main text-text-main border-border-strong dark:bg-surface-2 dark:text-text-on-dark dark:border-border-strong";
         badgeText = wt('testui_q.badge_unanswered', 'Без ответа');
       }
 
-      badge.className = badgeClass;
-      const dot = document.createElement("span");
-      dot.className = badgeDotClass;
-      const badgeLabel = document.createElement("span");
-      badgeLabel.textContent = badgeText;
-      badge.appendChild(dot);
-      badge.appendChild(badgeLabel);
+      const isToleranceBadge =
+        status === "correct" &&
+        (tolType === "typo" || tolType === "ending" || tolType === "both" || tolType === "normalized");
+      const caveatMatch = isToleranceBadge ? badgeText.match(/^(.+?)\s*\(([^)]+)\)\s*$/) : null;
+
+      if (caveatMatch) {
+        badge.className =
+          "inline-flex items-center overflow-hidden rounded-full border border-amber-300 dark:border-amber-600/70 text-xs font-semibold";
+        badge.dataset.toleranceCaveat = String(tolType);
+        const okSeg = document.createElement("span");
+        okSeg.className =
+          "bg-success-light text-success-text dark:bg-success-light dark:text-success-light px-2.5 py-0.5";
+        okSeg.textContent = caveatMatch[1];
+        const warnSeg = document.createElement("span");
+        warnSeg.className =
+          "bg-amber-100 text-amber-900 border-l border-amber-300 dark:bg-amber-500/25 dark:text-amber-200 dark:border-amber-500/40 px-2.5 py-0.5";
+        warnSeg.dataset.testui = "l2-badge-caveat";
+        const srOpen = document.createElement("span");
+        srOpen.className = "sr-only";
+        srOpen.textContent = " (";
+        const srClose = document.createElement("span");
+        srClose.className = "sr-only";
+        srClose.textContent = ")";
+        warnSeg.appendChild(srOpen);
+        warnSeg.appendChild(document.createTextNode(caveatMatch[2]));
+        warnSeg.appendChild(srClose);
+        badge.appendChild(okSeg);
+        badge.appendChild(warnSeg);
+      } else {
+        badge.className = badgeClass;
+        badge.textContent = badgeText;
+      }
 
       labelRow.appendChild(label);
       labelRow.appendChild(badge);
@@ -793,22 +831,25 @@
         "";
       textarea.value = textValue;
       textarea.readOnly = true;
+      textarea.rows = Math.min(4, Math.max(1, String(textValue).split("\n").length));
       textarea.className =
         status === "incorrect"
           ? CLASSMAP.l2.open.textareaReviewIncorrect
           : CLASSMAP.l2.open.textareaReviewCorrect;
 
       textWrapper.appendChild(textarea);
-      body.appendChild(textWrapper);
 
       let statusLineText = "";
       let statusLineClass = "";
       const hasTolerance = status === "correct" && hasToleranceAcceptance(feedback);
 
       if (status === "correct") {
-        statusLineClass = "text-success-text dark:text-success";
+        statusLineClass = hasTolerance
+          ? "text-text-secondary dark:text-text-muted"
+          : "text-success-text dark:text-success";
         if (tolType === "typo") {
-          statusLineText = wt('testui_q.status_correct_typo', 'Ответ засчитан как верный с учетом опечатки.');
+          // Top tolerance badge + reference diff already communicate typo acceptance cleanly.
+          statusLineText = "";
         } else if (tolType === "ending") {
           statusLineText = wt('testui_q.status_correct_ending', 'Ответ засчитан как верный с учетом окончания слова.');
         } else if (tolType === "both") {
@@ -826,57 +867,33 @@
       if (statusLineText) {
         const statusLineWrapper = document.createElement("div");
         statusLineWrapper.id = "l2-status-line";
-        statusLineWrapper.className =
-          hasTolerance
-            ? "mt-3 flex items-start gap-3 rounded-2xl border border-warning-light bg-warning-lighter px-4 py-3 shadow-sm dark:border-warning-light dark:bg-warning-light"
-            : "mt-3 flex items-start gap-3 rounded-2xl border border-border-subtle bg-surface-1 px-4 py-3 shadow-sm dark:border-border-strong dark:bg-surface-1";
+        statusLineWrapper.className = hasTolerance
+          ? "flex items-center gap-1.5 text-xs text-text-secondary dark:text-text-muted pt-0.5"
+          : "flex items-start gap-2.5 rounded-xl bg-surface-2/60 px-3.5 py-2.5 dark:bg-surface-2/40";
 
         const statusIcon = document.createElement("span");
-        statusIcon.className =
-          hasTolerance
-            ? "material-symbols-outlined mt-0.5 text-base text-warning-darker dark:text-warning-lighter"
-            : "material-symbols-outlined mt-0.5 text-base text-success-text dark:text-success";
+        statusIcon.className = hasTolerance
+          ? "material-symbols-outlined text-[15px] text-warning-text dark:text-warning-light shrink-0 select-none"
+          : "material-symbols-outlined mt-0.5 text-base text-success-text dark:text-success";
         statusIcon.textContent = hasTolerance ? "info" : "check_circle";
 
         const p = document.createElement("p");
-        p.className = `flex-1 text-sm font-medium leading-relaxed ${statusLineClass}`.trim();
+        p.className = hasTolerance
+          ? `flex-1 text-xs font-medium leading-relaxed ${statusLineClass}`.trim()
+          : `flex-1 text-sm font-normal leading-relaxed ${statusLineClass}`.trim();
         p.textContent = statusLineText;
 
         statusLineWrapper.appendChild(statusIcon);
         statusLineWrapper.appendChild(p);
-        body.appendChild(statusLineWrapper);
+        textWrapper.appendChild(statusLineWrapper);
       }
 
       if (status === "incorrect" && referenceAnswer) {
-        const referenceWrapper = document.createElement("div");
-        referenceWrapper.dataset.testui = "l2-reference-answer";
-        referenceWrapper.className =
-          "mt-4 overflow-hidden rounded-2xl border border-border-strong bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1";
-
-        const referenceHeader = document.createElement("div");
-        referenceHeader.className =
-          "flex items-center gap-2 border-b border-border-strong bg-success-light px-4 py-3 dark:border-border-strong dark:bg-success-light";
-
-        const referenceIcon = document.createElement("span");
-        referenceIcon.className =
-          "material-symbols-outlined text-[18px] text-success-text dark:text-success-lighter";
-        referenceIcon.textContent = "check_circle";
-
-        const referenceLabel = document.createElement("div");
-        referenceLabel.className =
-          "text-[12px] font-semibold uppercase tracking-[0.08em] text-success-text dark:text-success-lighter";
-        referenceLabel.textContent = wt('testui_q.reference_answer', 'Эталонный ответ');
-
-        const referenceText = document.createElement("div");
-        referenceText.className =
-          "px-4 py-4 text-sm leading-relaxed text-text-main dark:text-text-on-dark whitespace-pre-wrap";
-        referenceText.textContent = referenceAnswer;
-
-        referenceHeader.appendChild(referenceIcon);
-        referenceHeader.appendChild(referenceLabel);
-        referenceWrapper.appendChild(referenceHeader);
-        referenceWrapper.appendChild(referenceText);
-        body.appendChild(referenceWrapper);
+        appendReferenceAnswerCard(textWrapper, {
+          dataTestUi: "l2-reference-answer",
+          title: wt('testui_q.reference_answer', 'Эталонный ответ'),
+          html: escapeHtml(referenceAnswer),
+        });
       }
 
       if (
@@ -885,15 +902,15 @@
         hasToleranceAcceptance(feedback)
       ) {
         const diffResult = buildReferenceAnswerDiff(referenceAnswer, textValue);
-        appendReferenceAnswerCard(body, {
+        appendReferenceAnswerCard(textWrapper, {
           dataTestUi: "l2-reference-answer",
           title: wt('testui_q.reference_answer', 'Эталонный ответ'),
           html: diffResult.html || escapeHtml(referenceAnswer),
-          hintText: diffResult.hasHighlights
-            ? wt('testui_q.diff_hint', 'Подсвечены отличия между вашим ответом и эталоном.')
-            : "",
+          hintText: "",
         });
       }
+
+      body.appendChild(textWrapper);
     }
 
     function getOpenQuestionReferenceAnswer(currentMeta, feedback) {
@@ -1142,7 +1159,7 @@
               }
             : {
                 badge: null,
-                headerClass: "bg-surface-2 dark:bg-surface-2",
+                headerClass: "bg-bg-secondary dark:bg-surface-2",
                 cardClass:
                   "overflow-hidden rounded-2xl border border-border-strong bg-surface-2 shadow-sm dark:border-border-strong dark:bg-surface-2",
                 mediaClass:
@@ -1218,6 +1235,8 @@
       overlay.className =
         "fixed inset-0 z-[60] bg-scrim-strong flex items-center justify-center px-4";
       overlay.tabIndex = -1;
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
 
       const container = document.createElement("div");
       container.className =
@@ -1561,8 +1580,9 @@
       zoomBtn.style.backdropFilter = "blur(6px)";
       zoomBtn.style.WebkitBackdropFilter = "blur(6px)";
       zoomBtn.style.boxShadow = "0 8px 18px rgba(15, 23, 42, 0.2)";
-      zoomBtn.setAttribute("aria-label", "Open image viewer");
-      zoomBtn.title = "Open image viewer";
+      const zoomAria = wt("testui_q.zoom_image_aria", "Увеличить изображение");
+      zoomBtn.setAttribute("aria-label", zoomAria);
+      zoomBtn.title = zoomAria;
 
       const icon = document.createElement("span");
       icon.setAttribute("aria-hidden", "true");
@@ -1660,16 +1680,12 @@
         state.mode === "review" && questionFeedback
           ? appendSectionShell(body, {
               ...getChoiceReviewMeta(questionFeedback, isMultiple),
-              contentClass: "px-4 py-4",
+              contentClass: "space-y-3",
             })
           : null;
 
-      if (state.mode === "answering") {
-        body.appendChild(createInstructionBadge(isMultiple));
-      }
-
       const optionsWrapper = document.createElement("div");
-      optionsWrapper.className = reviewShell ? "space-y-3" : "mt-4 space-y-3";
+      optionsWrapper.className = reviewShell ? "space-y-3" : "mt-3 space-y-3";
       const optionRows = [];
 
       function syncTextOptionSelectionState() {
@@ -1696,6 +1712,7 @@
         let optionClass = CLASSMAP.l1.textOption.neutral;
         let reviewTagText = "";
         let reviewTagTone = "neutral";
+        let isChosenInReview = false;
 
         if (state.mode === "answering" && isSelected) {
           optionClass = CLASSMAP.l1.textOption.selected;
@@ -1706,6 +1723,7 @@
           const userIds = toOptionIndexSet(questionFeedback.user_option_ids);
           const isCorrect = correctIds.has(idx);
           const isChosen = userIds.has(idx);
+          isChosenInReview = isChosen;
 
           if (isCorrect && isChosen) {
             optionClass = CLASSMAP.l1.textOption.reviewCorrectChosen;
@@ -1713,7 +1731,9 @@
             reviewTagTone = "success";
           } else if (isCorrect && !isChosen) {
             optionClass = CLASSMAP.l1.textOption.reviewCorrectMissed;
-            reviewTagText = wt('testui_q.review_correct_option', 'Правильный');
+            reviewTagText = isMultiple
+              ? wt('testui_q.review_correct_missed', 'Правильный (не выбран)')
+              : wt('testui_q.review_correct_option', 'Правильный');
             reviewTagTone = "success";
           } else if (!isCorrect && isChosen) {
             optionClass = CLASSMAP.l1.textOption.reviewWrongChosen;
@@ -1724,6 +1744,7 @@
 
         optionRow.className = optionClass + " tui-option-enter";
         optionRow.style.animationDelay = `${idx * 0.04}s`;
+        optionRow.setAttribute("data-testui-option-index", String(idx));
 
         const input = document.createElement("input");
         input.type = isMultiple ? "checkbox" : "radio";
@@ -1810,7 +1831,7 @@
         const textWrapper = document.createElement("div");
         textWrapper.className = "flex min-w-0 flex-1 items-start justify-between gap-3";
         const txt = document.createElement("span");
-        txt.className = "min-w-0 flex-1 text-[14px] leading-relaxed md:text-[15px]";
+        txt.className = "min-w-0 flex-1 text-sm leading-relaxed";
         txt.textContent = ans.text || "Option";
         textWrapper.appendChild(txt);
 
@@ -1820,8 +1841,9 @@
 
         const iconEl = createChoiceControlIcon(
           isMultiple,
-          state.mode === "answering" && isSelected,
-          reviewTagTone !== "neutral" ? reviewTagTone : null
+          state.mode === "review" ? isChosenInReview : isSelected,
+          reviewTagTone !== "neutral" ? reviewTagTone : null,
+          state.mode !== "answering"
         );
         optionRow.appendChild(input);
         optionRow.appendChild(iconEl);
@@ -1834,6 +1856,9 @@
         reviewShell.content.appendChild(optionsWrapper);
       } else {
         body.appendChild(optionsWrapper);
+        if (state.mode === "answering" && isMultiple) {
+          body.appendChild(createInstructionBadge(true));
+        }
       }
     }
 
@@ -1847,18 +1872,20 @@
         state.mode === "review" && questionFeedback
           ? appendSectionShell(body, {
               ...getChoiceReviewMeta(questionFeedback, isMultiple),
-              contentClass: "px-4 py-4",
+              contentClass: "",
             })
           : null;
 
-      if (state.mode === "answering") {
-        body.appendChild(createInstructionBadge(isMultiple));
-      }
-
+      const optionCount = Array.isArray(raw.answers) ? raw.answers.length : 0;
       const grid = document.createElement("div");
       grid.className =
-        (reviewShell ? "" : "mt-3 ") +
-        "grid grid-cols-2 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4";
+        optionCount <= 1
+          ? "mt-3 grid grid-cols-1 gap-3 max-w-md"
+          : optionCount === 2
+            ? "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"
+            : optionCount === 3
+              ? "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3"
+              : "mt-3 grid grid-cols-2 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4";
       const optionCards = [];
 
       function syncImageOptionSelectionState() {
@@ -1869,8 +1896,8 @@
             : typeof liveAnswer === "number" && liveAnswer === idx;
           input.checked = isSelected;
           card.className = isSelected
-            ? "flex flex-col gap-3 rounded-2xl border-2 border-primary bg-primary/5 dark:bg-primary/10 p-3 ring-2 ring-primary/20 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group"
-            : "flex flex-col gap-3 rounded-2xl border-2 border-border-strong/80 bg-surface-1 p-3 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group hover:bg-surface-2/60 dark:border-border-strong dark:bg-surface-1 dark:hover:bg-surface-2/60";
+            ? "flex flex-col gap-2.5 rounded-2xl border-2 border-primary bg-primary/5 dark:bg-primary/10 p-3 ring-2 ring-primary/20 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group"
+            : "flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-surface-1 p-3 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group hover:border-border-strong hover:bg-surface-2/60 dark:border-border-strong dark:bg-surface-1 dark:hover:bg-surface-2/60";
           captionEl.className = isSelected
             ? "text-sm text-text-main dark:text-text-on-dark text-center font-bold leading-relaxed"
             : "text-sm text-text-secondary dark:text-text-muted text-center font-medium leading-relaxed";
@@ -1882,16 +1909,17 @@
         const imgSrc = resolveImageUrlForWeb(ans);
         const caption = ans && ans.text ? ans.text : "";
 
-        // Оборачиваем карточку в отдельный контейнер, чтобы лупа могла жить
-        // вне label и не триггерить выбор ответа.
+        // Оборачиваем карточку в отдельный контейнер, чтобы лупа жила
+        // вне <label> (без вложенного button в label и не перекрывая рисунок).
         const wrapper = document.createElement("div");
         wrapper.className = "relative group";
 
         const card = document.createElement("label");
         let cardClass =
-          "flex flex-col gap-3 rounded-2xl border-2 border-border-strong bg-surface-1 p-3 shadow-sm transition-colors transition-transform active:scale-[.99] cursor-pointer group hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:hover:bg-bg-hover";
+          "flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-surface-1 p-3 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group hover:-translate-y-[1px] hover:border-border-strong hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:hover:bg-bg-hover";
         let reviewTagText = "";
         let reviewTagTone = "neutral";
+        let isChosenInReview = false;
 
         const isSelected = isMultiple
           ? Array.isArray(currentAnswer) && currentAnswer.includes(idx)
@@ -1907,20 +1935,23 @@
           const userIds = toOptionIndexSet(questionFeedback.user_option_ids);
           const isCorrect = correctIds.has(idx);
           const isChosen = userIds.has(idx);
+          isChosenInReview = isChosen;
 
           if (isCorrect && isChosen) {
             cardClass =
-              "flex flex-col gap-3 rounded-2xl border-2 border-success bg-success-light p-3 shadow-sm text-success-text dark:border-success dark:bg-success-light dark:text-success-lighter transition-colors cursor-pointer group";
+              "flex flex-col gap-2.5 rounded-2xl border-2 border-success bg-success-light p-3 shadow-sm text-success-text dark:border-success dark:bg-success-light dark:text-success-lighter transition-colors cursor-pointer group";
             reviewTagText = wt('testui_q.review_selected_correct', 'Выбрано верно');
             reviewTagTone = "success";
           } else if (isCorrect && !isChosen) {
             cardClass =
-              "flex flex-col gap-3 rounded-2xl border-2 border-dashed border-success bg-surface-1 p-3 shadow-sm text-success-text dark:border-success dark:bg-surface-1 dark:text-success-lighter transition-colors cursor-pointer group";
-            reviewTagText = wt('testui_q.review_correct_option', 'Правильный');
+              "flex flex-col gap-2.5 rounded-2xl border-2 border-dashed border-success bg-surface-1 p-3 shadow-sm text-success-text dark:border-success dark:bg-surface-1 dark:text-success-lighter transition-colors cursor-pointer group";
+            reviewTagText = isMultiple
+              ? wt('testui_q.review_correct_missed', 'Правильный (не выбран)')
+              : wt('testui_q.review_correct_option', 'Правильный');
             reviewTagTone = "success";
           } else if (!isCorrect && isChosen) {
             cardClass =
-              "flex flex-col gap-3 rounded-2xl border-2 border-error bg-error-light p-3 shadow-sm text-error-dark dark:border-error dark:bg-error-light dark:text-error-lighter transition-colors cursor-pointer group";
+              "flex flex-col gap-2.5 rounded-2xl border-2 border-error bg-error-light p-3 shadow-sm text-error-dark dark:border-error dark:bg-error-light dark:text-error-lighter transition-colors cursor-pointer group";
             reviewTagText = wt('testui_q.your_choice_badge', 'Ваш выбор');
             reviewTagTone = "error";
           }
@@ -1928,10 +1959,11 @@
 
         card.className = cardClass + " tui-option-enter";
         card.style.animationDelay = `${idx * 0.04}s`;
+        card.setAttribute("data-testui-option-index", String(idx));
 
         const imgBox = document.createElement("div");
         imgBox.className =
-          "relative w-full aspect-[4/3] overflow-hidden rounded-xl border border-border-strong bg-surface-2 dark:border-border-strong dark:bg-surface-2";
+          "relative w-full aspect-[4/3] overflow-hidden rounded-xl bg-surface-2/60 p-2 dark:bg-surface-2";
         if (imgSrc) {
           const finalSrc = resolveImageUrlForWeb(imgSrc);
           const img = document.createElement("img");
@@ -1942,12 +1974,6 @@
           // выбор варианта обрабатывается через label/input.
           imgBox.appendChild(img);
 
-        }
-
-        if (reviewTagText) {
-          const reviewTag = createCompactStatusBadge(reviewTagText, reviewTagTone);
-          reviewTag.className += " absolute left-2 top-2 shadow-sm";
-          imgBox.appendChild(reviewTag);
         }
 
         const captionEl = document.createElement("p");
@@ -2038,12 +2064,23 @@
 
         const iconEl = createChoiceControlIcon(
           isMultiple,
-          state.mode === "answering" && isSelected,
-          reviewTagTone !== "neutral" ? reviewTagTone : null
+          state.mode === "review" ? isChosenInReview : isSelected,
+          reviewTagTone !== "neutral" ? reviewTagTone : null,
+          state.mode !== "answering"
         );
-        iconEl.classList.add("absolute", "right-2", "top-2", "z-10");
-        imgBox.appendChild(iconEl);
+        const cardTopBar = document.createElement("div");
+        cardTopBar.className = "flex items-center justify-between gap-2 min-h-[28px] pr-9";
+        cardTopBar.setAttribute("data-testui", "image-option-header");
+        const topLeftGroup = document.createElement("div");
+        topLeftGroup.className = "flex items-center gap-2 min-w-0";
+        topLeftGroup.appendChild(iconEl);
+        if (reviewTagText) {
+          const reviewTag = createCompactStatusBadge(reviewTagText, reviewTagTone);
+          topLeftGroup.appendChild(reviewTag);
+        }
+        cardTopBar.appendChild(topLeftGroup);
 
+        card.appendChild(cardTopBar);
         card.appendChild(imgBox);
         card.appendChild(captionEl);
         card.appendChild(input);
@@ -2051,14 +2088,25 @@
 
         wrapper.appendChild(card);
 
-        // Кнопка-лупа живёт внутри image-box, чтобы оставаться на самой картинке,
-        // но останавливает всплытие и не выбирает ответ.
+        // Кнопка-лупа живёт в зарезервированной верхней шапке карточки (вне <label>),
+        // чтобы не перекрывать сам рисунок схемы и не запускать выбор варианта.
         if (imgSrc) {
           const finalSrc = resolveImageUrlForWeb(imgSrc);
-          const zoomBtn = createImageZoomButton(() => {
+          const zoomBtn = document.createElement("button");
+          zoomBtn.type = "button";
+          zoomBtn.dataset.testui = "image-option-zoom";
+          const zoomAria = wt("testui_q.zoom_image_aria", "Увеличить изображение");
+          zoomBtn.className =
+            "absolute top-3 right-3 z-20 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent bg-transparent text-text-secondary hover:bg-surface-2 hover:text-text-main transition-colors";
+          zoomBtn.setAttribute("aria-label", zoomAria);
+          zoomBtn.title = zoomAria;
+          zoomBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]" aria-hidden="true">zoom_in</span>';
+          zoomBtn.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
             openSharedImageLightbox(finalSrc, caption);
           });
-          imgBox.appendChild(zoomBtn);
+          wrapper.appendChild(zoomBtn);
         }
 
         grid.appendChild(wrapper);
@@ -2068,32 +2116,60 @@
         reviewShell.content.appendChild(grid);
       } else {
         body.appendChild(grid);
+        if (state.mode === "answering" && isMultiple) {
+          body.appendChild(createInstructionBadge(true));
+        }
       }
 
     }
 
     function renderQuestionNavigation(body) {
+      const hasS1ActionBar = Boolean(
+        typeof document !== "undefined" && document.getElementById("s1-action-bar")
+      );
       if (!state.questions || state.questions.length <= 1) {
+        if (!hasS1ActionBar) {
+          return;
+        }
+        const singleDivider = document.createElement("div");
+        singleDivider.className = "mt-5 h-px w-full bg-border-subtle dark:bg-border-strong";
+        singleDivider.setAttribute("aria-hidden", "true");
+        body.appendChild(singleDivider);
+        const singleFooter = document.createElement("div");
+        singleFooter.className =
+          "mt-3.5 flex w-full flex-wrap items-center justify-end gap-3";
+        const actionSlot = document.createElement("div");
+        actionSlot.className = "s1-action-slot";
+        actionSlot.setAttribute("data-s1-action-slot", "inline");
+        singleFooter.appendChild(actionSlot);
+        body.appendChild(singleFooter);
         return;
       }
 
       const total = state.questions.length;
       const currentIndex = state.currentIndex || 0;
 
+      if (hasS1ActionBar) {
+        const navDivider = document.createElement("div");
+        navDivider.className = "mt-5 h-px w-full bg-border-subtle dark:bg-border-strong";
+        navDivider.setAttribute("aria-hidden", "true");
+        body.appendChild(navDivider);
+      }
       const nav = document.createElement("div");
-      nav.className =
-        "mt-6 flex w-full items-center justify-between border-t border-border-strong pt-3 dark:border-border-strong";
+      nav.className = hasS1ActionBar
+        ? "mt-3.5 flex w-full flex-nowrap items-center justify-between gap-2"
+        : "mt-5 flex w-full items-center justify-between border-t border-border-subtle pt-3.5 dark:border-border-strong";
 
       const prevBtn = document.createElement("button");
       prevBtn.type = "button";
       prevBtn.className =
-        "flex items-center justify-center rounded-full size-10 border-2 border-border-strong bg-surface-1 text-text-main shadow-sm transition-all hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:hover:bg-bg-hover disabled:cursor-default disabled:border-border-strong disabled:bg-bg-disabled disabled:text-text-main";
+        "flex items-center justify-center rounded-full size-9 border border-border-strong bg-surface-1 text-text-main shadow-xs transition-colors hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:hover:bg-bg-hover disabled:cursor-default disabled:border-border-subtle disabled:bg-surface-2/60 disabled:text-text-disabled disabled:shadow-none disabled:opacity-60 disabled:hover:translate-y-0";
       prevBtn.disabled = currentIndex <= 0;
 
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
       nextBtn.className =
-        "flex items-center justify-center rounded-full size-10 border-2 border-border-strong bg-surface-1 text-text-main shadow-sm transition-all hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:hover:bg-bg-hover disabled:cursor-default disabled:border-border-strong disabled:bg-bg-disabled disabled:text-text-main";
+        "flex items-center justify-center rounded-full size-9 border border-border-strong bg-surface-1 text-text-main shadow-xs transition-colors hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:hover:bg-bg-hover disabled:cursor-default disabled:border-border-subtle disabled:bg-surface-2/60 disabled:text-text-disabled disabled:shadow-none disabled:opacity-60 disabled:hover:translate-y-0";
       nextBtn.disabled = currentIndex >= total - 1;
 
       const prevIcon = document.createElement("span");
@@ -2140,8 +2216,21 @@
         }
       });
 
-      nav.appendChild(prevBtn);
-      nav.appendChild(nextBtn);
+      if (hasS1ActionBar) {
+        const navControls = document.createElement("div");
+        navControls.className = "flex items-center gap-1.5 shrink-0";
+        navControls.appendChild(prevBtn);
+        navControls.appendChild(nextBtn);
+        nav.appendChild(navControls);
+
+        const actionSlot = document.createElement("div");
+        actionSlot.className = "s1-action-slot ml-auto";
+        actionSlot.setAttribute("data-s1-action-slot", "inline");
+        nav.appendChild(actionSlot);
+      } else {
+        nav.appendChild(prevBtn);
+        nav.appendChild(nextBtn);
+      }
       body.appendChild(nav);
     }
 

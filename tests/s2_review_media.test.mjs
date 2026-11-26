@@ -428,7 +428,7 @@ describe("S2 review media", () => {
     expect(reviewInline.querySelectorAll(".s2-review-media-thumb")).toHaveLength(2);
   });
 
-  it("shows a positive placeholder in the review block when there are no errors", async () => {
+  it("hides the review block completely when there are no errors", async () => {
     const cleanTasks = [
       createIterationTask(1, { success: true, user_answer: "Correct 1" }),
       createIterationTask(2, { success: true, user_answer: "Correct 2" }),
@@ -448,12 +448,9 @@ describe("S2 review media", () => {
 
     expect(
       dom.window.document.getElementById("result-review-panel").classList.contains("hidden"),
-    ).toBe(false);
+    ).toBe(true);
     expect(dom.window.document.getElementById("review-btn").classList.contains("hidden")).toBe(true);
-    expect(dom.window.document.querySelector(".s2-review-empty")).not.toBeNull();
-    expect(dom.window.document.getElementById("review-inline").textContent).toContain(
-      "Разбор ошибок не нужен",
-    );
+    expect(dom.window.document.querySelector(".s2-review-empty")).toBeNull();
   });
 
   it("renders side-by-side click comparison cards with SVG overlays and legend for failed click tasks", async () => {
@@ -711,6 +708,6 @@ describe("S2 review media", () => {
 
     expect(opened).toHaveLength(2);
     expect(opened[1].src).toContain("xray.jpg");
-    expect(opened[1].caption).toContain("Референс");
+    expect(opened[1].caption).toContain("Эталон");
   });
 });

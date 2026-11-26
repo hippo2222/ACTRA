@@ -101,8 +101,8 @@
         banner.replaceChildren();
         banner.classList.remove("hidden");
 
-        // Reset classes
-        banner.className = "fixed bottom-6 right-6 z-60 max-w-md min-w-[280px] rounded-xl border-2 px-4 py-3 flex items-center gap-3 break-words shadow-lg transition-all duration-200 pointer-events-auto";
+        // Reset classes (compositor-only transition, no layout transition-all)
+        banner.className = "fixed bottom-6 right-6 z-60 max-w-md min-w-[280px] rounded-xl border-2 px-4 py-3 flex items-center gap-3 break-words shadow-lg transition-opacity transition-transform duration-200 pointer-events-auto";
 
         if (type === "error") {
             banner.classList.add(
@@ -274,11 +274,60 @@
 
     // --- Navigation Buttons ---
 
+    function syncActionBarVisibility() {
+        const actionBar = document.getElementById("s1-action-bar");
+        if (!actionBar) return;
+        const hasVisibleControl = ["check-answer-btn", "next-task-btn", "toolbar-verdict-pill"].some((id) => {
+            const el = document.getElementById(id);
+            return Boolean(el && !el.classList.contains("hidden"));
+        });
+        actionBar.classList.toggle("hidden", !hasVisibleControl);
+        actionBar.setAttribute("aria-hidden", hasVisibleControl ? "false" : "true");
+        const slotParent = actionBar.parentElement;
+        if (slotParent && slotParent.hasAttribute("data-s1-action-slot")) {
+            slotParent.classList.toggle("hidden", !hasVisibleControl);
+        }
+    }
+
     function updateNextButtonState() {
         if (!SessionState) return;
         const nextBtn = document.getElementById("next-task-btn");
-        if (!nextBtn) return;
+        if (!nextBtn) {
+            syncActionBarVisibility();
+            return;
+        }
         const canShowNext = !!SessionState.canGoNext && !!SessionState.currentTaskChecked;
+        const task = SessionState.currentTask || null;
+        const qIndex = task?.queue?.index ?? SessionState.currentTaskIndex ?? task?.index ?? 0;
+        const qTotal = task?.queue?.total ?? SessionState.totalTasks ?? task?.total ?? 0;
+        const smartRetryScheduled = !!(
+            SessionState.currentEvaluationResult &&
+            SessionState.currentEvaluationResult.details &&
+            SessionState.currentEvaluationResult.details.smart_retry &&
+            SessionState.currentEvaluationResult.details.smart_retry.scheduled === true
+        );
+        const isLastInQueue = !smartRetryScheduled && qTotal > 0 && qIndex + 1 >= qTotal;
+        const isSingleTaskSession = qTotal === 1;
+
+        const nextLabelEl = nextBtn.querySelector(".truncate");
+        if (nextLabelEl) {
+            const td = task && task.task_data && typeof task.task_data === "object" ? task.task_data : null;
+            const nestedQuestions = td?.content?.questions || td?.questions || task?.questions;
+            const isMultiQuestionTask = Array.isArray(nestedQuestions) && nestedQuestions.length > 1;
+            const label = isLastInQueue
+                ? wt("s1.finish_and_results_btn", "К результатам")
+                : isMultiQuestionTask
+                    ? wt("s1.next_task_explicit_btn", "Следующее задание")
+                    : wt("s1.next_btn", "Следующее");
+            nextLabelEl.textContent = label;
+            nextBtn.dataset.defaultLabel = label;
+        }
+
+        const finishBtn = document.getElementById("finish-complex-btn");
+        if (finishBtn) {
+            finishBtn.classList.toggle("hidden", isSingleTaskSession || (canShowNext && isLastInQueue));
+        }
+
         nextBtn.disabled = SessionState.isLoading || !canShowNext;
         nextBtn.classList.toggle("hidden", !canShowNext);
         const checkBtn = document.getElementById("check-answer-btn");
@@ -297,6 +346,7 @@
                 checkBtn.classList.add("bg-primary", "text-primary-fg", "hover:bg-primary/90", "shadow-sm");
             }
         }
+        syncActionBarVisibility();
     }
 
     function setCanGoNext(enabled) {
@@ -379,6 +429,7 @@
         setCanGoNext,
         setLoading,
         updateNextButtonState,
+        syncActionBarVisibility,
         showTaskSkeleton
     };
 }));

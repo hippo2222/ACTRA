@@ -20,14 +20,198 @@
     questions: [],
     currentStepIndex: 0,
     textareas: {},
+    answerShell: null,
+    answerShells: {},
     counters: {},
     feedbackContainers: {},
     stepCards: {},
     stepAnswers: {},
+    stepResults: {},
+    stepLocked: {},
+    retryContextSteps: [],
+    originalTotalSteps: null,
   };
+
+  function _resolveSessionId() {
+    if (state.taskDto && state.taskDto.session_id) {
+      return String(state.taskDto.session_id);
+    }
+    if (typeof window !== "undefined") {
+      if (window.SessionState && window.SessionState.sessionId) {
+        return String(window.SessionState.sessionId);
+      }
+      try {
+        const match = String((window.location && window.location.pathname) || "").match(/\/session\/([^/]+)/);
+        if (match && match[1]) {
+          return decodeURIComponent(match[1]);
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+    return null;
+  }
 
   function _safeText(v) {
     return v == null ? "" : String(v);
+  }
+
+  function _createAnswerShell(marginTopClass) {
+    const mt = marginTopClass ? `${marginTopClass} ` : "";
+    return _createEl(
+      "div",
+      `oa-answer-shell ${mt}w-full rounded-xl border border-border-strong bg-surface-1 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 overflow-hidden`,
+      ""
+    );
+  }
+
+  function _createShellFooterBar(initialLength, maxLen) {
+    if (Number.isFinite(maxLen) && maxLen > 0) {
+      const footerRow = _createEl(
+        "div",
+        "oa-shell-hint-bar flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-2/40 px-4 py-2 text-xs text-text-secondary",
+        ""
+      );
+      const hintText = _createEl(
+        "span",
+        "inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary",
+        wt("openanswerui.ctrl_enter_hint", "Ctrl+Enter для проверки")
+      );
+      footerRow.appendChild(hintText);
+
+      const counter = _createEl(
+        "div",
+        "shrink-0 rounded-full border border-border-subtle bg-surface-1 px-2.5 py-0.5 text-xs font-semibold text-text-secondary",
+        `${initialLength}/${maxLen}`
+      );
+      footerRow.appendChild(counter);
+      return { footerRow, counter, hintCaption: null };
+    }
+
+    const hintCaption = _createEl(
+      "p",
+      "oa-shell-hint-bar text-xs text-text-secondary",
+      wt("openanswerui.ctrl_enter_hint", "Ctrl+Enter для проверки")
+    );
+    return { footerRow: null, counter: null, hintCaption };
+  }
+
+  function _isNonExactToleranceMatch(item) {
+    if (!item || typeof item !== "object") return false;
+    const matchType = _safeText(item.type).trim().toLowerCase();
+    const normKinds = Array.isArray(item.normalized_kinds) ? item.normalized_kinds : [];
+    return matchType !== "exact" || normKinds.length > 0;
+  }
+
+  function _buildHighlightedAnswerNodes(targetEl, rawAnswer, foundKeywords, toleranceMatches) {
+    if (!targetEl) return;
+    targetEl.innerHTML = "";
+    const text = _safeText(rawAnswer);
+    if (!text.trim()) {
+      const emptyNote = _createEl(
+        "span",
+        "italic text-text-secondary/80",
+        wt("openanswerui.empty_answer_placeholder", "(Ответ не введён)")
+      );
+      targetEl.appendChild(emptyNote);
+      return;
+    }
+
+    const lower = text.toLowerCase();
+    const ranges = [];
+    const wordCharRe = /[a-zа-яёіїєґ0-9-]/i;
+
+    const addPatternMatches = (patternRaw, kind, correction) => {
+      const pat = _safeText(patternRaw).trim();
+      if (!pat) return;
+      const patLower = pat.toLowerCase();
+      let fromIndex = 0;
+      while (fromIndex < lower.length) {
+        const idx = lower.indexOf(patLower, fromIndex);
+        if (idx === -1) break;
+        let end = idx + patLower.length;
+        // Extend to full word if the keyword is a morphological stem inside a word
+        while (end < text.length && wordCharRe.test(text[end])) {
+          end += 1;
+        }
+        const overlaps = ranges.some((r) => !(end <= r.start || idx >= r.end));
+        if (!overlaps) {
+          ranges.push({ start: idx, end, kind, correction });
+        }
+        fromIndex = end;
+      }
+    };
+
+    const tolItems = Array.isArray(toleranceMatches) ? toleranceMatches : [];
+    const tolSorted = tolItems
+      .filter(_isNonExactToleranceMatch)
+      .map((item) => ({
+        pattern: _safeText(item.user_answer || item.user_word || item.word || "").trim(),
+        correction: _safeText(item.correct_answer || item.correct_word || item.keyword || "").trim(),
+      }))
+      .filter((item) => item && item.pattern)
+      .sort((a, b) => b.pattern.length - a.pattern.length);
+
+    tolSorted.forEach((t) => addPatternMatches(t.pattern, "typo", t.correction));
+
+    const foundSorted = (Array.isArray(foundKeywords) ? foundKeywords : [])
+      .map((kw) => _safeText(kw).trim())
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+
+    foundSorted.forEach((kw) => addPatternMatches(kw, "found", ""));
+
+    ranges.sort((a, b) => a.start - b.start);
+
+    let cursor = 0;
+    ranges.forEach((r) => {
+      if (r.start > cursor) {
+        targetEl.appendChild(document.createTextNode(text.slice(cursor, r.start)));
+      }
+      const slice = text.slice(r.start, r.end);
+      const mark = document.createElement("mark");
+      if (r.kind === "typo") {
+        mark.className =
+          "oa-inline-mark-typo inline-flex items-baseline gap-1 rounded px-1 py-0.5 bg-amber-500/15 text-amber-900 dark:text-amber-300 border-b border-dashed border-amber-500 font-semibold";
+        if (r.correction) {
+          mark.title = r.correction;
+        }
+        mark.appendChild(document.createTextNode(slice));
+        if (r.correction && r.correction.toLowerCase() !== slice.toLowerCase()) {
+          const corrSpan = _createEl("span", "text-xs opacity-85 font-semibold", `→ ${r.correction}`);
+          mark.appendChild(corrSpan);
+        }
+      } else {
+        mark.className =
+          "oa-inline-mark-found rounded px-1 py-0.5 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-semibold";
+        mark.appendChild(document.createTextNode(slice));
+      }
+      targetEl.appendChild(mark);
+      cursor = r.end;
+    });
+
+    if (cursor < text.length) {
+      targetEl.appendChild(document.createTextNode(text.slice(cursor)));
+    }
+  }
+
+  function _resetShellVisualState(shell, textarea) {
+    if (shell) {
+      shell.classList.remove("border-emerald-500", "border-rose-500");
+      shell.classList.add(
+        "border-border-strong",
+        "focus-within:border-primary",
+        "focus-within:ring-2",
+        "focus-within:ring-primary/20"
+      );
+      const inlineView = shell.querySelector(".oa-inline-evaluated-text");
+      if (inlineView) inlineView.remove();
+      const hintBar = (shell.parentElement || shell).querySelector(".oa-shell-hint-bar");
+      if (hintBar) hintBar.classList.remove("hidden");
+    }
+    if (textarea) {
+      textarea.classList.remove("hidden");
+    }
   }
 
   function _getTaskData(taskDto) {
@@ -737,60 +921,36 @@
 
     if (!container) return;
 
-    const root = _createEl("div", "flex flex-col gap-3", "");
+    const root = _createEl("div", "mx-auto flex w-full max-w-4xl flex-col gap-4 py-2 sm:py-4", "");
 
     if (!document.getElementById("openanswerui-style")) {
       const style = document.createElement("style");
       style.id = "openanswerui-style";
       style.textContent = `
         @keyframes oaSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        .oa-card-entry { animation: oaSlideUp 250ms ease-out forwards; }
+        .oa-card-entry { animation: oaSlideUp 220ms ease-out forwards; }
         @media (prefers-reduced-motion: reduce) {
           .oa-card-entry { animation: none !important; transition: none !important; }
         }
-        .oa-task-prompt {
-          border-color: color-mix(in srgb, var(--color-primary) 34%, var(--color-border-strong) 66%);
-          background:
-            linear-gradient(
-              180deg,
-              color-mix(in srgb, var(--color-primary-light) 18%, var(--color-surface-1) 82%),
-              color-mix(in srgb, var(--color-info-light) 28%, var(--color-surface-1) 72%)
-            );
-          box-shadow:
-            inset 0 1px 0 color-mix(in srgb, var(--color-surface-1) 78%, transparent),
-            0 8px 18px color-mix(in srgb, var(--color-primary) 8%, transparent);
-        }
         .oa-case-prompt {
-          border-color: color-mix(in srgb, var(--color-primary, #2563eb) 28%, var(--color-border-strong) 72%);
-          background:
-            linear-gradient(
-              180deg,
-              color-mix(in srgb, var(--color-primary-light, #dbeafe) 15%, var(--color-surface-1) 85%),
-              color-mix(in srgb, var(--color-surface-2) 30%, var(--color-surface-1) 70%)
-            );
-          box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary) 5%, transparent);
-        }
-        .oa-task-prompt-icon {
-          border-color: color-mix(in srgb, var(--color-primary) 28%, var(--color-border-strong) 72%);
-          background: color-mix(in srgb, var(--color-surface-1) 88%, var(--color-primary-light) 12%);
-          color: var(--color-primary);
-        }
-        .oa-task-prompt-label {
-          color: color-mix(in srgb, var(--color-primary) 82%, var(--color-text-main) 18%);
+          border-color: var(--color-border-subtle);
+          background-color: var(--color-surface-1);
         }
         .oa-answer-input::placeholder { color: var(--color-text-secondary); opacity: 1; }
         .oa-answer-input { line-height: 1.6; }
-        .oa-answer-input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary-light) 50%, transparent); }
         .oa-step-pill {
-          transition: all 180ms ease;
+          transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
         }
         .oa-step-pill.active {
           background-color: var(--color-primary);
           color: #fff;
-          box-shadow: 0 2px 8px color-mix(in srgb, var(--color-primary) 35%, transparent);
         }
         .oa-step-pill.passed {
           background-color: var(--color-success, #10b981);
+          color: #fff;
+        }
+        .oa-step-pill.failed {
+          background-color: var(--color-danger, #ef4444);
           color: #fff;
         }
         .oa-step-pill.pending {
@@ -804,6 +964,24 @@
         }
         .oa-info-content {
           border-left: 3px solid var(--color-primary);
+        }
+        .oa-reference-callout {
+          background-color: color-mix(in srgb, var(--color-success-light, #dcfce7) 48%, var(--color-surface-1, #ffffff) 52%);
+        }
+        .dark .oa-reference-callout {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 14%, var(--color-surface-1, #1e293b) 86%);
+        }
+        .oa-kw-chip-missing {
+          background-color: color-mix(in srgb, var(--color-danger, #ef4444) 11%, var(--color-surface-1, #ffffff) 89%);
+        }
+        .dark .oa-kw-chip-missing {
+          background-color: color-mix(in srgb, var(--color-danger, #ef4444) 18%, var(--color-surface-1, #1e293b) 82%);
+        }
+        .oa-kw-chip-found {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 12%, var(--color-surface-1, #ffffff) 88%);
+        }
+        .dark .oa-kw-chip-found {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 18%, var(--color-surface-1, #1e293b) 82%);
         }
       `;
       document.head.appendChild(style);
@@ -826,7 +1004,16 @@
     const rawQuestions = Array.isArray(content.questions) && content.questions.length > 0
       ? content.questions
       : [];
-    const hasMultipleQuestions = rawQuestions.length > 1 || (rawQuestions.length === 1 && !!content.case_text);
+    const retryContextSteps = Array.isArray(content.retry_context_steps) ? content.retry_context_steps : [];
+    state.retryContextSteps = retryContextSteps;
+    state.originalTotalSteps = Number(content.original_total_steps || 0) || null;
+    state.stepResults = {};
+    state.stepLocked = {};
+    state.stepAnswers = {};
+    state.singleFeedbackContainer = null;
+    const hasMultipleQuestions =
+      rawQuestions.length > 1 ||
+      (rawQuestions.length === 1 && (!!content.case_text || retryContextSteps.length > 0));
 
     const imgRaw = _getImagePath(taskDto);
     const imgUrl = _resolveImageUrl(imgRaw);
@@ -834,7 +1021,7 @@
     function createThumbnailPreview(url, caption) {
       const wrapper = _createEl(
         "div",
-        "group relative mx-auto w-full max-w-3xl overflow-hidden rounded-xl border border-border-strong bg-surface-2 shadow-inner cursor-zoom-in",
+        "group relative mx-auto w-full max-w-4xl overflow-hidden rounded-xl border border-border-strong bg-surface-2 shadow-inner cursor-zoom-in",
         ""
       );
       wrapper.style.height = "clamp(220px, 34vh, 360px)";
@@ -877,7 +1064,7 @@
       const wrap = _createEl("div", "oa-info-wrap mt-2 mb-1", "");
       const toggleBtn = _createEl(
         "button",
-        "oa-info-toggle-btn inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-1 px-2.5 py-1 text-xs font-medium text-text-secondary shadow-sm transition-all hover:bg-bg-hover hover:text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+        "oa-info-toggle-btn inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-1 px-2.5 py-1 text-xs font-medium text-text-secondary shadow-sm transition-colors hover:bg-bg-hover hover:text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
         ""
       );
       toggleBtn.type = "button";
@@ -893,7 +1080,7 @@
 
       const contentBox = _createEl(
         "div",
-        "oa-info-content hidden mt-2 rounded-xl border border-border-subtle bg-surface-1 p-3 text-xs leading-relaxed text-text-main shadow-sm oa-card-entry",
+        "oa-info-content hidden mt-2 rounded-xl border border-border-subtle bg-surface-1 p-3 text-xs leading-5 text-text-main shadow-sm oa-card-entry",
         ""
       );
       const headerRow = _createEl("div", "flex items-center gap-1.5 font-semibold text-text-secondary mb-1", "");
@@ -934,44 +1121,18 @@
     if (!hasMultipleQuestions) {
       const card = _createEl(
         "div",
-        "w-full flex flex-col gap-4 oa-card-entry",
+        "w-full rounded-2xl border border-border-subtle bg-surface-1 p-5 sm:p-6 shadow-sm flex flex-col gap-4 oa-card-entry",
         ""
       );
 
       if (question) {
-        const promptBlock = _createEl(
-          "div",
-          "oa-task-prompt mb-4 rounded-2xl border-2 px-4 py-3 shadow-sm",
-          ""
-        );
-        promptBlock.setAttribute("data-openanswerui", "task-prompt");
-
-        const promptInner = _createEl("div", "flex items-start gap-3", "");
-        const promptIconWrap = _createEl(
-          "div",
-          "oa-task-prompt-icon mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-sm",
-          ""
-        );
-        promptIconWrap.appendChild(
-          _createEl("span", "material-symbols-outlined text-[19px]", "assignment")
-        );
-        const promptBody = _createEl("div", "min-w-0 flex-1", "");
-        const promptLabel = _createEl(
-          "div",
-          "oa-task-prompt-label mb-1 text-[11px] font-bold uppercase tracking-[0.09em]",
-          wt("openanswerui.task_text_label", "Текст задания")
-        );
         const q = _createEl(
-          "div",
-          "text-[15px] leading-7 text-text-main dark:text-text-on-dark",
+          "h3",
+          "oa-task-prompt text-base sm:text-lg leading-snug font-semibold text-text-main dark:text-text-on-dark",
           question
         );
-        promptBody.appendChild(promptLabel);
-        promptBody.appendChild(q);
-        promptInner.appendChild(promptIconWrap);
-        promptInner.appendChild(promptBody);
-        promptBlock.appendChild(promptInner);
-        card.appendChild(promptBlock);
+        q.setAttribute("data-openanswerui", "task-prompt");
+        card.appendChild(q);
       }
 
       if (imgUrl) {
@@ -984,9 +1145,11 @@
         card.appendChild(infoWidget);
       }
 
+      const answerShell = _createAnswerShell("");
       const textarea = document.createElement("textarea");
       textarea.className =
-        "oa-answer-input w-full min-h-[176px] resize-y rounded-xl border-2 border-border-strong bg-surface-1 px-4 py-3 text-sm text-text-main placeholder:text-text-secondary dark:placeholder:text-text-secondary shadow-xs focus:border-primary focus:ring-2 focus:ring-primary/20";
+        "oa-answer-input w-full resize-y border-0 bg-transparent px-4 py-3 text-sm leading-6 text-text-main placeholder:text-text-secondary dark:placeholder:text-text-secondary focus:outline-none focus:ring-0";
+      textarea.style.minHeight = "152px";
       textarea.placeholder = wt("openanswerui.enter_answer_placeholder", "Введите ответ...");
 
       const settings = _getSettings(taskDto);
@@ -1002,21 +1165,37 @@
         _syncCheckButtonState();
       });
 
-      card.appendChild(textarea);
+      answerShell.appendChild(textarea);
 
-      let counter = null;
-      if (state.maxLength) {
-        const footerRow = _createEl("div", "mt-3 flex items-center justify-end gap-3 rounded-xl border border-border-subtle bg-surface-1 px-3 py-2", "");
-        counter = _createEl("div", "shrink-0 rounded-full border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs font-semibold text-text-secondary dark:text-text-secondary", "");
-        footerRow.appendChild(counter);
-        card.appendChild(footerRow);
+      const { footerRow, counter, hintCaption } = _createShellFooterBar(0, state.maxLength);
+      if (footerRow) answerShell.appendChild(footerRow);
+
+      card.appendChild(answerShell);
+      const singleFeedbackContainer = _createEl("div", "oa-single-feedback-container hidden", "");
+      card.appendChild(singleFeedbackContainer);
+      const hasS1ActionBar = Boolean(typeof document !== "undefined" && document.getElementById("s1-action-bar"));
+      if (hasS1ActionBar) {
+        const oaDivider = _createEl("div", "h-px w-full bg-border-subtle/50", "");
+        oaDivider.setAttribute("aria-hidden", "true");
+        card.appendChild(oaDivider);
+        const oaFooterRow = _createEl("div", "flex flex-wrap items-center justify-between gap-3", "");
+        if (hintCaption) {
+          oaFooterRow.appendChild(hintCaption);
+        }
+        const actionSlot = _createEl("div", "s1-action-slot ml-auto", "");
+        actionSlot.setAttribute("data-s1-action-slot", "inline");
+        oaFooterRow.appendChild(actionSlot);
+        card.appendChild(oaFooterRow);
+      } else if (hintCaption) {
+        card.appendChild(hintCaption);
       }
-
       root.appendChild(card);
       container.appendChild(root);
 
       state.root = root;
       state.card = card;
+      state.answerShell = answerShell;
+      state.singleFeedbackContainer = singleFeedbackContainer;
       state.textarea = textarea;
       state.counter = counter;
       state.isLocked = false;
@@ -1042,41 +1221,34 @@
     state.isMultiQuestion = true;
     state.questions = rawQuestions;
     state.displayMode = String(content.display_mode || "simultaneous").toLowerCase();
+    const isSimultaneousMulti = state.displayMode !== "sequential";
+    root.className = isSimultaneousMulti
+      ? "mx-auto flex w-full max-w-4xl flex-col gap-2 py-0.5 sm:py-1"
+      : "mx-auto flex w-full max-w-4xl flex-col gap-3 py-1 sm:py-2";
 
     // 1. Case Text Context Block (if present)
     if (content.case_text) {
       const caseCard = _createEl(
         "div",
-        "oa-case-prompt mb-1 rounded-2xl border-2 px-4 py-3.5 shadow-sm oa-card-entry",
+        "oa-case-prompt rounded-2xl border border-border-subtle px-4 py-2.5 shadow-xs oa-card-entry",
         ""
       );
       caseCard.setAttribute("data-openanswerui", "case-context");
 
-      const caseInner = _createEl("div", "flex items-start gap-3", "");
-      const caseIconWrap = _createEl(
-        "div",
-        "oa-task-prompt-icon mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-sm",
-        ""
-      );
-      caseIconWrap.appendChild(
-        _createEl("span", "material-symbols-outlined text-[19px]", "medical_information")
-      );
       const caseBody = _createEl("div", "min-w-0 flex-1", "");
       const caseLabel = _createEl(
         "div",
-        "oa-task-prompt-label mb-1 text-[11px] font-bold uppercase tracking-[0.09em]",
+        "mb-1 text-xs font-semibold text-text-secondary",
         wt("openanswerui.case_text_label", "Описание случая")
       );
       const caseP = _createEl(
         "div",
-        "text-[14px] leading-relaxed text-text-main dark:text-text-on-dark whitespace-pre-line",
+        "text-sm leading-6 text-text-main dark:text-text-on-dark whitespace-pre-line",
         content.case_text
       );
       caseBody.appendChild(caseLabel);
       caseBody.appendChild(caseP);
-      caseInner.appendChild(caseIconWrap);
-      caseInner.appendChild(caseBody);
-      caseCard.appendChild(caseInner);
+      caseCard.appendChild(caseBody);
       root.appendChild(caseCard);
     }
 
@@ -1090,92 +1262,194 @@
       // -----------------------------------------------------------------------
       // SEQUENTIAL MODE (step-by-step reasoning)
       // -----------------------------------------------------------------------
-      const seqMount = _createEl("div", "flex flex-col gap-4 w-full", "");
+      const seqMount = _createEl("div", "flex flex-col gap-3 w-full", "");
       root.appendChild(seqMount);
 
       function renderSequentialStep() {
+        if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.reclaimActionBar === "function") {
+          window.TaskRenderer.reclaimActionBar();
+        }
         seqMount.innerHTML = "";
-        const total = state.questions.length;
-        const currentIdx = Math.min(state.currentStepIndex, total - 1);
+        const priorContext = Array.isArray(state.retryContextSteps) ? state.retryContextSteps : [];
+        const totalActive = state.questions.length;
+        const currentIdx = Math.min(state.currentStepIndex, totalActive - 1);
         const currentQ = state.questions[currentIdx];
+        const currentQid = String(currentQ.id);
+        const isStepChecked = !!state.stepLocked[currentQid];
+        const currentStepRes = state.stepResults[currentQid] || null;
+        const displayTotal = priorContext.length + totalActive;
+        const currentDisplayNum = Number(currentQ.original_step_number || (priorContext.length + currentIdx + 1));
+        const completedStepsCount = priorContext.length + currentIdx + (isStepChecked ? 1 : 0);
 
         // Step Indicator Header
         const indicatorCard = _createEl(
           "div",
-          "flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-1 px-4 py-2.5 text-xs font-semibold text-text-secondary shadow-sm",
+          "flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-1 px-4 py-2 text-xs font-semibold text-text-secondary shadow-sm",
           ""
         );
         const pillsWrap = _createEl("div", "flex items-center gap-1.5", "");
-        for (let i = 0; i < total; i++) {
+        priorContext.forEach(() => {
+          pillsWrap.appendChild(
+            _createEl(
+              "span",
+              "oa-step-pill inline-flex size-6 items-center justify-center rounded-full text-xs font-semibold passed",
+              "✓"
+            )
+          );
+        });
+        for (let i = 0; i < totalActive; i++) {
+          const stepQ = state.questions[i];
+          const stepQid = String(stepQ.id);
+          const stepRes = state.stepResults[stepQid];
+          const stepLabelNum = Number(stepQ.original_step_number || (priorContext.length + i + 1));
+          let pillState = "pending";
+          let pillText = String(stepLabelNum);
+          if (i < currentIdx || state.stepLocked[stepQid]) {
+            if (stepRes && stepRes.success === false) {
+              pillState = "failed";
+              pillText = "✗";
+            } else {
+              pillState = "passed";
+              pillText = "✓";
+            }
+          } else if (i === currentIdx) {
+            pillState = "active";
+          }
           const pill = _createEl(
             "span",
-            `oa-step-pill inline-flex size-6 items-center justify-center rounded-full text-[11px] font-bold ${
-              i < currentIdx
-                ? "passed"
-                : i === currentIdx
-                ? "active"
-                : "pending"
-            }`,
-            i < currentIdx ? "✓" : String(i + 1)
+            `oa-step-pill inline-flex size-6 items-center justify-center rounded-full text-xs font-semibold ${pillState}`,
+            pillText
           );
           pillsWrap.appendChild(pill);
         }
 
         const stepText = _createEl(
           "div",
-          "text-xs font-medium text-text-secondary",
-          wt("openanswerui.step_counter", "Вопрос {current} из {total}")
-            .replace("{current}", currentIdx + 1)
-            .replace("{total}", total)
+          "text-xs font-semibold text-text-secondary",
+          wt("openanswerui.steps_progress", "Выполнено шагов: {done} из {total}")
+            .replace("{done}", Math.min(completedStepsCount, displayTotal))
+            .replace("{total}", displayTotal)
         );
+        stepText.setAttribute("data-openanswerui", "steps-progress");
         indicatorCard.appendChild(pillsWrap);
         indicatorCard.appendChild(stepText);
         seqMount.appendChild(indicatorCard);
 
-        // Previous Completed Steps (read-only context with revealed reference)
+        // Previously mastered steps shown as read-only context on sequential partial retry
+        priorContext.forEach((ctxStep, idx) => {
+          const ctxStepNum = Number(ctxStep.step_number || (idx + 1));
+          const ctxCard = _createEl(
+            "div",
+            "w-full rounded-2xl border border-border-subtle bg-surface-1/85 p-3.5 shadow-xs text-xs oa-card-entry space-y-1.5",
+            ""
+          );
+          ctxCard.setAttribute("data-openanswerui", "retry-context-step");
+          const ctxHeader = _createEl("div", "flex items-center justify-between gap-2", "");
+          ctxHeader.appendChild(
+            _createEl(
+              "span",
+              "inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 text-xs font-semibold text-text-secondary",
+              wt("openanswerui.question_num", "Вопрос {n}").replace("{n}", ctxStepNum)
+            )
+          );
+          ctxHeader.appendChild(
+            _createEl(
+              "span",
+              "inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400",
+              `✓ ${wt("openanswerui.step_prior_mastered", "Пройдено ранее")}`
+            )
+          );
+          ctxCard.appendChild(ctxHeader);
+          if (ctxStep.question) {
+            ctxCard.appendChild(_createEl("div", "text-sm font-semibold text-text-main", _safeText(ctxStep.question)));
+          }
+          if (ctxStep.reference_answer) {
+            const ctxRef = _createEl("div", "oa-reference-callout rounded-lg px-3 py-2 text-xs leading-5 text-text-main", "");
+            ctxRef.appendChild(
+              _createEl(
+                "span",
+                "font-semibold text-emerald-800 dark:text-emerald-300 mr-1",
+                wt("openanswerui.reference_revealed", "Эталонный ответ:")
+              )
+            );
+            ctxRef.appendChild(document.createTextNode(_safeText(ctxStep.reference_answer)));
+            ctxCard.appendChild(ctxRef);
+          }
+          seqMount.appendChild(ctxCard);
+        });
+
+        // Previous Completed Steps in this attempt (read-only context with evaluated status & revealed reference)
         for (let i = 0; i < currentIdx; i++) {
           const pastQ = state.questions[i];
           const pastQid = String(pastQ.id);
           const pastAnswer = state.stepAnswers[pastQid] || _getTextareaValue(pastQid);
+          const pastRes = state.stepResults[pastQid] || null;
+          const pastDetails = (pastRes && pastRes.details) || {};
+          const pastStepNum = Number(pastQ.original_step_number || (priorContext.length + i + 1));
 
           const pastCard = _createEl(
             "div",
-            "w-full rounded-2xl border border-border-subtle bg-surface-1/70 p-4 shadow-sm text-xs oa-card-entry opacity-90",
+            "w-full rounded-2xl border border-border-subtle bg-surface-1/85 p-3.5 shadow-xs text-xs oa-card-entry space-y-1.5",
             ""
           );
-          const pastHeader = _createEl("div", "flex items-center justify-between gap-2 mb-2");
+          const pastHeader = _createEl("div", "flex items-center justify-between gap-2", "");
           const pastBadge = _createEl(
             "span",
-            "inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-bold text-text-secondary",
-            `${wt("openanswerui.question_num", "Вопрос {n}").replace("{n}", i + 1)}`
+            "inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 text-xs font-semibold text-text-secondary",
+            wt("openanswerui.question_num", "Вопрос {n}").replace("{n}", pastStepNum)
           );
+          const pastPassed = pastRes ? !!pastRes.success : true;
           const lockedBadge = _createEl(
             "span",
-            "inline-flex items-center gap-1 text-[11px] font-medium text-color-success",
-            `✓ ${wt("openanswerui.step_locked_notice", "Ответ зафиксирован")}`
+            `inline-flex items-center gap-1 text-xs font-semibold ${
+              pastPassed
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-rose-700 dark:text-rose-400"
+            }`,
+            pastRes
+              ? (pastPassed
+                ? `✓ ${wt("openanswerui.step_passed", "Ответ принят")}`
+                : `✗ ${wt("openanswerui.step_failed", "Есть ошибка")}`)
+              : `✓ ${wt("openanswerui.step_locked_notice", "Ответ зафиксирован")}`
           );
           pastHeader.appendChild(pastBadge);
           pastHeader.appendChild(lockedBadge);
           pastCard.appendChild(pastHeader);
 
-          const pastPrompt = _createEl("div", "font-medium text-text-main mb-2", _safeText(pastQ.question));
+          const pastPrompt = _createEl("div", "text-sm font-semibold text-text-main", _safeText(pastQ.question));
           pastCard.appendChild(pastPrompt);
 
           const pastAnsBox = _createEl(
             "div",
-            "rounded-lg border border-border-subtle bg-surface-2 px-3 py-2 text-text-secondary leading-relaxed",
+            "rounded-lg bg-surface-2/70 px-3 py-1.5 text-sm text-text-main leading-5",
             ""
           );
-          pastAnsBox.innerHTML = `<strong>${wt("openanswerui.your_answer", "Ваш ответ:")}</strong> ${_safeText(pastAnswer)}`;
+          pastAnsBox.appendChild(
+            _createEl("strong", "font-semibold mr-1", wt("openanswerui.your_answer", "Ваш ответ:"))
+          );
+          const pastAnsSpan = _createEl("span", "", "");
+          if (pastRes && Array.isArray(pastDetails.found_keywords)) {
+            const tolMatches = Array.isArray(pastDetails.tolerance_matches)
+              ? pastDetails.tolerance_matches.filter(_isNonExactToleranceMatch)
+              : [];
+            _buildHighlightedAnswerNodes(pastAnsSpan, pastAnswer, pastDetails.found_keywords, tolMatches);
+          } else {
+            pastAnsSpan.textContent = _safeText(pastAnswer);
+          }
+          pastAnsBox.appendChild(pastAnsSpan);
           pastCard.appendChild(pastAnsBox);
 
-          if (pastQ.reference_answer) {
-            const pastRef = _createEl(
-              "div",
-              "mt-2 text-[11px] text-text-secondary/90 italic",
-              ""
+          const pastRefText = pastDetails.reference_answer || pastQ.reference_answer;
+          if (pastRefText) {
+            const pastRef = _createEl("div", "oa-reference-callout rounded-lg px-3 py-2 text-xs leading-5 text-text-main", "");
+            pastRef.appendChild(
+              _createEl(
+                "strong",
+                "font-semibold text-emerald-800 dark:text-emerald-300 mr-1",
+                wt("openanswerui.reference_revealed", "Эталонный ответ:")
+              )
             );
-            pastRef.innerHTML = `<strong>${wt("openanswerui.reference_revealed", "Эталонный ответ:")}</strong> ${_safeText(pastQ.reference_answer)}`;
+            pastRef.appendChild(document.createTextNode(_safeText(pastRefText)));
             pastCard.appendChild(pastRef);
           }
 
@@ -1185,40 +1459,26 @@
         // Active Step Card
         const activeCard = _createEl(
           "div",
-          "w-full rounded-2xl border border-border-subtle bg-surface-1 p-5 shadow-xs oa-card-entry flex flex-col gap-3",
+          "w-full rounded-2xl border border-border-subtle bg-surface-1 p-4 shadow-xs oa-card-entry flex flex-col gap-3",
           ""
         );
-        const activePromptBlock = _createEl(
-          "div",
-          "oa-task-prompt mb-4 rounded-2xl border-2 px-4 py-3 shadow-sm",
-          ""
-        );
-        const promptInner = _createEl("div", "flex items-start gap-3", "");
-        const promptIconWrap = _createEl(
-          "div",
-          "oa-task-prompt-icon mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-sm",
-          ""
-        );
-        promptIconWrap.appendChild(
-          _createEl("span", "material-symbols-outlined text-[19px]", "quiz")
-        );
-        const promptBody = _createEl("div", "min-w-0 flex-1", "");
+        const promptBody = _createEl("div", "min-w-0 flex flex-col gap-1", "");
         const promptLabel = _createEl(
           "div",
-          "oa-task-prompt-label mb-1 text-[11px] font-bold uppercase tracking-[0.09em]",
-          wt("openanswerui.question_num", "Вопрос {n}").replace("{n}", currentIdx + 1)
+          "text-xs font-semibold text-text-secondary",
+          wt("openanswerui.step_counter", "Вопрос {current} из {total}")
+            .replace("{current}", Math.min(currentDisplayNum, displayTotal))
+            .replace("{total}", displayTotal)
         );
+        promptLabel.setAttribute("data-openanswerui", "active-step-counter");
         const qText = _createEl(
-          "div",
-          "text-[15px] leading-7 text-text-main dark:text-text-on-dark font-medium",
+          "h3",
+          "text-base leading-snug text-text-main dark:text-text-on-dark font-semibold",
           _safeText(currentQ.question)
         );
         promptBody.appendChild(promptLabel);
         promptBody.appendChild(qText);
-        promptInner.appendChild(promptIconWrap);
-        promptInner.appendChild(promptBody);
-        activePromptBlock.appendChild(promptInner);
-        activeCard.appendChild(activePromptBlock);
+        activeCard.appendChild(promptBody);
 
         // Optional question image
         const qImgUrl = _resolveImageUrl(currentQ.image_url || currentQ.image_path);
@@ -1231,17 +1491,18 @@
           activeCard.appendChild(qInfoWidget);
         }
 
-        // Active textarea
-        const currentQid = String(currentQ.id);
+        // Active textarea inside unified answer shell
+        const seqShell = _createAnswerShell("");
         const textarea = document.createElement("textarea");
         textarea.name = `open_answer_q_${currentQid}`;
         textarea.setAttribute("data-qid", currentQid);
         textarea.className =
-          "oa-answer-input mt-3 w-full min-h-[140px] resize-y rounded-xl border-2 border-border-strong bg-surface-1 px-4 py-3 text-sm text-text-main placeholder:text-text-secondary dark:placeholder:text-text-secondary shadow-sm focus:border-primary focus:ring-primary";
+          "oa-answer-input w-full resize-y border-0 bg-transparent px-4 py-2.5 text-sm leading-6 text-text-main placeholder:text-text-secondary dark:placeholder:text-text-secondary focus:outline-none focus:ring-0";
+        textarea.style.minHeight = currentIdx > 0 || priorContext.length > 0 ? "80px" : "96px";
         textarea.placeholder = wt("openanswerui.enter_answer_placeholder", "Введите ответ...");
         textarea.setAttribute(
           "aria-label",
-          `${wt("openanswerui.answer_for_question", "Ответ на вопрос")} ${currentIdx + 1}: ${_safeText(currentQ.question)}`
+          `${wt("openanswerui.answer_for_question", "Ответ на вопрос")} ${currentDisplayNum}: ${_safeText(currentQ.question)}`
         );
 
         if (state.stepAnswers[currentQid]) {
@@ -1254,89 +1515,168 @@
         }
 
         state.textareas[currentQid] = textarea;
+        state.answerShells[currentQid] = seqShell;
         state.textarea = textarea;
 
-        activeCard.appendChild(textarea);
+        seqShell.appendChild(textarea);
 
-        // Counter
-        let counter = null;
-        if (maxLen > 0) {
-          const footerRow = _createEl(
-            "div",
-            "mt-2 flex items-center justify-end gap-3 rounded-xl border border-border-subtle bg-surface-1 px-3 py-1.5",
-            ""
-          );
-          counter = _createEl(
-            "div",
-            "shrink-0 rounded-full border border-border-subtle bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-text-secondary",
-            `${textarea.value.length}/${maxLen}`
-          );
-          footerRow.appendChild(counter);
-          activeCard.appendChild(footerRow);
-        }
+        // Counter & hint footer
+        const { footerRow: seqFooterRow, counter, hintCaption: seqHintCaption } = _createShellFooterBar(textarea.value.length, maxLen);
+        if (seqFooterRow) seqShell.appendChild(seqFooterRow);
         state.counters[currentQid] = counter;
 
-        // Feedback box for this question
-        const fbBox = _createEl("div", "oa-feedback-container hidden mt-2", "");
+        activeCard.appendChild(seqShell);
+
+        // Feedback box rendered directly on activeCard below answer shell (Anti-Matryoshka)
+        const fbBox = _createEl("div", "oa-feedback-container hidden", "");
         fbBox.setAttribute("data-feedback-qid", currentQid);
         state.feedbackContainers[currentQid] = fbBox;
         activeCard.appendChild(fbBox);
 
-        // Step action button row
-        const actionsRow = _createEl("div", "mt-4 flex items-center justify-end gap-3", "");
-        const isLastStep = currentIdx >= total - 1;
+        // Step action button row (Rule #3: strictly 1 primary CTA on screen at a time)
+        const isLastStep = currentIdx >= totalActive - 1;
+        const checkBtnEl = typeof document !== "undefined" ? document.getElementById("check-answer-btn") : null;
+        const actionsRow = _createEl("div", "flex flex-wrap items-center justify-between gap-3 pt-1", "");
+        const sessionIdForStep = _resolveSessionId();
+        const canServerCheckStep = Boolean(
+          sessionIdForStep &&
+          typeof window !== "undefined" &&
+          window.SessionAPI &&
+          typeof window.SessionAPI.checkTaskStep === "function"
+        );
 
         if (!isLastStep) {
-          const nextBtn = _createEl(
-            "button",
-            "oa-next-step-btn inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:opacity-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed",
-            ""
-          );
-          nextBtn.type = "button";
-          nextBtn.setAttribute(
-            "aria-label",
-            wt("openanswerui.next_step_btn", "Ответить и перейти далее")
-          );
-          const nextText = _createEl(
-            "span",
-            "",
-            wt("openanswerui.next_step_btn", "Ответить и перейти далее")
-          );
-          const nextIcon = _createEl("span", "material-symbols-outlined text-[18px]", "arrow_forward");
-          nextBtn.appendChild(nextText);
-          nextBtn.appendChild(nextIcon);
+          if (checkBtnEl) {
+            checkBtnEl.classList.add("hidden");
+          }
 
-          nextBtn.disabled = textarea.value.trim().length === 0;
+          if (isStepChecked && currentStepRes) {
+            textarea.readOnly = true;
+            textarea.disabled = true;
+            _renderInlineShellFeedback(fbBox, currentStepRes.details || currentStepRes, currentStepRes, {
+              qid: currentQid,
+              shell: seqShell,
+              textarea,
+              keepEditable: false,
+              isMulti: true,
+            });
 
-          textarea.addEventListener("input", () => {
-            nextBtn.disabled = textarea.value.trim().length === 0;
-            _syncCheckButtonState();
-          });
-
-          nextBtn.addEventListener("click", () => {
-            const val = textarea.value.trim();
-            if (!val) {
-              textarea.focus();
-              return;
+            const advanceBtn = _createEl(
+              "button",
+              "oa-next-step-btn ml-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+              ""
+            );
+            advanceBtn.type = "button";
+            const goNextLabel = wt("openanswerui.go_next_step_btn", "Следующий вопрос");
+            advanceBtn.setAttribute("aria-label", goNextLabel);
+            advanceBtn.appendChild(_createEl("span", "", goNextLabel));
+            advanceBtn.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "arrow_forward"));
+            advanceBtn.addEventListener("click", () => {
+              state.currentStepIndex = currentIdx + 1;
+              renderSequentialStep();
+              _syncCheckButtonState();
+            });
+            actionsRow.appendChild(advanceBtn);
+          } else {
+            const stepBtn = _createEl(
+              "button",
+              "oa-next-step-btn ml-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed",
+              ""
+            );
+            stepBtn.type = "button";
+            const stepBtnLabel = canServerCheckStep
+              ? wt("openanswerui.check_step_btn", "Ответить")
+              : wt("openanswerui.next_step_btn", "Ответить и перейти далее");
+            stepBtn.setAttribute("aria-label", stepBtnLabel);
+            const stepBtnText = _createEl("span", "", stepBtnLabel);
+            stepBtn.appendChild(stepBtnText);
+            if (!canServerCheckStep) {
+              stepBtn.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "arrow_forward"));
             }
-            state.stepAnswers[currentQid] = textarea.value;
-            state.currentStepIndex = currentIdx + 1;
-            renderSequentialStep();
-            _syncCheckButtonState();
-          });
 
-          actionsRow.appendChild(nextBtn);
+            stepBtn.disabled = textarea.value.trim().length === 0;
+
+            textarea.addEventListener("input", () => {
+              stepBtn.disabled = textarea.value.trim().length === 0;
+              _syncCheckButtonState();
+            });
+
+            let checkingInFlight = false;
+            stepBtn.addEventListener("click", async () => {
+              if (checkingInFlight) return;
+              const val = textarea.value.trim();
+              if (!val) {
+                textarea.focus();
+                return;
+              }
+              state.stepAnswers[currentQid] = textarea.value;
+              if (!canServerCheckStep) {
+                state.currentStepIndex = currentIdx + 1;
+                renderSequentialStep();
+                _syncCheckButtonState();
+                return;
+              }
+
+              checkingInFlight = true;
+              stepBtn.disabled = true;
+              stepBtnText.textContent = wt("openanswerui.checking_step", "Проверка...");
+              try {
+                const resp = await window.SessionAPI.checkTaskStep(sessionIdForStep, {
+                  question_id: currentQid,
+                  question_index: currentIdx,
+                  answer: textarea.value,
+                });
+                const stepResult = resp && resp.data && resp.data.ok ? resp.data.result : null;
+                if (resp && resp.status === 200 && stepResult) {
+                  state.stepResults[currentQid] = stepResult;
+                  state.stepLocked[currentQid] = true;
+                  renderSequentialStep();
+                  _syncCheckButtonState();
+                  return;
+                }
+              } catch (e) {
+                console.warn("[OpenAnswerUI] checkTaskStep failed:", e);
+              } finally {
+                checkingInFlight = false;
+              }
+              stepBtnText.textContent = stepBtnLabel;
+              stepBtn.disabled = textarea.value.trim().length === 0;
+            });
+
+            actionsRow.appendChild(stepBtn);
+          }
         } else {
+          if (checkBtnEl && !state.isLocked) {
+            checkBtnEl.classList.remove("hidden");
+          }
+          if (seqHintCaption) {
+            actionsRow.appendChild(seqHintCaption);
+          }
           textarea.addEventListener("input", () => {
             _syncCheckButtonState();
           });
+          if (typeof document !== "undefined" && document.getElementById("s1-action-bar")) {
+            const actionSlot = _createEl("div", "s1-action-slot ml-auto", "");
+            actionSlot.setAttribute("data-s1-action-slot", "inline");
+            actionsRow.appendChild(actionSlot);
+          }
         }
 
-        activeCard.appendChild(actionsRow);
+        if (actionsRow.childNodes.length > 0) {
+          activeCard.appendChild(actionsRow);
+        }
         seqMount.appendChild(activeCard);
+        if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.syncActionBarHost === "function") {
+          window.TaskRenderer.syncActionBarHost();
+        }
+        if (typeof window !== "undefined" && window.UIHelpers && typeof window.UIHelpers.syncActionBarVisibility === "function") {
+          window.UIHelpers.syncActionBarVisibility();
+        }
 
         try {
-          textarea.focus();
+          if (!isStepChecked) {
+            textarea.focus();
+          }
         } catch (e) {
           // ignore
         }
@@ -1347,47 +1687,30 @@
       // -----------------------------------------------------------------------
       // SIMULTANEOUS MODE (all questions displayed on one screen)
       // -----------------------------------------------------------------------
-      const listContainer = _createEl("div", "flex flex-col gap-4 w-full", "");
+      const listContainer = _createEl("div", "flex flex-col gap-2 w-full", "");
 
       state.questions.forEach((q, idx) => {
         const qid = String(q.id);
         const card = _createEl(
           "div",
-          "w-full rounded-2xl border border-border-subtle bg-surface-1 p-5 shadow-xs oa-card-entry flex flex-col gap-3",
+          "w-full rounded-2xl border border-border-subtle bg-surface-1 px-4 py-3 shadow-xs oa-card-entry flex flex-col gap-2",
           ""
         );
 
-        const promptBlock = _createEl(
-          "div",
-          "oa-task-prompt mb-3 rounded-2xl border-2 px-4 py-3 shadow-sm",
-          ""
-        );
-        const promptInner = _createEl("div", "flex items-start gap-3", "");
-        const promptIconWrap = _createEl(
-          "div",
-          "oa-task-prompt-icon mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-sm",
-          ""
-        );
-        promptIconWrap.appendChild(
-          _createEl("span", "material-symbols-outlined text-[19px]", "quiz")
-        );
-        const promptBody = _createEl("div", "min-w-0 flex-1", "");
+        const promptBody = _createEl("div", "min-w-0 flex flex-col gap-0.5", "");
         const promptLabel = _createEl(
           "div",
-          "oa-task-prompt-label mb-1 text-[11px] font-bold uppercase tracking-[0.09em]",
+          "text-xs font-semibold text-text-secondary",
           wt("openanswerui.question_num", "Вопрос {n}").replace("{n}", idx + 1)
         );
         const qText = _createEl(
-          "div",
-          "text-[15px] leading-7 text-text-main dark:text-text-on-dark font-medium",
+          "h3",
+          "text-base leading-snug text-text-main dark:text-text-on-dark font-semibold",
           _safeText(q.question)
         );
         promptBody.appendChild(promptLabel);
         promptBody.appendChild(qText);
-        promptInner.appendChild(promptIconWrap);
-        promptInner.appendChild(promptBody);
-        promptBlock.appendChild(promptInner);
-        card.appendChild(promptBlock);
+        card.appendChild(promptBody);
 
         // Optional question image
         const qImgUrl = _resolveImageUrl(q.image_url || q.image_path);
@@ -1400,12 +1723,17 @@
           card.appendChild(qInfoWidget);
         }
 
-        // Textarea
+        // Textarea inside unified answer shell (compact default height so 2-question cases fit 1280x720)
+        const simShell = _createAnswerShell("");
         const textarea = document.createElement("textarea");
         textarea.name = `open_answer_q_${qid}`;
         textarea.setAttribute("data-qid", qid);
         textarea.className =
-          "oa-answer-input mt-3 w-full min-h-[140px] resize-y rounded-xl border-2 border-border-strong bg-surface-1 px-4 py-3 text-sm text-text-main placeholder:text-text-secondary dark:placeholder:text-text-secondary shadow-sm focus:border-primary focus:ring-primary";
+          "oa-answer-input w-full resize-y border-0 bg-transparent px-4 py-2.5 text-sm leading-6 text-text-main placeholder:text-text-secondary dark:placeholder:text-text-secondary focus:outline-none focus:ring-0";
+        textarea.style.minHeight = state.questions.length >= 2 ? "56px" : "120px";
+        if (state.questions.length >= 2) {
+          textarea.rows = 2;
+        }
         textarea.placeholder = wt("openanswerui.enter_answer_placeholder", "Введите ответ...");
         textarea.setAttribute(
           "aria-label",
@@ -1421,36 +1749,38 @@
           _syncCheckButtonState();
         });
 
-        card.appendChild(textarea);
+        simShell.appendChild(textarea);
         state.textareas[qid] = textarea;
+        state.answerShells[qid] = simShell;
         if (idx === 0) state.textarea = textarea;
 
-        // Counter
-        let counter = null;
-        if (maxLen > 0) {
-          const footerRow = _createEl(
-            "div",
-            "mt-2 flex items-center justify-end gap-3 rounded-xl border border-border-subtle bg-surface-1 px-3 py-1.5",
-            ""
-          );
-          counter = _createEl(
-            "div",
-            "shrink-0 rounded-full border border-border-subtle bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-text-secondary",
-            `0/${maxLen}`
-          );
-          footerRow.appendChild(counter);
-          card.appendChild(footerRow);
-        }
+        // Counter & hint footer
+        const { footerRow: simFooterRow, counter } = _createShellFooterBar(0, maxLen);
+        if (simFooterRow) simShell.appendChild(simFooterRow);
         state.counters[qid] = counter;
 
-        // Feedback box
-        const fbBox = _createEl("div", "oa-feedback-container hidden mt-2", "");
+        card.appendChild(simShell);
+
+        // Feedback box rendered directly on card below answer shell (Anti-Matryoshka)
+        const fbBox = _createEl("div", "oa-feedback-container hidden", "");
         fbBox.setAttribute("data-feedback-qid", qid);
         state.feedbackContainers[qid] = fbBox;
         card.appendChild(fbBox);
 
         listContainer.appendChild(card);
       });
+
+      if (typeof document !== "undefined" && document.getElementById("s1-action-bar")) {
+        listContainer.classList.add("pb-4");
+        const simFooter = _createEl(
+          "div",
+          "s1-action-slot sticky bottom-2 z-20 mt-2 rounded-2xl border border-border-subtle bg-surface-1 px-4 py-2.5 shadow-lg dark:border-border-strong",
+          ""
+        );
+        simFooter.style.backgroundColor = "var(--color-surface-1, #ffffff)";
+        simFooter.setAttribute("data-s1-action-slot", "card-footer");
+        listContainer.appendChild(simFooter);
+      }
 
       root.appendChild(listContainer);
     }
@@ -1486,110 +1816,283 @@
     return { answer: _getTextareaValue() };
   };
 
-  function _renderFeedbackCard(container, fb, overallResult) {
+  function _renderInlineShellFeedback(container, fb, overallResult, options) {
     if (!container) return;
+    const opts = options || {};
+    const qid = opts.qid != null ? String(opts.qid) : null;
+    const prevSibling = container.previousElementSibling;
+    const siblingShell =
+      prevSibling && prevSibling.classList && prevSibling.classList.contains("oa-answer-shell")
+        ? prevSibling
+        : null;
+    const shell = opts.shell || container.closest(".oa-answer-shell") || siblingShell;
+    const textarea = opts.textarea || (qid != null ? state.textareas[qid] : state.textarea);
+    const keepEditable = !!opts.keepEditable;
+
     container.innerHTML = "";
-    container.classList.remove("hidden");
 
     const data = fb || (overallResult && overallResult.details) || {};
     const isSuccess = data.success != null ? !!data.success : !!overallResult?.success;
-    const isSequenceViolation = !isSuccess && data.sequence_matters && Array.isArray(data.found_keywords) && data.total_keywords && data.found_keywords.length === data.total_keywords;
+    const isSequenceViolation =
+      !isSuccess &&
+      data.sequence_matters &&
+      Array.isArray(data.found_keywords) &&
+      data.total_keywords &&
+      data.found_keywords.length === data.total_keywords;
 
+    const matchedQuestion = opts.qid && Array.isArray(state.questions)
+      ? state.questions.find((q) => String(q.id) === String(opts.qid))
+      : (Array.isArray(state.questions) && state.questions.length === 1 ? state.questions[0] : null);
+
+    const canonicalKeywordMap = new Map();
+    [
+      data.keywords,
+      matchedQuestion && matchedQuestion.keywords,
+      state.taskDto && state.taskDto.keywords,
+      state.taskDto && state.taskDto.task_data && state.taskDto.task_data.keywords,
+      state.taskDto && state.taskDto.task_data && state.taskDto.task_data.content && state.taskDto.task_data.content.keywords,
+    ].forEach((src) => {
+      if (!Array.isArray(src)) return;
+      src.forEach((kw) => {
+        const str = _safeText(kw).trim();
+        if (str && !canonicalKeywordMap.has(str.toLowerCase())) {
+          canonicalKeywordMap.set(str.toLowerCase(), str);
+        }
+      });
+    });
+    const restoreKeywordCase = (kw) => {
+      const str = _safeText(kw);
+      return canonicalKeywordMap.get(str.trim().toLowerCase()) || str;
+    };
+    const found = (Array.isArray(data.found_keywords) ? data.found_keywords : []).map(restoreKeywordCase);
+    const missing = (Array.isArray(data.missing_keywords) ? data.missing_keywords : []).map(restoreKeywordCase);
+    const tolMatchesRaw = Array.isArray(data.tolerance_matches) ? data.tolerance_matches : [];
+    const tolMatches = tolMatchesRaw.filter(_isNonExactToleranceMatch);
+    const tolType = _safeText(data.tolerance_type).trim().toLowerCase();
+    const hasTolerance =
+      tolMatches.length > 0 ||
+      !!data.tolerance_explanation ||
+      (!!tolType && tolType !== "exact");
+
+    if (shell) {
+      shell.classList.remove(
+        "border-border-strong",
+        "border-emerald-500",
+        "border-amber-400",
+        "border-rose-500",
+        "focus-within:border-primary",
+        "focus-within:ring-2",
+        "focus-within:ring-primary/20"
+      );
+      shell.classList.add(isSuccess ? "border-emerald-500" : found.length > 0 ? "border-amber-400" : "border-rose-500");
+
+      const prevInline = shell.querySelector(".oa-inline-evaluated-text");
+      if (prevInline) prevInline.remove();
+      const hintBar = (shell.parentElement || shell).querySelector(".oa-shell-hint-bar");
+
+      if (!keepEditable && textarea) {
+        textarea.classList.add("hidden");
+        if (hintBar) hintBar.classList.add("hidden");
+        const isSimInline = Boolean(opts.isMulti && state.displayMode !== "sequential");
+        const inlineEl = _createEl(
+          "div",
+          isSimInline
+            ? "oa-inline-evaluated-text px-3.5 py-2 text-sm leading-5 text-text-main dark:text-text-on-dark whitespace-pre-wrap"
+            : "oa-inline-evaluated-text px-4 py-3 text-sm leading-6 text-text-main dark:text-text-on-dark whitespace-pre-wrap",
+          ""
+        );
+        _buildHighlightedAnswerNodes(inlineEl, textarea.value, found, tolMatches);
+        if (typeof textarea.insertAdjacentElement === "function") {
+          textarea.insertAdjacentElement("afterend", inlineEl);
+        } else {
+          shell.appendChild(inlineEl);
+        }
+      } else if (textarea) {
+        textarea.classList.remove("hidden");
+        if (keepEditable && !isSuccess) {
+          textarea.classList.remove("resize-y");
+          textarea.classList.add("resize-none");
+          const lineCount = Math.max(1, String(textarea.value || "").split("\n").length);
+          textarea.rows = Math.min(3, lineCount);
+          textarea.style.minHeight = "40px";
+        }
+        if (hintBar) hintBar.classList.remove("hidden");
+      }
+    }
+
+    const refAnswer =
+      data.reference_answer ||
+      (state.questions && state.questions.length === 1 ? state.questions[0].reference_answer : null) ||
+      state.taskDto?.reference_answer ||
+      state.taskDto?.task_data?.reference_answer ||
+      state.taskDto?.task_data?.content?.reference_answer;
+
+    const explanationText = [
+      data.explanation,
+      overallResult && overallResult.explanation,
+      overallResult && overallResult.details && overallResult.details.explanation,
+      matchedQuestion && matchedQuestion.explanation,
+      state.taskDto && state.taskDto.explanation,
+      state.taskDto && state.taskDto.task_data && state.taskDto.task_data.explanation,
+      state.taskDto && state.taskDto.task_data && state.taskDto.task_data.content && state.taskDto.task_data.content.explanation,
+    ].find((c) => typeof c === "string" && c.trim());
+
+    const isMulti = !!opts.isMulti;
+    const needsStatusRow = isMulti || !isSuccess;
+    const hasFooterContent =
+      needsStatusRow || hasTolerance || isSequenceViolation || missing.length > 0 || !!refAnswer || !!explanationText;
+
+    if (!hasFooterContent) {
+      container.classList.add("hidden");
+      return;
+    }
+
+    container.classList.remove("hidden");
+
+    const isCompactSimMulti = isMulti && state.displayMode !== "sequential";
     const box = _createEl(
       "div",
-      `mt-3.5 rounded-xl border-2 p-4 text-xs leading-relaxed bg-surface-1 dark:bg-surface-2 shadow-sm oa-card-entry ${
-        isSuccess
-          ? "border-emerald-500 text-text-main dark:text-text-on-dark"
-          : "border-red-500 text-text-main dark:text-text-on-dark"
-      }`
+      isCompactSimMulti
+        ? "oa-inline-footer text-sm leading-5 space-y-1.5 text-text-main dark:text-text-on-dark"
+        : "oa-inline-footer text-sm leading-5 space-y-2.5 text-text-main dark:text-text-on-dark",
+      ""
     );
 
-    const statusRow = _createEl("div", `flex items-center gap-2 font-bold mb-2 text-sm ${
-      isSuccess ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"
-    }`);
-    const icon = _createEl(
-      "span",
-      `material-symbols-outlined text-[20px] ${
-        isSuccess ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
-      }`,
-      isSuccess ? "check_circle" : "cancel"
-    );
+    if (!keepEditable && found.length > 0) {
+      const legendRow = _createEl(
+        "div",
+        "oa-found-legend flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted",
+        ""
+      );
+      const swatch = _createEl(
+        "span",
+        "w-3.5 h-2.5 rounded bg-emerald-500/30 inline-block shrink-0",
+        ""
+      );
+      swatch.setAttribute("aria-hidden", "true");
+      legendRow.appendChild(swatch);
+      legendRow.appendChild(
+        _createEl("span", "", wt("openanswerui.found_highlight_legend", "Зелёным отмечены найденные ключевые понятия"))
+      );
+      box.appendChild(legendRow);
+    }
 
-    let statusText = isSuccess
-      ? wt("openanswerui.step_passed", "Ответ принят")
-      : (isSequenceViolation
+    if (needsStatusRow) {
+      const statusText = isSuccess
+        ? wt("openanswerui.step_passed", "Ответ принят")
+        : isSequenceViolation
           ? wt("openanswerui.sequence_violation", "Нарушена требуемая последовательность ключевых слов")
-          : wt("openanswerui.step_retry_hint", "В ответе отсутствуют необходимые ключевые слова"));
+          : missing.length === 1
+            ? wt("openanswerui.step_retry_hint_single", "В ответе отсутствует необходимое ключевое понятие")
+            : wt("openanswerui.step_retry_hint", "В ответе отсутствуют необходимые ключевые слова");
+      if (isMulti) {
+        const statusRow = _createEl(
+          "div",
+          `flex items-center gap-1.5 text-xs font-semibold ${
+            isSuccess ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
+          }`,
+          ""
+        );
+        const icon = _createEl(
+          "span",
+          `material-symbols-outlined text-[16px] ${
+            isSuccess ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+          }`,
+          isSuccess ? "check_circle" : "cancel"
+        );
+        statusRow.appendChild(icon);
+        statusRow.appendChild(_createEl("span", "", statusText));
+        box.appendChild(statusRow);
+      } else {
+        // Single-question mode uses subtle "error" icon (not "cancel") beside diagnostic line
+        const reasonRow = _createEl(
+          "div",
+          "flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400",
+          ""
+        );
+        const errIcon = _createEl("span", "material-symbols-outlined text-[16px] shrink-0 select-none", "error");
+        errIcon.setAttribute("aria-hidden", "true");
+        reasonRow.appendChild(errIcon);
+        reasonRow.appendChild(_createEl("span", "", statusText));
+        box.appendChild(reasonRow);
+      }
+    }
 
-    const label = _createEl("span", "", statusText);
-    statusRow.appendChild(icon);
-    statusRow.appendChild(label);
-    box.appendChild(statusRow);
-
-    // Tolerance note if applicable
-    const hasTolerance = (Array.isArray(data.tolerance_matches) && data.tolerance_matches.length > 0) ||
-                         data.tolerance_explanation ||
-                         (data.tolerance_type && data.tolerance_type !== "exact");
     if (hasTolerance) {
       const toleranceRow = _createEl(
         "div",
-        "mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+        "flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300",
+        ""
       );
-      const tolIcon = _createEl("span", "material-symbols-outlined text-[15px]", "info");
+      toleranceRow.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "info"));
       const tolMsg = data.tolerance_explanation || wt("s1.tolerance_typo", "Ответ засчитан с учётом опечатки.");
-      const tolText = _createEl("span", "", tolMsg);
-      toleranceRow.appendChild(tolIcon);
-      toleranceRow.appendChild(tolText);
+      toleranceRow.appendChild(_createEl("span", "", tolMsg));
       box.appendChild(toleranceRow);
     }
 
-    // Sequence violation note if not already shown in label
-    if (isSequenceViolation && statusText !== wt("openanswerui.sequence_violation", "Нарушена требуемая последовательность ключевых слов")) {
-      const seqRow = _createEl(
-        "div",
-        "mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
-      );
-      const seqIcon = _createEl("span", "material-symbols-outlined text-[15px]", "format_list_numbered");
-      const seqText = _createEl("span", "", wt("openanswerui.sequence_violation", "Нарушена требуемая последовательность ключевых слов"));
-      seqRow.appendChild(seqIcon);
-      seqRow.appendChild(seqText);
-      box.appendChild(seqRow);
-    }
-
-    // Keywords display
-    const found = Array.isArray(data.found_keywords) ? data.found_keywords : [];
-    const missing = Array.isArray(data.missing_keywords) ? data.missing_keywords : [];
-
-    if (found.length > 0 || missing.length > 0) {
-      const chipsRow = _createEl("div", "flex flex-wrap items-center gap-1.5 mt-2.5");
-      found.forEach((kw) => {
-        const chip = _createEl(
-          "span",
-          "inline-flex items-center gap-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-400 dark:border-emerald-600 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300 shadow-2xs",
-          `✓ ${kw}`
-        );
-        chipsRow.appendChild(chip);
-      });
+    // For editable retry questions in multi-mode, also show matched keyword chips if textarea stays visible
+    const showFoundChips = isMulti && keepEditable && found.length > 0;
+    if (showFoundChips || missing.length > 0) {
+      const chipsRow = _createEl("div", "flex flex-wrap items-center gap-1.5", "");
+      if (showFoundChips) {
+        found.forEach((kw) => {
+          chipsRow.appendChild(
+            _createEl(
+              "span",
+              "oa-kw-chip-found inline-flex items-center gap-1 rounded-md px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300",
+              `✓ ${kw}`
+            )
+          );
+        });
+      }
       missing.forEach((kw) => {
-        const chip = _createEl(
-          "span",
-          "inline-flex items-center gap-1 rounded-md bg-red-50 dark:bg-red-950/40 border border-red-400 dark:border-red-600 px-2.5 py-1 text-xs font-semibold text-red-800 dark:text-red-300 shadow-2xs",
-          `✗ ${kw}`
+        chipsRow.appendChild(
+          _createEl(
+            "span",
+            "oa-kw-chip-missing inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold text-rose-800 dark:text-rose-300",
+            kw
+          )
         );
-        chipsRow.appendChild(chip);
       });
       box.appendChild(chipsRow);
     }
 
-    // Reference answer
-    const refAnswer = data.reference_answer || (state.questions && state.questions.length === 1 ? state.questions[0].reference_answer : null) || state.taskDto?.reference_answer || state.taskDto?.task_data?.reference_answer || state.taskDto?.task_data?.content?.reference_answer;
     if (refAnswer) {
       const refEl = _createEl(
         "div",
-        "mt-3 pt-2.5 border-t border-border-subtle text-xs text-text-secondary dark:text-text-muted"
+        isCompactSimMulti
+          ? "oa-reference-callout rounded-xl px-3.5 py-2 space-y-0.5"
+          : "oa-reference-callout rounded-xl px-4 py-3 space-y-1",
+        ""
       );
-      refEl.innerHTML = `<strong class="text-text-main dark:text-text-on-dark font-semibold">${wt("openanswerui.reference_revealed", "Эталонный ответ:")}</strong> ${_safeText(refAnswer)}`;
+      refEl.setAttribute("data-openanswerui", "reference-answer");
+      const refTitle = _createEl(
+        "div",
+        "text-xs font-semibold text-emerald-800 dark:text-emerald-300",
+        wt("openanswerui.reference_revealed", "Эталонный ответ:").replace(/:\s*$/, "")
+      );
+      const refBody = _createEl(
+        "div",
+        isCompactSimMulti
+          ? "text-sm leading-5 text-text-main dark:text-text-on-dark"
+          : "text-sm leading-6 text-text-main dark:text-text-on-dark",
+        _safeText(refAnswer)
+      );
+      refEl.appendChild(refTitle);
+      refEl.appendChild(refBody);
       box.appendChild(refEl);
+    }
+
+    if (explanationText) {
+      const expEl = _createEl("div", "text-text-main dark:text-text-on-dark whitespace-pre-wrap", "");
+      const expStrong = _createEl(
+        "strong",
+        "text-text-main dark:text-text-on-dark font-semibold",
+        `${wt("openanswerui.explanation_title", "Пояснение")}: `
+      );
+      expEl.appendChild(expStrong);
+      expEl.appendChild(document.createTextNode(explanationText.trim()));
+      box.appendChild(expEl);
     }
 
     container.appendChild(box);
@@ -1607,38 +2110,59 @@
 
     if (state.isMultiQuestion && state.questions.length > 0) {
       let anyFailed = false;
+      const isSequential = state.displayMode === "sequential";
 
       state.questions.forEach((q) => {
         const qid = String(q.id);
-        const fb = questionsFeedback[qid];
+        const fb = questionsFeedback[qid] || (isSequential && state.questions.length === 1 ? details : null);
         const container = state.feedbackContainers[qid];
 
         if (!container) return;
-        _renderFeedbackCard(container, fb, result);
-
         const isSuccess = fb ? !!fb.success : !!result.success;
         if (!isSuccess) anyFailed = true;
 
-        // Smart Partial Retry: lock passed questions, keep failed editable
-        if (isSuccess) {
+        // In sequential mode every submitted step is locked immediately;
+        // in simultaneous mode keep failed questions editable for smart partial retry.
+        const shouldKeepEditable = !isSequential && !isSuccess;
+        if (!shouldKeepEditable) {
           _setInputLocked(true, qid);
+          if (isSequential) {
+            state.stepLocked[qid] = true;
+          }
         } else {
           _setInputLocked(false, qid);
         }
+
+        _renderInlineShellFeedback(container, fb, result, {
+          qid,
+          shell: state.answerShells[qid] || container.closest(".oa-answer-shell"),
+          textarea: state.textareas[qid],
+          keepEditable: shouldKeepEditable,
+          isMulti: true,
+        });
       });
 
-      if (!anyFailed || result.success) {
+      if (isSequential || !anyFailed || result.success) {
         _setInputLocked(true);
       }
     } else {
       _setInputLocked(true);
-      if (!state.singleFeedbackContainer && (state.card || state.root)) {
-        const parent = state.card || state.root;
-        state.singleFeedbackContainer = _createEl("div", "oa-single-feedback-container hidden mt-4", "");
-        parent.appendChild(state.singleFeedbackContainer);
+      const shell = state.answerShell || (state.textarea && state.textarea.closest ? state.textarea.closest(".oa-answer-shell") : null);
+      if (!state.singleFeedbackContainer && (shell || state.card || state.root)) {
+        state.singleFeedbackContainer = _createEl("div", "oa-single-feedback-container hidden", "");
+        if (shell && typeof shell.insertAdjacentElement === "function") {
+          shell.insertAdjacentElement("afterend", state.singleFeedbackContainer);
+        } else {
+          (state.card || state.root).appendChild(state.singleFeedbackContainer);
+        }
       }
       if (state.singleFeedbackContainer) {
-        _renderFeedbackCard(state.singleFeedbackContainer, null, result);
+        _renderInlineShellFeedback(state.singleFeedbackContainer, null, result, {
+          shell,
+          textarea: state.textarea,
+          keepEditable: false,
+          isMulti: false,
+        });
       }
     }
     _syncCheckButtonState();
@@ -1678,6 +2202,7 @@
             state.stepAnswers[qid] = val;
             if (state.textareas[qid]) {
               state.textareas[qid].value = val;
+              _resetShellVisualState(state.answerShells[qid], state.textareas[qid]);
             }
           }
         });
@@ -1694,6 +2219,7 @@
       const answer = draft.answer != null ? String(draft.answer) : "";
       if (state.textarea) {
         _setInputLocked(false);
+        _resetShellVisualState(state.answerShell, state.textarea);
         state.textarea.value = answer;
         _syncCheckButtonState();
       }
@@ -1707,6 +2233,8 @@
     state.container = null;
     state.root = null;
     state.textarea = null;
+    state.answerShell = null;
+    state.answerShells = {};
     state.counter = null;
     state.maxLength = null;
     state.isLocked = false;
@@ -1721,6 +2249,10 @@
     state.singleFeedbackContainer = null;
     state.stepCards = {};
     state.stepAnswers = {};
+    state.stepResults = {};
+    state.stepLocked = {};
+    state.retryContextSteps = [];
+    state.originalTotalSteps = null;
   };
 
   global.OpenAnswerUI = OpenAnswerUI;

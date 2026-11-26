@@ -63,6 +63,7 @@
         handleResumeConfirm,
         handleDiscardSession,
         initTestSubmitGuard,
+        initKeyboardControls,
         initUiStateAutosave,
         refreshCheckButtonState,
         initBeforeUnloadGuard,
@@ -647,7 +648,30 @@
                 typeof consumePendingUnloadPauseMarker === 'function'
                     ? consumePendingUnloadPauseMarker(sessionId)
                     : false;
-            let { status, data } = await api.getCurrentTask(sessionId);
+
+            let prefetchedTaskResp = null;
+            if (!pendingUnloadPauseRestore && typeof window !== 'undefined' && window.sessionStorage) {
+                try {
+                    const cacheKey = `actra_s1_prefetched_task_v1:${sessionId}`;
+                    const rawCache = window.sessionStorage.getItem(cacheKey);
+                    if (rawCache) {
+                        window.sessionStorage.removeItem(cacheKey);
+                        const parsed = JSON.parse(rawCache);
+                        if (
+                            parsed &&
+                            parsed.payload &&
+                            parsed.payload.ok === true &&
+                            parsed.payload.task &&
+                            !parsed.payload.paused &&
+                            (!parsed.ts || (Date.now() - Number(parsed.ts)) <= 15000)
+                        ) {
+                            prefetchedTaskResp = { status: 200, data: parsed.payload };
+                        }
+                    }
+                } catch (cacheErr) { /* fallback to network */ }
+            }
+
+            let { status, data } = prefetchedTaskResp || (await api.getCurrentTask(sessionId));
 
             if (status === 404) {
                 showStatus(wt('s1.err_session_not_found', 'Сессия не найдена'), 'error');
@@ -849,6 +873,10 @@
             initTestSubmitGuard();
         } else {
             syncCheckButtonState();
+        }
+
+        if (typeof initKeyboardControls === 'function') {
+            initKeyboardControls();
         }
 
         if (typeof initBeforeUnloadGuard === 'function') {

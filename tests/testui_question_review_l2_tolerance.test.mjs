@@ -104,5 +104,38 @@ describe("TestUI L2 review tolerance feedback", () => {
 
     expect(main.textContent).toContain("Верно");
     expect(main.textContent).not.toContain("опечат");
+    expect(main.querySelector('[data-testui="l2-badge-caveat"]')).toBeNull();
+  });
+
+  it("renders a two-tone segmented badge with amber caveat segment on typo acceptance", () => {
+    const main = document.createElement("div");
+    document.body.appendChild(main);
+    const state = {
+      questions: [{ id: "q1", text: "Введите термин", index: 0 }],
+      rawQuestions: [{ type: "open_answer", content: { reference_answer: "Митоз" } }],
+      currentIndex: 0,
+      answers: { q1: "Митаз" },
+      selections: { q1: true },
+      questionResults: {
+        q1: {
+          status: "correct",
+          tolerance_type: "typo",
+          details: { reference_answer: "Митоз" },
+        },
+      },
+      flags: {},
+      isOpenMode: true,
+      mode: "review",
+    };
+    const renderer = window.TestUIQuestion.createQuestionRenderer(state, main);
+    renderer.renderQuestionView();
+
+    const badge = main.querySelector("#l2-status-badge");
+    expect(badge).toBeTruthy();
+    expect(badge.textContent).toBe("Верно (опечатка)");
+    const caveat = badge.querySelector('[data-testui="l2-badge-caveat"]');
+    expect(caveat).toBeTruthy();
+    expect(caveat.className).toContain("bg-amber-100");
+    expect(caveat.textContent).toContain("опечатка");
   });
 });

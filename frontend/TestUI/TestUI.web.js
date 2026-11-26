@@ -144,7 +144,6 @@ const TestUI = (function () {
           selections: {},
           answers: {},
           isOpenMode,
-          flags: {},
           // Индексы посещённых вопросов (для sidebar: Visited/Not visited)
           visitedIndices: { 0: true },
           mode: "answering",
@@ -272,27 +271,116 @@ const TestUI = (function () {
 
       const sidebarCard = document.createElement("div");
       sidebarCard.className =
-        "sticky top-0 h-fit overflow-hidden rounded-2xl border border-border-strong bg-surface-2 p-5 shadow-sm dark:border-border-strong dark:bg-surface-2";
+        "sticky top-0 h-fit overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 p-5 shadow-sm dark:border-border-strong dark:bg-surface-2";
 
       const sidebarHeader = document.createElement("div");
-      sidebarHeader.className = "mb-4 flex items-center justify-between gap-3";
+      sidebarHeader.className = "mb-3.5 flex items-center justify-between gap-3";
       const sidebarTitle = document.createElement("h3");
       sidebarTitle.className =
-        "text-lg font-bold tracking-tight text-text-main dark:text-text-on-dark";
+        "text-base font-bold tracking-tight text-text-main dark:text-text-on-dark";
       sidebarTitle.textContent = wt('testui_q.questions_title', 'Вопросы');
+      const sidebarProgress = document.createElement("span");
+      sidebarProgress.id = "testui-sidebar-progress";
+      sidebarProgress.className =
+        "text-xs font-semibold tabular-nums text-text-secondary dark:text-text-muted";
       sidebarHeader.appendChild(sidebarTitle);
-
-      const sidebarMeta = document.createElement("span");
-      sidebarMeta.className =
-        "inline-flex items-center rounded-full border border-border-strong bg-surface-1 px-2.5 py-1 text-[11px] font-semibold tracking-[0.04em] text-text-secondary dark:border-border-strong dark:bg-surface-1 dark:text-text-secondary";
-      sidebarMeta.textContent = `${state.questions.length || 0}`;
-      sidebarHeader.appendChild(sidebarMeta);
+      sidebarHeader.appendChild(sidebarProgress);
       sidebarCard.appendChild(sidebarHeader);
 
       list = document.createElement("ol");
       list.className = "grid grid-cols-5 gap-2.5";
       sidebarCard.appendChild(list);
       sidebar.appendChild(sidebarCard);
+
+      // Legend lives inside a collapsible <details> below a hairline divider (clean sidebar on 10th session)
+      if (state.questions.length > 1) {
+        const legend = document.createElement("details");
+        legend.dataset.testui = "sidebar-legend";
+        legend.className =
+          "group mt-4 pt-3.5 border-t border-border-subtle text-xs text-text-main dark:text-text-on-dark";
+
+        const legendTitle = document.createElement("summary");
+        legendTitle.className =
+          "flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold text-text-secondary hover:text-text-main dark:text-text-secondary dark:hover:text-text-on-dark select-none";
+        const legendTitleText = document.createElement("span");
+        legendTitleText.textContent = wt('testui_q.legend_title', 'Обозначения');
+        const legendChevron = document.createElement("span");
+        legendChevron.className =
+          "material-symbols-outlined text-[16px] text-text-muted transition-transform group-open:rotate-180";
+        legendChevron.setAttribute("aria-hidden", "true");
+        legendChevron.textContent = "expand_more";
+        legendTitle.appendChild(legendTitleText);
+        legendTitle.appendChild(legendChevron);
+        legend.appendChild(legendTitle);
+
+        const legendGrid = document.createElement("div");
+        legendGrid.className = "mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2";
+
+        function legendItem(boxClass, text) {
+          const row = document.createElement("div");
+          row.className =
+            "flex items-center gap-2 text-xs font-medium text-text-secondary dark:text-text-secondary min-w-0";
+          const box = document.createElement("div");
+          box.className = `${boxClass} shrink-0`;
+          const label = document.createElement("span");
+          label.className = "whitespace-nowrap";
+          label.textContent = text;
+          row.appendChild(box);
+          row.appendChild(label);
+          return row;
+        }
+
+        legendGrid.appendChild(
+          legendItem(
+            "size-3.5 rounded-sm border-2 border-primary bg-surface-1",
+            wt('testui_q.legend_current', 'Текущий')
+          )
+        );
+        legendGrid.appendChild(
+          legendItem(
+            "size-3.5 rounded-sm bg-primary",
+            wt('testui_q.legend_answered', 'Отвечен')
+          )
+        );
+        legendGrid.appendChild(
+          legendItem(
+            "size-3.5 rounded-sm border border-border-strong bg-surface-2 dark:border-border-strong dark:bg-surface-2",
+            wt('testui_q.legend_visited', 'Посещён')
+          )
+        );
+        legendGrid.appendChild(
+          legendItem(
+            "size-3.5 rounded-sm border border-dashed border-border-strong bg-transparent dark:border-border-strong dark:bg-transparent",
+            wt('testui_q.legend_not_visited', 'Не посещён')
+          )
+        );
+        const legendCorrectEl = legendItem(
+          "size-3.5 rounded-sm border-2 border-success bg-success-light",
+          wt('testui_q.legend_correct', 'Верный ответ')
+        );
+        legendCorrectEl.setAttribute("data-testui-legend", "review");
+        legendCorrectEl.classList.add("hidden");
+        legendGrid.appendChild(legendCorrectEl);
+
+        const legendIncorrectEl = legendItem(
+          "size-3.5 rounded-sm border-2 border-error bg-error-light",
+          wt('testui_q.legend_incorrect', 'Неверный ответ')
+        );
+        legendIncorrectEl.setAttribute("data-testui-legend", "review");
+        legendIncorrectEl.classList.add("hidden");
+        legendGrid.appendChild(legendIncorrectEl);
+
+        const legendPendingEl = legendItem(
+          "size-3.5 rounded-sm border-2 border-amber-500 bg-warning-lighter",
+          wt('testui_q.legend_pending', 'Требует ответа')
+        );
+        legendPendingEl.setAttribute("data-testui-legend", "pending");
+        legendPendingEl.classList.add("hidden");
+        legendGrid.appendChild(legendPendingEl);
+
+        legend.appendChild(legendGrid);
+        sidebarCard.appendChild(legend);
+      }
 
       // DEF-12: When test has only 1 question, hide redundant sidebar to reclaim 33% workspace width
       if (Array.isArray(state.questions) && state.questions.length <= 1) {
@@ -305,7 +393,39 @@ const TestUI = (function () {
       root.appendChild(sidebar);
     }
 
+    function updateSidebarProgressLabel() {
+      const progress = buildAnswerProgressFromState(state);
+      const countEl = sidebar ? sidebar.querySelector("#testui-sidebar-progress") : null;
+      if (countEl && progress.totalQuestions > 1) {
+        countEl.textContent = wt('testui_q.answered_progress', 'Отвечено: {answered}/{total}')
+          .replace('{answered}', progress.answeredCount)
+          .replace('{total}', progress.totalQuestions);
+      }
+    }
+
     function renderQuestionSidebarC1() {
+      if (sidebar) {
+        const isReview = state.mode === "review";
+        sidebar.querySelectorAll('[data-testui-legend="review"]').forEach((el) => {
+          el.classList.toggle("hidden", !isReview);
+        });
+      }
+
+      const legendPendingEl = sidebar ? sidebar.querySelector('[data-testui-legend="pending"]') : null;
+      if (legendPendingEl) {
+        const pendingIds = Array.isArray(state.pendingUnansweredQuestionIds)
+          ? state.pendingUnansweredQuestionIds
+          : [];
+        const hasPendingUnanswered =
+          state.mode !== "review" &&
+          pendingIds.some((questionId) =>
+            state.questions.some((q) => String(q.id) === String(questionId) && !state.selections[q.id])
+          );
+        legendPendingEl.classList.toggle("hidden", !hasPendingUnanswered);
+      }
+
+      updateSidebarProgressLabel();
+
       const sidebarModule =
         (typeof TestUISidebar !== "undefined" && TestUISidebar) || null;
 
@@ -346,28 +466,40 @@ const TestUI = (function () {
         );
         const isPendingUnanswered =
           !isAnswered && pendingUnansweredIds.has(String(q.id));
-        const isFlagged = !!state.flags[q.id];
         const qr = state.questionResults && state.questionResults[q.id];
         const status = qr && qr.status;
 
         let baseClass =
           "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-border-strong bg-surface-2 text-xs font-semibold text-text-main cursor-pointer select-none transition-colors dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark ";
 
-        if (isPendingUnanswered && !status) {
+        if (isPendingUnanswered && isCurrent && !status) {
+          baseClass =
+            "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-warning-light bg-warning-lighter text-warning-darker text-xs font-semibold cursor-pointer select-none ring-2 ring-offset-2 ring-offset-surface-1 ring-primary/40 shadow-sm transition-colors";
+        } else if (isPendingUnanswered && !status) {
           baseClass =
             "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-warning-light bg-warning-lighter text-warning-darker text-xs font-semibold cursor-pointer select-none shadow-sm transition-colors";
-        } else if (isCurrent && !status) {
+        } else if (isAnswered && isCurrent && !status) {
           baseClass =
-            "relative flex items-center justify-center size-9 md:size-10 rounded-lg bg-primary text-primary-fg text-xs font-semibold cursor-pointer select-none shadow-sm transition-colors";
+            "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-primary bg-primary text-primary-fg text-xs font-semibold cursor-pointer select-none ring-2 ring-offset-2 ring-offset-surface-1 ring-primary/40 shadow-sm transition-colors";
         } else if (!status && isAnswered) {
           baseClass =
-            "relative flex items-center justify-center size-9 md:size-10 rounded-lg bg-primary text-primary-fg text-xs font-semibold cursor-pointer select-none transition-colors";
+            "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-primary bg-primary text-primary-fg text-xs font-semibold cursor-pointer select-none transition-colors";
+        } else if (isCurrent && !status) {
+          baseClass =
+            "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-primary bg-surface-1 text-primary text-xs font-semibold cursor-pointer select-none ring-2 ring-offset-2 ring-offset-surface-1 ring-primary/30 shadow-sm transition-colors";
         } else if (!status && !isAnswered) {
           baseClass +=
             "bg-surface-2 hover:bg-surface-2 dark:bg-surface-2 dark:hover:bg-bg-hover ";
         }
 
         if (state.mode === "review" && status) {
+          baseClass = baseClass
+            .replace(/\bborder-border-strong\b/g, "")
+            .replace(/\bbg-surface-2\b/g, "")
+            .replace(/\bdark:border-border-strong\b/g, "")
+            .replace(/\bdark:bg-surface-2\b/g, "")
+            .replace(/\btext-text-main\b/g, "")
+            .replace(/\bdark:text-text-on-dark\b/g, "") + " ";
           if (status === "correct") {
             baseClass +=
               "border-2 border-success bg-success-light dark:bg-success-light text-success-text dark:text-success-light ";
@@ -383,23 +515,15 @@ const TestUI = (function () {
         item.className = baseClass.trim();
 
         const label = document.createElement("span");
-        label.className = "inline-flex h-5 w-5 items-center justify-center text-[11px]";
+        label.className = "inline-flex h-5 w-5 items-center justify-center text-xs";
         label.textContent = String(idx + 1);
         item.appendChild(label);
 
-        if (isAnswered) {
+        if (isAnswered && state.mode !== "review") {
           const mark = document.createElement("span");
-          mark.className = "text-[10px] text-success dark:text-success";
+          mark.className = "text-xs text-success dark:text-success";
           mark.textContent = "✔";
           item.appendChild(mark);
-        }
-
-        if (isFlagged) {
-          const flag = document.createElement("span");
-          flag.className =
-            "ml-1 text-[11px] text-warning dark:text-warning-light";
-          flag.textContent = "⚑";
-          item.appendChild(flag);
         }
 
         item.addEventListener("click", () => {
@@ -424,7 +548,7 @@ const TestUI = (function () {
       title.className =
         "text-sm font-semibold tracking-tight text-text-main dark:text-text-on-dark";
       const meta = document.createElement("div");
-      meta.className = "text-[11px] font-medium tracking-[0.02em] text-text-muted dark:text-text-muted";
+      meta.className = "text-xs font-medium tracking-[0.02em] text-text-muted dark:text-text-muted";
 
       let currentQuestionId = null;
       let currentMeta = null;
@@ -449,35 +573,6 @@ const TestUI = (function () {
       headerInfo.appendChild(meta);
       header.appendChild(headerInfo);
 
-      // Кнопка-флаг для пометки вопроса
-      const flagButton = document.createElement("button");
-      flagButton.type = "button";
-      flagButton.className =
-        "inline-flex items-center gap-1 rounded-full border border-warning-light px-2.5 py-1 text-[11px] font-medium text-warning-text shadow-sm hover:bg-warning-lighter dark:border-warning dark:text-warning dark:hover:bg-warning-light disabled:opacity-60";
-      const flagSpan = document.createElement("span");
-      flagSpan.textContent = "⚑";
-      const flagLabel = document.createElement("span");
-      flagLabel.textContent = wt('testui_q.flag_button', 'Пометить');
-      flagButton.appendChild(flagSpan);
-      flagButton.appendChild(flagLabel);
-
-      if (!currentQuestionId) {
-        flagButton.disabled = true;
-      } else {
-        const flagged = !!state.flags[currentQuestionId];
-        if (flagged) {
-          flagButton.className +=
-            " bg-warning-lighter dark:bg-warning-light border-warning text-warning-dark dark:text-warning-light";
-        }
-        flagButton.addEventListener("click", () => {
-          state.flags[currentQuestionId] = !flagged;
-          renderQuestionSidebarC1();
-          renderQuestionViewC2C3C4();
-        });
-      }
-
-      header.appendChild(flagButton);
-
       return { header, currentMeta };
     }
 
@@ -493,6 +588,9 @@ const TestUI = (function () {
       }
 
       // Fallback на инлайн-реализацию, если модуль вопроса не подключен
+      if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.reclaimActionBar === "function") {
+        window.TaskRenderer.reclaimActionBar();
+      }
       main.innerHTML = "";
 
       const { header, currentMeta } = renderQuestionHeaderC2();
@@ -500,6 +598,9 @@ const TestUI = (function () {
 
       main.appendChild(header);
       main.appendChild(body);
+      if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.syncActionBarHost === "function") {
+        window.TaskRenderer.syncActionBarHost();
+      }
     }
 
     // Делаем внутренние функции перерисовки доступными через state,
@@ -507,6 +608,7 @@ const TestUI = (function () {
     // после изменения ответов или навигации стрелками.
     state._rerenderSidebar = renderQuestionSidebarC1;
     state._syncSidebarQuestion = function syncSidebarQuestion(questionIndex) {
+      updateSidebarProgressLabel();
       const sidebarModule =
         (typeof TestUISidebar !== "undefined" && TestUISidebar) || null;
       if (
@@ -530,81 +632,8 @@ const TestUI = (function () {
     renderQuestionViewC2C3C4();
     emitAnswerStateChanged();
 
-    // Legend и дополнительная панель создаём только во fallback-режиме без кастомного layout.
-    if (!usingCustomLayout && state.questions.length > 1) {
-      const legend = document.createElement("div");
-      legend.className =
-        "mt-4 rounded-2xl border border-border-strong bg-surface-2 px-3 py-3 text-[11px] text-text-main shadow-sm dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark";
-
-      const legendTitle = document.createElement("div");
-      legendTitle.className =
-        "mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-secondary dark:text-text-secondary";
-      legendTitle.textContent = wt('testui_q.legend_title', 'Обозначения');
-      legend.appendChild(legendTitle);
-
-      const legendGrid = document.createElement("div");
-      legendGrid.className = "grid grid-cols-2 gap-2";
-
-      function legendItem(boxClass, text) {
-        const row = document.createElement("div");
-        row.className =
-          "flex items-center gap-2 rounded-xl border border-border-strong bg-surface-1 px-2.5 py-2 text-[11px] font-medium text-text-secondary dark:border-border-strong dark:bg-surface-1 dark:text-text-secondary";
-        const box = document.createElement("div");
-        box.className = `${boxClass} task-chip`;
-        const label = document.createElement("span");
-        label.textContent = text;
-        row.appendChild(box);
-        row.appendChild(label);
-        return row;
-      }
-
-      legendGrid.appendChild(
-        legendItem(
-          "size-3 rounded-md bg-success",
-          wt('testui_q.legend_correct', 'Верный ответ')
-        )
-      );
-      legendGrid.appendChild(
-        legendItem(
-          "size-3 rounded-md bg-error",
-          wt('testui_q.legend_incorrect', 'Неверный ответ')
-        )
-      );
-      legendGrid.appendChild(
-        legendItem(
-          "size-3 rounded-md bg-primary", wt('testui_q.legend_answered', 'Отвечен')
-        )
-      );
-      legendGrid.appendChild(
-        legendItem(
-          "size-3 rounded-md border border-border-strong bg-surface-2 dark:border-border-strong dark:bg-surface-2",
-          wt('testui_q.legend_visited', 'Посещен')
-        )
-      );
-      legendGrid.appendChild(
-        legendItem(
-          "size-3 rounded-md border border-dashed border-border-strong bg-transparent dark:border-border-strong dark:bg-transparent",
-          wt('testui_q.legend_not_visited', 'Не посещен')
-        )
-      );
-
-      const flagRow = document.createElement("div");
-      flagRow.className =
-        "flex items-center gap-2 rounded-xl border border-border-strong bg-surface-1 px-2.5 py-2 text-[11px] font-medium text-text-secondary dark:border-border-strong dark:bg-surface-1 dark:text-text-secondary";
-      const flagIcon = document.createElement("span");
-      flagIcon.className =
-        "material-symbols-outlined text-warning dark:text-warning text-base";
-      flagIcon.textContent = "flag";
-      const flagLabel = document.createElement("span");
-      flagLabel.textContent = wt('testui_q.legend_flagged', 'Отмечен');
-      flagRow.appendChild(flagIcon);
-      flagRow.appendChild(flagLabel);
-      legendGrid.appendChild(flagRow);
-
-      legend.appendChild(legendGrid);
-
+    if (!usingCustomLayout) {
       root.appendChild(main);
-      sidebar.appendChild(legend);
       root.appendChild(sidebar);
     }
 
@@ -967,6 +996,31 @@ const TestUI = (function () {
         state.pendingUnansweredQuestionIds = Array.isArray(questionIds)
           ? questionIds.map((questionId) => String(questionId))
           : [];
+        if (state.pendingUnansweredQuestionIds.length > 0 && Array.isArray(state.questions)) {
+          const firstUnansweredId = state.pendingUnansweredQuestionIds[0];
+          const currentQ = state.questions[state.currentIndex];
+          const currentIsUnanswered =
+            currentQ && state.pendingUnansweredQuestionIds.includes(String(currentQ.id));
+          if (!currentIsUnanswered) {
+            const targetIdx = state.questions.findIndex(
+              (q) => String(q.id) === firstUnansweredId
+            );
+            if (targetIdx >= 0) {
+              state.currentIndex = targetIdx;
+              state.visitedIndices = state.visitedIndices || {};
+              state.visitedIndices[targetIdx] = true;
+              renderQuestionViewC2C3C4();
+              emitCurrentQuestionChanged();
+            }
+          }
+          try {
+            if (main && typeof main.scrollIntoView === "function") {
+              main.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+            }
+          } catch (_) {
+            // ignore scroll errors
+          }
+        }
         renderQuestionSidebarC1();
       },
       clearPendingUnansweredQuestionIds() {

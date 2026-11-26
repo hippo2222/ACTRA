@@ -11,6 +11,57 @@
     return v !== key ? v : fallback;
   }
 
+  function _getCurrentUiLocale() {
+    try {
+      if (window.i18n && typeof window.i18n.getLocale === "function") {
+        return String(window.i18n.getLocale() || "ru").toLowerCase();
+      }
+    } catch (e) {
+      // ignore
+    }
+    try {
+      return String(document.documentElement.lang || "ru").toLowerCase();
+    } catch (e) {
+      return "ru";
+    }
+  }
+
+  function _getClickWordForm(n) {
+    const num = Math.abs(Math.trunc(Number(n) || 0));
+    const locale = _getCurrentUiLocale();
+    if (locale.startsWith("en")) {
+      return num === 1 ? wt("clickui.click_word_one", "click") : wt("clickui.click_word_many", "clicks");
+    }
+    const mod100 = num % 100;
+    const mod10 = num % 10;
+    if (mod10 === 1 && mod100 !== 11) {
+      return wt("clickui.click_word_one", "клик");
+    }
+    if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) {
+      return wt("clickui.click_word_few", "клика");
+    }
+    return wt("clickui.click_word_many", "кликов");
+  }
+
+  function _formatClicksProgressHtml(done, total) {
+    const word = _getClickWordForm(done);
+    if (total > 0) {
+      return wt(
+        "clickui.progress_clicks_limit_plural",
+        '<span class="font-semibold text-text-main dark:text-text-on-dark">Сделано {done} {word} из {total}.</span>'
+      )
+        .replace("{done}", done)
+        .replace("{word}", word)
+        .replace("{total}", total);
+    }
+    return wt(
+      "clickui.progress_clicks_plural",
+      '<span class="font-semibold text-text-main dark:text-text-on-dark">Сделано {done} {word}.</span>'
+    )
+      .replace("{done}", done)
+      .replace("{word}", word);
+  }
+
   const CLICKUI_BUILD_ID = "2025-12-18T20:52:00Z";
   try {
     if (global && global.console && typeof global.console.log === "function") {
@@ -134,13 +185,13 @@
   }
 
   const TARGET_COLOR_PALETTE = [
-    { varName: "--color-primary", fallback: "#2563eb" },
-    { varName: "--color-error", fallback: "#dc2626" },
-    { varName: "--color-success", fallback: "#16a34a" },
-    { varName: "--color-accent", fallback: "#9333ea" },
-    { varName: "--color-warning", fallback: "#ea580c" },
-    { varName: "--color-info", fallback: "#0d9488" },
-    { varName: "--color-secondary", fallback: "#c026d3" },
+    { varName: "--color-primary", fallback: "#1d4ed8" },
+    { varName: "--color-target-cyan", fallback: "#0284c7" },
+    { varName: "--color-target-violet", fallback: "#7c3aed" },
+    { varName: "--color-target-teal", fallback: "#0f766e" },
+    { varName: "--color-warning", fallback: "#b45309" },
+    { varName: "--color-target-berry", fallback: "#be185d" },
+    { varName: "--color-text-secondary", fallback: "#475569" },
   ];
 
   function _assignTargetColors(taskDto) {
@@ -323,7 +374,7 @@
         }
         if (statusPill) {
           statusPill.className =
-            "inline-flex items-center rounded-full border border-success-light bg-success-lighter px-2 py-0.5 text-[11px] font-semibold text-success-text";
+            "inline-flex items-center rounded-full border border-success-light bg-success-lighter px-2 py-0.5 text-xs leading-4 font-semibold text-success-text";
           statusPill.textContent = wt("clickui.status_found", "Найдена");
         }
       } else {
@@ -335,7 +386,7 @@
           }
           if (statusPill) {
             statusPill.className =
-              "inline-flex items-center rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-[11px] font-semibold text-error-text";
+              "inline-flex items-center rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-xs leading-4 font-semibold text-error-text";
             statusPill.textContent = wt("clickui.status_check", "Проверь");
           }
         }
@@ -778,7 +829,7 @@
     if (!actions.length) {
       const empty = _createEl(
         "div",
-        "flex items-start gap-2.5 rounded-xl border border-dashed border-border-strong bg-surface-1/70 px-3 py-2.5 dark:border-border-strong dark:bg-surface-1/40",
+        "flex items-start gap-2.5 rounded-xl bg-surface-2/60 px-3 py-2.5 dark:bg-surface-2/70",
         ""
       );
       const emptyIcon = _createEl(
@@ -788,7 +839,7 @@
       );
       const emptyText = _createEl(
         "div",
-        "text-[12px] leading-5 text-text-secondary dark:text-text-secondary",
+        "text-xs leading-5 text-text-secondary dark:text-text-secondary",
         wt("clickui.no_actions_yet", "Пока нет действий. Первые клики, контуры и штрихи появятся здесь автоматически.")
       );
       empty.appendChild(emptyIcon);
@@ -802,7 +853,7 @@
       const accentColor = _getActionDisplayColor(state.taskDto, action.kind, action.index);
       const row = document.createElement("div");
       row.className =
-        "task-chip flex w-full items-start gap-2.5 rounded-xl border border-border-strong bg-surface-1 px-3 py-2.5 text-left shadow-sm dark:border-border-strong dark:bg-surface-1";
+        "task-chip flex w-full items-start gap-2.5 rounded-xl bg-surface-2/65 px-3 py-2.5 text-left dark:bg-surface-2/75";
       row.setAttribute("data-clickui", "user-action-row");
       row.setAttribute("data-clickui-action-key", action.key);
       row.setAttribute("data-clickui-panel-row", "action");
@@ -823,7 +874,7 @@
 
       const badge = _createEl(
         "div",
-        "task-chip flex size-8 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold shadow-sm",
+        "task-chip flex size-8 shrink-0 items-center justify-center rounded-full border text-xs leading-4 font-bold shadow-sm",
         String(action.index + 1)
       );
       badge.style.backgroundColor = accentColor;
@@ -835,12 +886,12 @@
       const titleRow = _createEl("div", "flex items-start justify-between gap-2", "");
       const title = _createEl(
         "div",
-        "text-[13px] font-semibold leading-5 text-text-main dark:text-text-on-dark",
+        "text-sm font-semibold leading-5 text-text-main dark:text-text-on-dark",
         action.title
       );
       const status = _createEl(
         "div",
-        "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em]",
+        "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs leading-4 font-semibold",
         description.statusText
       );
       if (description.tone === "success") {
@@ -859,7 +910,7 @@
 
       const detail = _createEl(
         "div",
-        "mt-1 text-[12px] leading-5 text-text-secondary dark:text-text-secondary",
+        "mt-1 text-xs leading-5 text-text-secondary dark:text-text-secondary",
         description.detailText
       );
       body.appendChild(titleRow);
@@ -879,15 +930,15 @@
     // Panel card: same border-2 style as targets panel for visual consistency
     const section = _createEl(
       "div",
-      "shrink-0 flex flex-col overflow-hidden rounded-2xl border-2 border-border-strong bg-surface-2 shadow-sm dark:border-border-strong dark:bg-surface-2",
+      "shrink-0 flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1",
       ""
     );
     section.setAttribute("data-clickui", "user-actions-section");
 
-    // Header: px-5 py-4 — same rhythm as targets panel header
+    // Header: px-4 py-3 — same rhythm as targets panel header
     const header = _createEl(
       "div",
-      "flex items-center gap-3 border-b border-border-strong bg-surface-1 px-4 py-3 dark:border-border-strong",
+      "flex items-center gap-3 border-b border-border-subtle bg-surface-1 px-4 py-3 dark:border-border-strong",
       ""
     );
     const headerIcon = _createEl(
@@ -899,14 +950,14 @@
     titleWrap.appendChild(
       _createEl(
         "div",
-        "text-[12px] font-bold uppercase tracking-[0.08em] text-text-main dark:text-text-on-dark",
+        "text-xs leading-4 font-semibold text-text-main dark:text-text-on-dark",
         wt("clickui.your_actions", "Ваши действия")
       )
     );
     titleWrap.appendChild(
       _createEl(
         "div",
-        "mt-1 text-[12px] leading-5 text-text-secondary dark:text-text-secondary",
+        "mt-1 text-xs leading-5 text-text-secondary dark:text-text-secondary",
         wt("clickui.your_actions_desc", "Что вы сделали и результат системной проверки.")
       )
     );
@@ -1117,8 +1168,8 @@
     if (targetIdx !== null) {
       return _getTargetColor(targetIdx);
     }
-    if (kind === "polygon") return _getThemeColor("--color-success", "#22c55e");
-    if (kind === "line") return _getThemeColor("--color-primary", "#1349ec");
+    if (kind === "polygon") return _getThemeColor("--color-precheck-contour", "#0369a1");
+    if (kind === "line") return _getThemeColor("--color-precheck-line", "#3730a3");
     return _getThemeColor("--color-accent-strong", "#d97706");
   }
 
@@ -1333,13 +1384,13 @@
       : wt("clickui.targets_to_find", "Цели для поиска");
     const title = _createEl(
       "h3",
-      "text-sm font-semibold text-text-main dark:text-text-on-dark",
+      "text-base leading-6 font-bold text-text-main dark:text-text-on-dark",
       targetsTitle
     );
     title.setAttribute("data-i18n", targetsTitleKey);
     const subtitle = _createEl(
       "p",
-      "mt-1 text-xs leading-relaxed text-text-main dark:text-text-on-dark",
+      "mt-1 text-xs leading-5 text-text-main dark:text-text-on-dark",
       _buildTargetsInstruction(taskDto, targets)
     );
     header.appendChild(title);
@@ -1359,7 +1410,7 @@
     );
     const progressFill = _createEl(
       "div",
-      "task-chip h-2 rounded-full bg-primary transition-all duration-200",
+      "task-chip h-2 rounded-full bg-primary transition-opacity duration-200",
       ""
     );
     progressTrack.appendChild(progressFill);
@@ -1430,12 +1481,12 @@
     const labelsControls = _createEl("div", "flex flex-col gap-2", "");
     const labelsTitle = _createEl(
       "div",
-      "text-xs font-semibold uppercase tracking-wide text-text-main dark:text-text-on-dark",
+      "text-xs font-semibold text-text-main dark:text-text-on-dark",
       wt("clickui.labels_title", "Подписи")
     );
     labelsControls.appendChild(labelsTitle);
 
-    const labelsButtons = _createEl("div", "flex gap-2 rounded-xl border border-border-subtle bg-surface-1 p-1", "");
+    const labelsButtons = _createEl("div", "flex gap-2 rounded-xl bg-surface-1/80 p-1 dark:bg-surface-1/70", "");
     const labelModes = [
       { key: "off", label: wt("clickui.labels_hide", "Скрыть") },
       { key: "compact", label: wt("clickui.labels_compact", "Компактно") },
@@ -1445,7 +1496,7 @@
       btn.type = "button";
       btn.textContent = mode.label;
       btn.className =
-        "task-chip flex-1 rounded-lg border border-border-strong bg-surface-2 px-3 py-1.5 text-xs font-semibold text-text-main shadow-sm transition-colors hover:bg-bg-hover focus:outline-none focus:ring-2 focus:ring-primary-light dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark";
+        "task-chip flex-1 rounded-lg bg-surface-2 px-3 py-1.5 text-xs leading-4 font-semibold text-text-main shadow-xs transition-colors hover:bg-bg-hover focus:outline-none focus:ring-2 focus:ring-primary-light dark:bg-surface-2 dark:text-text-on-dark";
       btn.addEventListener("click", () => {
         state.labelMode = mode.key;
         _updateLabelModeButtons(labelsButtons);
@@ -1577,16 +1628,15 @@
 
     const panel = _createEl(
       "div",
-      "task-chip flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border-2 border-border-strong bg-surface-2 shadow-sm dark:border-border-strong dark:bg-surface-2 w-full max-h-full",
+      "task-chip flex min-h-0 h-auto flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1 w-full max-h-full",
       ""
     );
     panel.setAttribute("data-clickui", "targets-panel");
-    panel.style.height = "100%";
 
-    // Header: px-5 py-4 — symmetric, generous, pinned at top
+    // Header: px-4 py-3.5 — clean surface separation without inner boxes
     const header = _createEl(
       "div",
-      "border-b border-border-strong bg-surface-1 px-4 py-3.5 dark:border-border-strong shrink-0 z-10 select-none",
+      "border-b border-border-subtle bg-surface-1 px-4 py-3.5 dark:border-border-strong shrink-0 z-10 select-none",
       ""
     );
     header.setAttribute("data-clickui", "targets-header");
@@ -1598,7 +1648,7 @@
     );
     const title = _createEl(
       "h3",
-      "text-[15px] font-bold text-text-main dark:text-text-on-dark",
+      "text-base leading-6 font-bold text-text-main dark:text-text-on-dark",
       targetsPanelTitle
     );
     title.setAttribute("data-clickui", "targets-title");
@@ -1606,41 +1656,57 @@
     titleRow.appendChild(titleIcon);
     titleRow.appendChild(title);
     state.targetsPanelTitleEl = header;
-    // Instruction chip: same horizontal inset as content rows (px-4) but nested inside px-5 header
-    // so we give it mt-3 and let it fill the full column naturally
+    // Instruction summary wash (flat surface tint, zero nested border card)
     const subtitleWrap = _createEl(
       "div",
-      "mt-2.5 rounded-xl border border-info-light/35 bg-info-light/15 px-3 py-2.5 dark:border-info-light/30 dark:bg-info-light/10",
+      "mt-2.5 rounded-xl bg-info-light/15 px-3 py-2.5 dark:bg-info-light/10",
       ""
     );
     subtitleWrap.setAttribute("data-clickui", "targets-subtitle-wrap");
     if (shouldShowPromptText) {
       const promptEl = _createEl(
         "p",
-        "break-words text-[14px] font-semibold leading-5 text-text-main dark:text-text-on-dark",
+        "break-words text-sm font-semibold leading-5 text-text-main dark:text-text-on-dark",
         promptText
       );
       promptEl.setAttribute("data-clickui", "targets-prompt");
       subtitleWrap.appendChild(promptEl);
     }
     if (shouldShowInstructionText) {
-      const subtitle = _createEl(
-        "div",
-        shouldShowPromptText
-          ? "mt-2 break-words text-[12px] leading-5 text-text-secondary dark:text-text-secondary"
-          : "break-words text-[13px] leading-6 text-text-secondary dark:text-text-secondary",
-        targetsInstruction
-      );
-      subtitle.setAttribute("data-clickui", "targets-instruction");
-      subtitleWrap.appendChild(subtitle);
-      state.targetsInstructionEl = subtitle;
+      if (shouldShowPromptText) {
+        const detailsEl = _createEl("details", "mt-1.5", "");
+        const summaryEl = _createEl(
+          "summary",
+          "cursor-pointer select-none text-xs font-semibold text-text-secondary hover:text-text-main transition-colors",
+          wt("clickui.how_to_mark_summary", "Подсказка по отметке")
+        );
+        const subtitle = _createEl(
+          "div",
+          "mt-1.5 break-words text-xs leading-5 text-text-secondary dark:text-text-secondary",
+          targetsInstruction
+        );
+        subtitle.setAttribute("data-clickui", "targets-instruction");
+        detailsEl.appendChild(summaryEl);
+        detailsEl.appendChild(subtitle);
+        subtitleWrap.appendChild(detailsEl);
+        state.targetsInstructionEl = subtitle;
+      } else {
+        const subtitle = _createEl(
+          "div",
+          "break-words text-sm leading-5 text-text-secondary dark:text-text-secondary",
+          targetsInstruction
+        );
+        subtitle.setAttribute("data-clickui", "targets-instruction");
+        subtitleWrap.appendChild(subtitle);
+        state.targetsInstructionEl = subtitle;
+      }
     } else {
       state.targetsInstructionEl = null;
     }
     if (shouldAccentOutlineGuidance && hideTargetsList) {
       const actionChip = _createEl(
         "span",
-        "mt-2 inline-flex w-fit items-center rounded-full border border-warning-light bg-warning-lighter px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-warning-darker transition-transform dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter",
+        "mt-2 inline-flex w-fit items-center rounded-full border border-warning-light bg-warning-lighter px-3 py-1 text-xs leading-4 font-semibold text-warning-darker transition-transform dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter",
         wt("clickui.verb_outline", "Обвести")
       );
       actionChip.setAttribute("data-clickui", "target-verb-outline");
@@ -1714,6 +1780,8 @@
     const list = _createEl("div", "flex flex-col gap-2.5 pb-4", "");
     list.setAttribute("data-clickui", "targets-list");
     const displayIndexes = _buildTargetDisplayIndexes(taskDto, targets);
+    const uniqueKinds = new Set(targets.map((t) => _getTargetInteractionMeta(taskDto, t).actionFamily));
+    const hasMixedKinds = uniqueKinds.size > 1;
     state.targetRows = [];
 
     targets.forEach((target, idx) => {
@@ -1722,7 +1790,7 @@
       // Row: px-4 py-3 — horizontal matches list container, vertical gives the row breathing room
       const item = _createEl(
         "div",
-        "task-chip flex items-start gap-2.5 rounded-xl border border-border-strong bg-surface-1 px-3 py-2.5 shadow-sm ring-2 ring-transparent transition-colors duration-200 hover:bg-bg-hover/30 dark:border-border-strong dark:bg-surface-1",
+        "task-chip flex items-start gap-2.5 rounded-xl bg-surface-2/60 px-3 py-2.5 ring-2 ring-transparent transition-colors duration-200 hover:bg-surface-2 dark:bg-surface-2/70",
         ""
       );
       item.setAttribute("data-clickui", "target-row");
@@ -1730,7 +1798,7 @@
       // Badge: size-8 = 32px, perfectly circular
       const badge = _createEl(
         "div",
-        "task-chip mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border-2 text-[12px] font-bold shadow-sm",
+        "task-chip mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold shadow-sm",
         String(displayIndex)
       );
       const color = _getTargetColor(idx);
@@ -1743,34 +1811,36 @@
       // Label: text-sm, semibold — clearly the primary text
       const label = _createEl(
         "div",
-        "text-[13px] font-semibold leading-5 text-text-main dark:text-text-on-dark",
+        "text-sm font-semibold leading-5 text-text-main dark:text-text-on-dark",
         target.label || wt("clickui.target_n", "Цель {n}").replace("{n}", idx + 1)
       );
-      // Meta row: mt-1.5 below label — not too close, not too far
+      // Meta row: only shown when mixing different target kinds (e.g. polygon + line) or highlighting outline verb
       const metaRow = _createEl(
         "div",
-        "mt-1 flex flex-wrap items-center gap-1.5 text-xs",
+        "mt-1 flex flex-wrap items-center gap-1.5 text-xs leading-4",
         ""
       );
-      // Kind chip: clean pill, icon + label
-      const kindChip = _createEl(
-        "span",
-        "inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-text-main dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark",
-        ""
-      );
-      const iconEl = _createEl(
-        "span",
-        "material-symbols-outlined text-[13px]",
-        meta.icon
-      );
-      iconEl.style.color = color;
-      kindChip.appendChild(iconEl);
-      kindChip.appendChild(_createEl("span", "", `${meta.label} #${displayIndex}`));
-      metaRow.appendChild(kindChip);
+      let iconEl = null;
+      if (hasMixedKinds) {
+        const kindChip = _createEl(
+          "span",
+          "inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface-2 px-2.5 py-0.5 text-xs leading-4 font-medium text-text-main dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark",
+          ""
+        );
+        iconEl = _createEl(
+          "span",
+          "material-symbols-outlined text-sm",
+          meta.icon
+        );
+        iconEl.style.color = color;
+        kindChip.appendChild(iconEl);
+        kindChip.appendChild(_createEl("span", "", meta.label));
+        metaRow.appendChild(kindChip);
+      }
       if (shouldAccentOutlineGuidance && meta.actionFamily === "outline") {
         const actionChip = _createEl(
           "span",
-          "inline-flex items-center rounded-full border border-warning-light bg-warning-lighter px-2.5 py-0.5 text-[11px] font-semibold text-warning-darker transition-transform dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter",
+          "inline-flex items-center rounded-full border border-warning-light bg-warning-lighter px-2.5 py-0.5 text-xs leading-4 font-semibold text-warning-darker transition-transform dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter",
           wt("clickui.verb_outline", "Обвести")
         );
         actionChip.setAttribute("data-clickui", "target-verb-outline");
@@ -1779,7 +1849,13 @@
         state.outlineVerbEls.push(actionChip);
       }
       info.appendChild(label);
-      info.appendChild(metaRow);
+      if (metaRow.childElementCount > 0) {
+        info.appendChild(metaRow);
+      } else {
+        item.classList.add("items-center");
+        item.classList.remove("items-start");
+        badge.classList.remove("mt-0.5");
+      }
 
       const sideInfo = _createEl(
         "div",
@@ -2362,7 +2438,7 @@
 
     const header = _createEl(
       "div",
-      "flex items-center gap-2 border-b border-border-strong bg-surface-1 px-4 py-3 text-[12px] font-bold uppercase tracking-[0.08em] text-text-main dark:border-border-strong dark:text-text-on-dark",
+      "flex items-center gap-2 border-b border-border-strong bg-surface-1 px-4 py-3 text-xs leading-4 font-semibold text-text-main dark:border-border-strong dark:text-text-on-dark",
       ""
     );
     header.appendChild(
@@ -2381,7 +2457,7 @@
     if (info.text) {
       const textEl = _createEl(
         "div",
-        "whitespace-pre-wrap text-[13px] leading-6 text-text-main dark:text-text-on-dark",
+        "whitespace-pre-wrap text-sm leading-6 text-text-main dark:text-text-on-dark",
         info.text
       );
       body.appendChild(textEl);
@@ -2395,7 +2471,7 @@
         const button = document.createElement("button");
         button.type = "button";
         button.className =
-          "group relative h-20 w-[7.25rem] overflow-hidden rounded-xl border border-border-subtle bg-surface-2 text-left shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-border-strong dark:bg-surface-2";
+          "group relative h-20 w-[7.25rem] overflow-hidden rounded-xl bg-surface-1 text-left shadow-xs ring-1 ring-border-subtle transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:bg-surface-1 dark:ring-border-strong";
 
         const img = document.createElement("img");
         img.src = url;
@@ -2422,7 +2498,7 @@
       body.appendChild(
         _createEl(
           "div",
-          "text-[13px] text-text-muted dark:text-text-muted",
+          "text-sm leading-5 text-text-muted dark:text-text-muted",
           wt("clickui.no_extra_materials", "Дополнительные материалы отсутствуют")
         )
       );
@@ -2746,14 +2822,36 @@
       .join(" ");
     if (!d) return null;
 
+    const pathD = opts.closed ? `${d} Z` : d;
+    const baseStrokeW = Number(opts.strokeWidth) || 4;
+    if (opts.outerHaloStroke) {
+      const haloPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      haloPath.setAttribute("class", "clickui-halo-underlay");
+      haloPath.setAttribute("d", pathD);
+      haloPath.setAttribute("fill", "none");
+      haloPath.setAttribute("stroke", opts.outerHaloStroke);
+      haloPath.setAttribute("stroke-width", String(baseStrokeW + 3));
+      haloPath.setAttribute("stroke-opacity", "0.9");
+      haloPath.setAttribute("stroke-linecap", "round");
+      haloPath.setAttribute("stroke-linejoin", "round");
+      if (opts.strokeDasharray) haloPath.setAttribute("stroke-dasharray", opts.strokeDasharray);
+      haloPath.style.pointerEvents = "none";
+      if (opts.targetIndex != null) haloPath.setAttribute("data-halo-target-index", String(opts.targetIndex));
+      svg.appendChild(haloPath);
+    }
+
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", opts.closed ? `${d} Z` : d);
+    path.setAttribute("d", pathD);
     path.setAttribute("fill", opts.closed ? opts.fill || "none" : "none");
     path.setAttribute("stroke", opts.stroke || "#2563eb");
-    path.setAttribute("stroke-width", String(opts.strokeWidth || 4));
+    path.setAttribute("stroke-width", String(baseStrokeW));
+    path.setAttribute("data-base-stroke", String(baseStrokeW));
     path.setAttribute("stroke-linecap", "round");
     path.setAttribute("stroke-linejoin", "round");
-    if (opts.strokeDasharray) path.setAttribute("stroke-dasharray", opts.strokeDasharray);
+    if (opts.strokeDasharray) {
+      path.setAttribute("stroke-dasharray", opts.strokeDasharray);
+      path.setAttribute("data-base-dasharray", String(opts.strokeDasharray));
+    }
     if (opts.strokeOpacity != null) path.setAttribute("stroke-opacity", String(opts.strokeOpacity));
     if (opts.fillOpacity != null) path.setAttribute("fill-opacity", String(opts.fillOpacity));
     const haloFilter = _getContrastHaloFilter(opts.stroke || "#2563eb");
@@ -2774,50 +2872,101 @@
     }
     svg.appendChild(path);
 
-    if (opts.coverageBadge && scaled.length >= 2) {
-      let sumX = 0, sumY = 0;
-      for (const p of scaled) { sumX += p.x; sumY += p.y; }
-      const cx = sumX / scaled.length;
-      const cy = sumY / scaled.length;
+    if ((opts.coverageBadge || opts.indexBadge) && scaled.length >= 2) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of scaled) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
 
-      const badgeG = document.createElementNS("http://www.w3.org/2000/svg", "g");
-      badgeG.setAttribute("class", "clickui-coverage-badge clickui-marker-badge");
-      if (opts.targetIndex != null) badgeG.setAttribute("data-target-index", String(opts.targetIndex));
-      if (opts.actionKey) badgeG.setAttribute("data-clickui-action-key", String(opts.actionKey));
-      if (opts.reviewKey) badgeG.setAttribute("data-review-key", String(opts.reviewKey));
-      badgeG.style.pointerEvents = "auto";
+      if (opts.coverageBadge) {
+        const covText = _formatPercentValue(opts.coverageBadge.coverage) || `${Math.round(Number(opts.coverageBadge.coverage) || 0)}%`;
+        const isSuccess = opts.coverageBadge.success === true;
+        const badgeW = Math.max(40, Math.round(covText.length * 6.5 + 12));
+        const badgeH = 18;
+        const anchorX = Math.max(badgeW / 2 + 2, Math.min(naturalW - badgeW / 2 - 2, (minX + maxX) / 2));
+        const anchorY = minY >= badgeH + 6
+          ? minY - badgeH / 2 - 4
+          : Math.min(naturalH - badgeH / 2 - 2, maxY + badgeH / 2 + 4);
 
-      const covVal = Math.round(Number(opts.coverageBadge.coverage) || 0);
-      const isSuccess = opts.coverageBadge.success === true;
-      const badgeW = 38;
-      const badgeH = 17;
-      const rx = cx - badgeW / 2;
-      const ry = cy - badgeH / 2;
+        const badgeG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        badgeG.setAttribute("class", "clickui-coverage-badge clickui-marker-badge");
+        badgeG.setAttribute("data-cx", String(anchorX));
+        badgeG.setAttribute("data-cy", String(anchorY));
+        if (opts.targetIndex != null) badgeG.setAttribute("data-target-index", String(opts.targetIndex));
+        if (opts.actionKey) badgeG.setAttribute("data-clickui-action-key", String(opts.actionKey));
+        if (opts.reviewKey) badgeG.setAttribute("data-review-key", String(opts.reviewKey));
+        badgeG.style.pointerEvents = "auto";
 
-      const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-      rect.setAttribute("x", String(rx));
-      rect.setAttribute("y", String(ry));
-      rect.setAttribute("width", String(badgeW));
-      rect.setAttribute("height", String(badgeH));
-      rect.setAttribute("rx", "5");
-      rect.setAttribute("fill", isSuccess ? "#10b981" : "#f43f5e");
-      rect.setAttribute("stroke", "#ffffff");
-      rect.setAttribute("stroke-width", "1.5");
-      badgeG.appendChild(rect);
+        const rx = anchorX - badgeW / 2;
+        const ry = anchorY - badgeH / 2;
 
-      const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      text.setAttribute("x", String(cx));
-      text.setAttribute("y", String(cy + 0.5));
-      text.setAttribute("fill", "#ffffff");
-      text.setAttribute("font-size", "10");
-      text.setAttribute("font-family", "Inter, system-ui, sans-serif");
-      text.setAttribute("font-weight", "700");
-      text.setAttribute("text-anchor", "middle");
-      text.setAttribute("dominant-baseline", "middle");
-      text.textContent = `${covVal}%`;
-      badgeG.appendChild(text);
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("x", String(rx));
+        rect.setAttribute("y", String(ry));
+        rect.setAttribute("width", String(badgeW));
+        rect.setAttribute("height", String(badgeH));
+        rect.setAttribute("rx", "5");
+        rect.setAttribute("fill", isSuccess ? "#10b981" : "#f43f5e");
+        rect.setAttribute("stroke", "#ffffff");
+        rect.setAttribute("stroke-width", "1.5");
+        badgeG.appendChild(rect);
 
-      svg.appendChild(badgeG);
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("x", String(anchorX));
+        text.setAttribute("y", String(anchorY + 0.5));
+        text.setAttribute("fill", "#ffffff");
+        text.setAttribute("font-size", "10");
+        text.setAttribute("font-family", "Inter, system-ui, sans-serif");
+        text.setAttribute("font-weight", "700");
+        text.setAttribute("text-anchor", "middle");
+        text.setAttribute("dominant-baseline", "middle");
+        text.textContent = covText;
+        badgeG.appendChild(text);
+
+        svg.appendChild(badgeG);
+      }
+
+      if (opts.indexBadge && opts.indexBadge.label != null) {
+        const rawX = opts.closed ? minX : scaled[0].x;
+        const rawY = opts.closed ? maxY : scaled[0].y;
+        const cx = Math.max(9, Math.min(naturalW - 9, rawX));
+        const cy = Math.max(9, Math.min(naturalH - 9, rawY));
+
+        const idxG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        idxG.setAttribute("class", "clickui-contour-index-badge clickui-marker-badge");
+        idxG.setAttribute("data-cx", String(cx));
+        idxG.setAttribute("data-cy", String(cy));
+        if (opts.targetIndex != null) idxG.setAttribute("data-target-index", String(opts.targetIndex));
+        if (opts.actionKey) idxG.setAttribute("data-clickui-action-key", String(opts.actionKey));
+        if (opts.reviewKey) idxG.setAttribute("data-review-key", String(opts.reviewKey));
+        idxG.style.pointerEvents = "auto";
+
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("cx", String(cx));
+        circle.setAttribute("cy", String(cy));
+        circle.setAttribute("r", "7.5");
+        circle.setAttribute("fill", opts.indexBadge.fill || opts.stroke || "#0369a1");
+        circle.setAttribute("stroke", "#ffffff");
+        circle.setAttribute("stroke-width", "1.5");
+        idxG.appendChild(circle);
+
+        const idxText = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        idxText.setAttribute("x", String(cx));
+        idxText.setAttribute("y", String(cy + 0.5));
+        idxText.setAttribute("fill", "#ffffff");
+        idxText.setAttribute("font-size", "10");
+        idxText.setAttribute("font-family", "Inter, system-ui, sans-serif");
+        idxText.setAttribute("font-weight", "700");
+        idxText.setAttribute("text-anchor", "middle");
+        idxText.setAttribute("dominant-baseline", "middle");
+        idxText.textContent = String(opts.indexBadge.label);
+        idxG.appendChild(idxText);
+
+        svg.appendChild(idxG);
+      }
     }
 
     return path;
@@ -2886,6 +3035,75 @@
     return overlay;
   }
 
+  function _rescaleReviewSvg(svg, zoom) {
+    if (!svg || !svg.querySelectorAll) return;
+    const z = Math.max(0.15, Number(zoom) || 1);
+    const inv = 1 / z;
+
+    svg.querySelectorAll(".clickui-review-marker").forEach((g) => {
+      const cx = Number(g.getAttribute("data-cx"));
+      const cy = Number(g.getAttribute("data-cy"));
+      const baseR = Number(g.getAttribute("data-base-radius")) || 10;
+      const baseStroke = Number(g.getAttribute("data-base-stroke")) || 2;
+      const baseFont = Number(g.getAttribute("data-base-font")) || 11;
+      const nextR = Number((baseR * inv).toFixed(2));
+
+      const outer = g.querySelector('[data-role="outer"]');
+      if (outer) {
+        outer.setAttribute("r", String(nextR));
+        outer.setAttribute("stroke-width", String(Number((baseStroke * inv).toFixed(2))));
+      }
+
+      const label = g.querySelector('[data-role="label"]');
+      if (label && Number.isFinite(cy)) {
+        label.setAttribute("y", String(Number((cy + inv).toFixed(2))));
+        label.setAttribute("font-size", String(Number((baseFont * inv).toFixed(2))));
+      }
+
+      const badgeG = g.querySelector(".clickui-marker-badge");
+      if (badgeG && Number.isFinite(cx) && Number.isFinite(cy)) {
+        const baseBr = Number(badgeG.getAttribute("data-base-badge-radius")) || 5.5;
+        const baseBStroke = Number(badgeG.getAttribute("data-base-badge-stroke")) || 1.5;
+        const baseBFont = Number(badgeG.getAttribute("data-base-badge-font")) || 8.5;
+        const bx = Number((cx + nextR * 0.72).toFixed(2));
+        const by = Number((cy - nextR * 0.72).toFixed(2));
+        const bCircle = badgeG.querySelector('[data-role="badge-circle"]');
+        if (bCircle) {
+          bCircle.setAttribute("cx", String(bx));
+          bCircle.setAttribute("cy", String(by));
+          bCircle.setAttribute("r", String(Number((baseBr * inv).toFixed(2))));
+          bCircle.setAttribute("stroke-width", String(Number((baseBStroke * inv).toFixed(2))));
+        }
+        const bText = badgeG.querySelector('[data-role="badge-text"]');
+        if (bText) {
+          bText.setAttribute("x", String(bx));
+          bText.setAttribute("y", String(Number((by + 0.5 * inv).toFixed(2))));
+          bText.setAttribute("font-size", String(Number((baseBFont * inv).toFixed(2))));
+        }
+      }
+    });
+
+    svg.querySelectorAll("path[data-base-stroke]").forEach((p) => {
+      const baseStroke = Number(p.getAttribute("data-base-stroke")) || 3.5;
+      p.setAttribute("stroke-width", String(Number((baseStroke * inv).toFixed(2))));
+      const baseDash = p.getAttribute("data-base-dasharray");
+      if (baseDash) {
+        const parts = baseDash.trim().split(/\s+/).map((n) => Number(n));
+        if (parts.length && parts.every((n) => Number.isFinite(n) && n > 0)) {
+          p.setAttribute("stroke-dasharray", parts.map((n) => Number((n * inv).toFixed(2))).join(" "));
+        }
+      }
+    });
+
+    svg.querySelectorAll(".clickui-coverage-badge[data-cx], .clickui-marker-label[data-cx]").forEach((b) => {
+      const cx = Number(b.getAttribute("data-cx"));
+      const cy = Number(b.getAttribute("data-cy"));
+      if (Number.isFinite(cx) && Number.isFinite(cy)) {
+        b.setAttribute("transform", `translate(${cx} ${cy}) scale(${Number(inv.toFixed(4))}) translate(${-cx} ${-cy})`);
+      }
+    });
+  }
+
   function _appendReviewMarker(svg, point, options) {
     const opts = options || {};
     const naturalW = Number(opts.naturalW) || 1;
@@ -2893,7 +3111,17 @@
     const scaled = _scaleReviewPoint(_normalizeXY(point), naturalW, naturalH);
     if (!scaled) return null;
 
+    const baseRadius = Number(opts.radius) || 10;
+    const baseStrokeWidth = Number(opts.strokeWidth) || 2;
+    const baseLabelSize = Number(opts.labelSize) || 11;
+
     const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.setAttribute("class", "clickui-review-marker");
+    g.setAttribute("data-cx", String(scaled.x));
+    g.setAttribute("data-cy", String(scaled.y));
+    g.setAttribute("data-base-radius", String(baseRadius));
+    g.setAttribute("data-base-stroke", String(baseStrokeWidth));
+    g.setAttribute("data-base-font", String(baseLabelSize));
     const markerColor = opts.fill || opts.stroke || "#f59e0b";
     const haloFilter = _getContrastHaloFilter(markerColor);
     g._contrastHaloFilter = haloFilter;
@@ -2908,21 +3136,23 @@
     }
 
     const outer = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    outer.setAttribute("data-role", "outer");
     outer.setAttribute("cx", String(scaled.x));
     outer.setAttribute("cy", String(scaled.y));
-    outer.setAttribute("r", String(opts.radius || 14));
+    outer.setAttribute("r", String(baseRadius));
     outer.setAttribute("fill", opts.fill || "#f59e0b");
     outer.setAttribute("fill-opacity", String(opts.fillOpacity != null ? opts.fillOpacity : 0.94));
     outer.setAttribute("stroke", opts.stroke || "#ffffff");
-    outer.setAttribute("stroke-width", String(opts.strokeWidth || 3));
+    outer.setAttribute("stroke-width", String(baseStrokeWidth));
     g.appendChild(outer);
 
     if (opts.label) {
       const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      text.setAttribute("data-role", "label");
       text.setAttribute("x", String(scaled.x));
       text.setAttribute("y", String(scaled.y + 1));
       text.setAttribute("fill", opts.labelColor || "#ffffff");
-      text.setAttribute("font-size", String(opts.labelSize || 12));
+      text.setAttribute("font-size", String(baseLabelSize));
       text.setAttribute("font-family", "Inter, system-ui, sans-serif");
       text.setAttribute("font-weight", "700");
       text.setAttribute("text-anchor", "middle");
@@ -2936,26 +3166,33 @@
     }
 
     if (opts.badge) {
-      const br = Number(opts.badge.radius || 7);
-      const bx = scaled.x + (opts.radius || 14) * 0.72;
-      const by = scaled.y - (opts.radius || 14) * 0.72;
+      const br = Number(opts.badge.radius || 5.5);
+      const bStroke = Number(opts.badge.strokeWidth || 1.5);
+      const bFont = Number(opts.badge.fontSize || 8.5);
+      const bx = scaled.x + baseRadius * 0.72;
+      const by = scaled.y - baseRadius * 0.72;
       const badgeG = document.createElementNS("http://www.w3.org/2000/svg", "g");
       badgeG.setAttribute("class", "clickui-marker-badge");
+      badgeG.setAttribute("data-base-badge-radius", String(br));
+      badgeG.setAttribute("data-base-badge-stroke", String(bStroke));
+      badgeG.setAttribute("data-base-badge-font", String(bFont));
       const badgeCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      badgeCircle.setAttribute("data-role", "badge-circle");
       badgeCircle.setAttribute("cx", String(bx));
       badgeCircle.setAttribute("cy", String(by));
       badgeCircle.setAttribute("r", String(br));
       badgeCircle.setAttribute("fill", opts.badge.fill || "#f59e0b");
       badgeCircle.setAttribute("stroke", opts.badge.stroke || "#ffffff");
-      badgeCircle.setAttribute("stroke-width", String(opts.badge.strokeWidth || 1.5));
+      badgeCircle.setAttribute("stroke-width", String(bStroke));
       badgeG.appendChild(badgeCircle);
 
       if (opts.badge.text) {
         const badgeText = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        badgeText.setAttribute("data-role", "badge-text");
         badgeText.setAttribute("x", String(bx));
         badgeText.setAttribute("y", String(by + 0.5));
         badgeText.setAttribute("fill", opts.badge.textColor || "#ffffff");
-        badgeText.setAttribute("font-size", String(opts.badge.fontSize || 9));
+        badgeText.setAttribute("font-size", String(bFont));
         badgeText.setAttribute("font-family", "Inter, system-ui, sans-serif");
         badgeText.setAttribute("font-weight", "800");
         badgeText.setAttribute("text-anchor", "middle");
@@ -2964,6 +3201,54 @@
         badgeG.appendChild(badgeText);
       }
       g.appendChild(badgeG);
+    }
+
+    if (opts.labelTag && opts.labelTag.text) {
+      const tagTextStr = String(opts.labelTag.text).trim();
+      if (tagTextStr) {
+        const displayTag = tagTextStr.length > 22 ? `${tagTextStr.slice(0, 21)}…` : tagTextStr;
+        const tone = opts.labelTag.tone === "amber" ? "amber" : "correct";
+        const tagFill = tone === "amber" ? "#fffbeb" : "#ecfdf5";
+        const tagStroke = tone === "amber" ? "#d97706" : "#10b981";
+        const tagColor = tone === "amber" ? "#92400e" : "#065f46";
+        const charW = 6.6;
+        const pillW = Math.max(44, Math.round(displayTag.length * charW + 16));
+        const pillH = 20;
+        const dy = scaled.y > naturalH * 0.82 ? -(baseRadius + 15) : baseRadius + 15;
+        const labelX = Math.max(pillW / 2 + 4, Math.min(naturalW - pillW / 2 - 4, scaled.x));
+
+        const tagG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        tagG.setAttribute("class", "clickui-marker-label");
+        tagG.setAttribute("data-cx", String(scaled.x));
+        tagG.setAttribute("data-cy", String(scaled.y));
+        tagG.style.pointerEvents = "none";
+
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("x", String(labelX - pillW / 2));
+        rect.setAttribute("y", String(scaled.y + dy - pillH / 2));
+        rect.setAttribute("width", String(pillW));
+        rect.setAttribute("height", String(pillH));
+        rect.setAttribute("rx", "6");
+        rect.setAttribute("fill", tagFill);
+        rect.setAttribute("fill-opacity", "0.96");
+        rect.setAttribute("stroke", tagStroke);
+        rect.setAttribute("stroke-width", "1.25");
+        tagG.appendChild(rect);
+
+        const tagText = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        tagText.setAttribute("x", String(labelX));
+        tagText.setAttribute("y", String(scaled.y + dy + 0.5));
+        tagText.setAttribute("fill", tagColor);
+        tagText.setAttribute("font-size", "11");
+        tagText.setAttribute("font-family", "Inter, system-ui, sans-serif");
+        tagText.setAttribute("font-weight", "700");
+        tagText.setAttribute("text-anchor", "middle");
+        tagText.setAttribute("dominant-baseline", "middle");
+        tagText.textContent = displayTag;
+        tagG.appendChild(tagText);
+
+        g.appendChild(tagG);
+      }
     }
 
     svg.appendChild(g);
@@ -3077,9 +3362,9 @@
     const allPendingPills = document.querySelectorAll(".clickui-target-status-pending");
     allPendingPills.forEach((pill) => {
       pill.className = isAccept
-        ? "inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400"
-        : "inline-flex items-center gap-1 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-[11px] font-semibold text-error-text";
-      pill.innerHTML = `<span class="material-symbols-outlined text-[13px]">${isAccept ? "check_circle" : "close"}</span><span>${isAccept ? wt("clickui.verdict_success", "Зачтено") : wt("clickui.verdict_fail", "Не зачтено")}</span>`;
+        ? "inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-xs leading-4 font-semibold text-emerald-600 dark:text-emerald-400"
+        : "inline-flex items-center gap-1 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-xs leading-4 font-semibold text-error-text";
+      pill.innerHTML = `<span class="material-symbols-outlined text-sm leading-none">${isAccept ? "check_circle" : "close"}</span><span>${isAccept ? wt("clickui.verdict_success", "Зачтено") : wt("clickui.verdict_fail", "Не зачтено")}</span>`;
     });
 
     try {
@@ -3097,7 +3382,7 @@
 
     const block = _createEl(
       "div",
-      "mt-3 rounded-2xl border border-border-strong bg-surface-1 px-3 py-3 shadow-sm dark:border-border-strong dark:bg-surface-1",
+      "mt-1 rounded-xl bg-surface-2/50 px-2.5 py-1.5 dark:bg-surface-2/60",
       ""
     );
     if (dataTestUi) {
@@ -3107,7 +3392,7 @@
     block.appendChild(
       _createEl(
         "div",
-        "text-xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-muted",
+        "text-xs font-semibold text-text-secondary dark:text-text-muted",
         titleText || wt("clickui.labels_default", "Названия")
       )
     );
@@ -3120,7 +3405,7 @@
 
     const list = _createEl(
       "div",
-      "mt-1.5 flex flex-col gap-1.5 max-h-44 overflow-y-auto p-1 scroll-py-1 pr-1.5 clickui-registry-scroll",
+      "mt-1 flex flex-col gap-1 max-h-24 overflow-y-auto p-0.5 pr-1 clickui-registry-scroll",
       ""
     );
     safeItems.forEach((item, idx) => {
@@ -3156,9 +3441,7 @@
       const hasBadge = isUserLabels && (hasTypo || (isLabelMismatch && !isPendingSoftMismatch));
       const row = _createEl(
         "div",
-        hasBadge
-          ? "rounded-xl border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-text-main dark:border-border-subtle dark:bg-surface-2 dark:text-text-on-dark flex flex-col gap-1 min-w-0 transition-colors"
-          : "rounded-xl border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-text-main dark:border-border-subtle dark:bg-surface-2 dark:text-text-on-dark flex items-center justify-between gap-2 min-w-0 transition-colors",
+        "rounded-xl bg-surface-1/90 px-2.5 py-1.5 text-xs leading-4 text-text-main dark:bg-surface-1/80 dark:text-text-on-dark flex items-center justify-between gap-2 min-w-0 transition-colors",
         ""
       );
       if (item && item.targetIndex != null) {
@@ -3169,37 +3452,36 @@
       }
 
       if (hasBadge) {
-        const topBar = _createEl("div", "flex items-center justify-between gap-2 min-w-0", "");
-        topBar.appendChild(_createEl("span", "text-[11px] font-semibold text-text-secondary", titlePrefix));
+        const labelLeft = _createEl("div", "min-w-0 flex-1 break-words leading-4", "");
+        labelLeft.textContent = `${titlePrefix}: ${textVal}`;
+        row.appendChild(labelLeft);
+
         if (hasTypo) {
           const badge = _createEl(
             "span",
-            "shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30",
+            "shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs leading-4 font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300",
             ""
           );
           badge.title = wt("clickui.typo_canonical_hint", "Эталон: {canonical}").replace("{canonical}", labelStatus.canonicalLabel || labelStatus.correctLabel || "");
-          const bIcon = _createEl("span", "material-symbols-outlined text-[12px] leading-none select-none", "spellcheck");
+          const bIcon = _createEl("span", "material-symbols-outlined text-xs leading-none select-none", "spellcheck");
           const bText = _createEl("span", "", wt("clickui.badge_typo", "Опечатка"));
           badge.appendChild(bIcon);
           badge.appendChild(bText);
-          topBar.appendChild(badge);
+          row.appendChild(badge);
         } else if (isLabelMismatch) {
           const badge = _createEl(
             "span",
-            "shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30",
+            "shrink-0 inline-flex items-center gap-1 rounded-md border border-amber-500/30 px-1.5 py-0.5 text-xs leading-4 font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300",
             ""
           );
-          const bIcon = _createEl("span", "material-symbols-outlined text-[12px] leading-none select-none", "close");
+          const bIcon = _createEl("span", "material-symbols-outlined text-xs leading-none select-none", "edit_note");
           const bText = _createEl("span", "", wt("clickui.badge_label_err", "Ошибка названия"));
           badge.appendChild(bIcon);
           badge.appendChild(bText);
-          topBar.appendChild(badge);
+          row.appendChild(badge);
         }
-        row.appendChild(topBar);
-        const valLine = _createEl("div", "min-w-0 font-medium break-words leading-snug", textVal);
-        row.appendChild(valLine);
       } else {
-        const labelLeft = _createEl("div", "min-w-0 flex-1 break-words leading-snug", "");
+        const labelLeft = _createEl("div", "min-w-0 flex-1 break-words leading-4", "");
         labelLeft.textContent = `${titlePrefix}: ${textVal}`;
         row.appendChild(labelLeft);
 
@@ -3553,8 +3835,21 @@
           ringColor = _getThemeColor("--color-accent", "#d97706");
         }
         el.style.opacity = "1";
-        el.style.boxShadow = `inset 0 0 0 2px ${ringColor}, 0 1px 3px rgba(0,0,0,0.08)`;
-        el.style.borderColor = ringColor;
+        const wrapsInput = Boolean(el.querySelector && el.querySelector("input, textarea"));
+        const isInputFocusedInRow = Boolean(
+          wrapsInput &&
+          typeof document !== "undefined" &&
+          document.activeElement &&
+          el.contains(document.activeElement) &&
+          state.hoverSource !== "dot"
+        );
+        if (wrapsInput) {
+          el.style.boxShadow = isInputFocusedInRow ? "" : `0 0 0 2px ${_withAlpha(ringColor, 0.38)}`;
+          el.style.borderColor = isInputFocusedInRow ? "" : "transparent";
+        } else {
+          el.style.boxShadow = `inset 0 0 0 2px ${_withAlpha(ringColor, 0.55)}, 0 1px 3px rgba(0,0,0,0.06)`;
+          el.style.borderColor = _withAlpha(ringColor, 0.72);
+        }
         if (!inReview) {
           el.style.transform = "translateX(2px)";
         }
@@ -3853,7 +4148,7 @@
           _appendReviewMarker(svg, [click && click.x, click && click.y], {
             naturalW,
             naturalH,
-            radius: 14,
+            radius: 10,
             fill: _getActionDisplayColor(state.taskDto, "click", idx),
             stroke: "#ffffff",
             label: idx + 1,
@@ -3908,34 +4203,39 @@
         targets.forEach((target, idx) => {
           const shape = _getTargetShape(target);
           const isBad = state.badRefTargets instanceof Set && state.badRefTargets.has(idx);
-          const baseColor = isBad ? _getThemeColor("--color-error", "#ef4444") : _getTargetColor(idx);
+          const baseColor = _getTargetColor(idx);
+          const refPathColor = idx === 0 ? "#0369a1" : baseColor;
 
           if (shape === "polygon") {
             _appendReviewPath(svg, target && target.points, {
               closed: true,
               naturalW,
               naturalH,
-              stroke: baseColor,
-              fill: _withAlpha(baseColor, isBad ? 0.12 : 0.18),
+              stroke: refPathColor,
+              outerHaloStroke: "#ffffff",
+              fill: _withAlpha(refPathColor, isBad ? 0.14 : 0.18),
               strokeWidth: isBad ? 5 : 4,
               targetIndex: idx,
+              indexBadge: { label: idx + 1, fill: refPathColor },
             });
           } else if (shape === "freehand") {
             _appendReviewPath(svg, target && target.points, {
               closed: false,
               naturalW,
               naturalH,
-              stroke: baseColor,
+              stroke: refPathColor,
+              outerHaloStroke: "#ffffff",
               strokeWidth: isBad ? 5 : 4,
               strokeDasharray: "10 6",
               strokeOpacity: 0.92,
               targetIndex: idx,
+              indexBadge: { label: idx + 1, fill: refPathColor },
             });
           } else if (shape === "point") {
             _appendReviewMarker(svg, target && target.point, {
               naturalW,
               naturalH,
-              radius: 15,
+              radius: 11,
               fill: baseColor,
               stroke: "#ffffff",
               label: idx + 1,
@@ -3947,11 +4247,13 @@
               closed: inferClosed,
               naturalW,
               naturalH,
-              stroke: baseColor,
-              fill: inferClosed ? _withAlpha(baseColor, isBad ? 0.12 : 0.18) : undefined,
+              stroke: refPathColor,
+              outerHaloStroke: "#ffffff",
+              fill: inferClosed ? _withAlpha(refPathColor, isBad ? 0.14 : 0.18) : undefined,
               strokeWidth: isBad ? 5 : 4,
               strokeDasharray: inferClosed ? undefined : "10 6",
               targetIndex: idx,
+              indexBadge: { label: idx + 1, fill: refPathColor },
             });
           } else if (target && (target.point || target.coordinates || target.x != null)) {
             const pt = target.point || (target.x != null ? [target.x, target.y] : null);
@@ -3959,7 +4261,7 @@
               _appendReviewMarker(svg, pt, {
                 naturalW,
                 naturalH,
-                radius: 15,
+                radius: 11,
                 fill: baseColor,
                 stroke: "#ffffff",
                 label: idx + 1,
@@ -3976,10 +4278,18 @@
     if (!svg) return;
     _ensureSpotlightOverlay(svg, role || "user");
 
-    // 2.3 — Draw found target contours in the "Your Answer" pane so the student
-    // can see which polygon/point their click actually hit.
-    // Only rendered in post-check mode; skipped pre-check to keep the view clean.
-    if (state.actionInterpretationActive && state.foundClickTargets instanceof Set && state.foundClickTargets.size > 0) {
+    // 2.3 — Draw found target contours in point-click review so the student can see
+    // which region their click hit; skip in contour/draw user pane where user contours are already drawn
+    // and reference contour lives in the "Эталон" / "Наложение" panes.
+    const hasUserContours =
+      (Array.isArray(state.polygons) && state.polygons.length > 0) ||
+      (Array.isArray(state.lines) && state.lines.length > 0);
+    if (
+      !(role === "user" && hasUserContours) &&
+      state.actionInterpretationActive &&
+      state.foundClickTargets instanceof Set &&
+      state.foundClickTargets.size > 0
+    ) {
       const targets = _getTargets(state.taskDto);
       const successColor = _getThemeColor("--color-success", "#10b981");
       targets.forEach((target, idx) => {
@@ -4010,12 +4320,15 @@
             reviewKey: `found-target:${idx}`,
           });
         } else if (shape === "point" || (target && (target.point || target.x != null))) {
+          const hasClickOnTarget = (state.clicks || []).some(
+            (_, cIdx) => _findTargetIndex(state.taskDto, "click", cIdx) === idx
+          );
           const pt = target.point || (target.x != null ? [target.x, target.y] : null);
-          if (pt) {
+          if (pt && !hasClickOnTarget) {
             _appendReviewMarker(svg, pt, {
               naturalW,
               naturalH,
-              radius: 15,
+              radius: 13,
               fill: _withAlpha(successColor, 0.25),
               stroke: successColor,
               strokeWidth: 3,
@@ -4026,6 +4339,10 @@
         }
       });
     }
+    const reviewTargets = _getTargets(state.taskDto);
+    const reviewDisplayIndexes = _buildTargetDisplayIndexes(state.taskDto, reviewTargets);
+    const hasSurplusClickActions = _collectUserActions().length > reviewTargets.length;
+
     (state.polygons || []).forEach((poly, idx) => {
       const color = _getActionDisplayColor(state.taskDto, "polygon", idx);
       const targetIndex = _findTargetIndex(state.taskDto, "polygon", idx);
@@ -4033,6 +4350,10 @@
       const interp = _getActionInterpretation(actionKey);
       const isContourSuccess = interp && interp.success === true;
       const strokeColor = isContourSuccess ? _getThemeColor("--color-success", "#10b981") : color;
+      const indexNum =
+        targetIndex !== null && Number.isInteger(reviewDisplayIndexes[targetIndex])
+          ? reviewDisplayIndexes[targetIndex]
+          : idx + 1;
 
       _appendReviewPath(svg, poly && poly.points, {
         closed: true,
@@ -4045,6 +4366,7 @@
         targetIndex: targetIndex !== null ? targetIndex : undefined,
         actionKey: actionKey,
         reviewKey: `action:${actionKey}`,
+        indexBadge: { label: indexNum, fill: strokeColor },
         coverageBadge: interp && Number.isFinite(Number(interp.coverage)) ? {
           coverage: interp.coverage,
           threshold: interp.threshold,
@@ -4060,6 +4382,10 @@
       const interp = _getActionInterpretation(actionKey);
       const isLineSuccess = interp && interp.success === true;
       const strokeColor = isLineSuccess ? _getThemeColor("--color-success", "#10b981") : color;
+      const indexNum =
+        targetIndex !== null && Number.isInteger(reviewDisplayIndexes[targetIndex])
+          ? reviewDisplayIndexes[targetIndex]
+          : idx + 1;
 
       _appendReviewPath(svg, line && line.points, {
         closed: false,
@@ -4072,6 +4398,7 @@
         targetIndex: targetIndex !== null ? targetIndex : undefined,
         actionKey: actionKey,
         reviewKey: `action:${actionKey}`,
+        indexBadge: { label: indexNum, fill: strokeColor },
         coverageBadge: interp && Number.isFinite(Number(interp.coverage)) ? {
           coverage: interp.coverage,
           threshold: interp.threshold,
@@ -4089,21 +4416,26 @@
       const isDuplicate = interp && interp.duplicate === true;
       const isHit = interp && interp.success === true;
 
-      // Base marker color: if hit with label mismatch, show target color or green hit base
+      // Base marker color: amber for label mismatch, target palette otherwise
       let baseColor = _getActionDisplayColor(state.taskDto, "click", idx);
       let strokeColor = "#ffffff";
       let badge = null;
+      let labelTag = null;
+      const showCanvasLabels = _requiresLabels() && (state.clicks || []).length <= 5;
+      const userClickLabel =
+        (labelStatus && labelStatus.userLabel) ||
+        (state.labelsClicks && state.labelsClicks[idx]) ||
+        "";
+      const cleanClickLabel = _normalizeReviewLabelText(userClickLabel);
 
       if (isLabelMismatch) {
-        // Spatial hit was correct, but label wrong!
-        // Amber warning badge on top-right: "!"
-        badge = {
-          fill: "#f59e0b",
-          stroke: "#ffffff",
-          text: "!",
-          textColor: "#ffffff",
-        };
-        strokeColor = "#f59e0b";
+        baseColor = "#d97706";
+        strokeColor = "#ffffff";
+        if (showCanvasLabels && cleanClickLabel && cleanClickLabel !== "—") {
+          labelTag = { text: `! ${cleanClickLabel}`, tone: "amber" };
+        }
+      } else if (isHit && showCanvasLabels && cleanClickLabel && cleanClickLabel !== "—") {
+        labelTag = { text: cleanClickLabel, tone: "correct" };
       } else if (isDuplicate) {
         badge = {
           fill: "#f59e0b",
@@ -4114,7 +4446,7 @@
         strokeColor = "#f59e0b";
       } else if (!isHit && targetIndex == null) {
         badge = {
-          fill: "#f43f5e",
+          fill: hasSurplusClickActions ? "#f43f5e" : "#d97706",
           stroke: "#ffffff",
           text: "✕",
           textColor: "#ffffff",
@@ -4124,15 +4456,16 @@
       _appendReviewMarker(svg, [click && click.x, click && click.y], {
         naturalW,
         naturalH,
-        radius: 14,
+        radius: 10,
         fill: baseColor,
         stroke: strokeColor,
-        strokeWidth: isLabelMismatch ? 3.5 : 3,
+        strokeWidth: 2.5,
         label: idx + 1,
         targetIndex: targetIndex !== null ? targetIndex : undefined,
         actionKey: actionKey,
         reviewKey: `action:${actionKey}`,
         badge,
+        labelTag,
       });
     });
   }
@@ -4141,42 +4474,49 @@
     if (!svg) return;
     _ensureSpotlightOverlay(svg, role || "ref");
     const targets = _getTargets(state.taskDto);
+    const displayIndexes = _buildTargetDisplayIndexes(state.taskDto, targets);
     targets.forEach((target, idx) => {
       const shape = _getTargetShape(target);
       const isBad = state.badRefTargets instanceof Set && state.badRefTargets.has(idx);
-      const baseColor = isBad ? _getThemeColor("--color-error", "#ef4444") : _getTargetColor(idx);
+      const baseColor = _getTargetColor(idx);
+      const refPathColor = idx === 0 ? "#0369a1" : baseColor;
+      const displayIdx = Number.isInteger(displayIndexes[idx]) ? displayIndexes[idx] : idx + 1;
 
       if (shape === "polygon") {
         _appendReviewPath(svg, target && target.points, {
           closed: true,
           naturalW,
           naturalH,
-          stroke: baseColor,
-          fill: _withAlpha(baseColor, isBad ? 0.12 : 0.18),
+          stroke: refPathColor,
+          outerHaloStroke: "#ffffff",
+          fill: _withAlpha(refPathColor, isBad ? 0.14 : 0.18),
           strokeWidth: isBad ? 5 : 4,
           targetIndex: idx,
           reviewKey: `target:${idx}`,
+          indexBadge: { label: displayIdx, fill: refPathColor },
         });
       } else if (shape === "freehand") {
         _appendReviewPath(svg, target && target.points, {
           closed: false,
           naturalW,
           naturalH,
-          stroke: baseColor,
+          stroke: refPathColor,
+          outerHaloStroke: "#ffffff",
           strokeWidth: isBad ? 5 : 4,
           strokeDasharray: "10 6",
           strokeOpacity: 0.92,
           targetIndex: idx,
           reviewKey: `target:${idx}`,
+          indexBadge: { label: displayIdx, fill: refPathColor },
         });
       } else if (shape === "point") {
         _appendReviewMarker(svg, target && target.point, {
           naturalW,
           naturalH,
-          radius: 15,
+          radius: 10,
           fill: baseColor,
           stroke: "#ffffff",
-          label: idx + 1,
+          label: displayIdx,
           targetIndex: idx,
           reviewKey: `target:${idx}`,
         });
@@ -4186,12 +4526,14 @@
           closed: inferClosed,
           naturalW,
           naturalH,
-          stroke: baseColor,
-          fill: inferClosed ? _withAlpha(baseColor, isBad ? 0.12 : 0.18) : undefined,
+          stroke: refPathColor,
+          outerHaloStroke: "#ffffff",
+          fill: inferClosed ? _withAlpha(refPathColor, isBad ? 0.14 : 0.18) : undefined,
           strokeWidth: isBad ? 5 : 4,
           strokeDasharray: inferClosed ? undefined : "10 6",
           targetIndex: idx,
           reviewKey: `target:${idx}`,
+          indexBadge: { label: displayIdx, fill: refPathColor },
         });
       } else if (target && (target.point || target.coordinates || target.x != null)) {
         const pt = target.point || (target.x != null ? [target.x, target.y] : null);
@@ -4199,10 +4541,10 @@
           _appendReviewMarker(svg, pt, {
             naturalW,
             naturalH,
-            radius: 15,
+            radius: 10,
             fill: baseColor,
             stroke: "#ffffff",
-            label: idx + 1,
+            label: displayIdx,
             targetIndex: idx,
             reviewKey: `target:${idx}`,
           });
@@ -4376,28 +4718,28 @@
     if (!targetsPanel) {
       targetsPanel = _createEl(
         "div",
-        "task-chip flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border-2 border-border-strong bg-surface-2 shadow-sm dark:border-border-strong dark:bg-surface-2 w-full max-h-full",
+        "task-chip flex min-h-0 h-auto flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1 w-full max-h-full",
         ""
       );
       targetsPanel.setAttribute("data-clickui", "targets-panel");
       sideColumn.prepend(targetsPanel);
     } else {
-      targetsPanel.className = "task-chip flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border-2 border-border-strong bg-surface-2 shadow-sm dark:border-border-strong dark:bg-surface-2 w-full max-h-full";
+      targetsPanel.className = "task-chip flex min-h-0 h-auto flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1 w-full max-h-full";
     }
-    targetsPanel.style.height = "100%";
+    targetsPanel.style.height = "";
 
     // 1. Transform Header
     let header = targetsPanel.querySelector('[data-clickui="targets-header"]');
     if (!header) {
       header = _createEl(
         "div",
-        "border-b border-border-strong bg-surface-1 px-4 py-3.5 dark:border-border-strong shrink-0 z-10 select-none",
+        "border-b border-border-subtle bg-surface-1 px-4 py-3.5 dark:border-border-strong shrink-0 z-10 select-none",
         ""
       );
       header.setAttribute("data-clickui", "targets-header");
       targetsPanel.prepend(header);
     } else {
-      header.className = "border-b border-border-strong bg-surface-1 px-4 py-3.5 dark:border-border-strong shrink-0 z-10 select-none";
+      header.className = "border-b border-border-subtle bg-surface-1 px-4 py-3.5 dark:border-border-strong shrink-0 z-10 select-none";
     }
     header.innerHTML = "";
 
@@ -4410,8 +4752,8 @@
     );
     const title = _createEl(
       "h3",
-      "text-[15px] font-bold text-text-main dark:text-text-on-dark",
-      wt("clickui.registry_title", "Реестр результатов")
+      "text-base leading-6 font-bold text-text-main dark:text-text-on-dark",
+      wt("clickui.registry_title", "Разбор ответа")
     );
     title.setAttribute("data-clickui", "targets-title");
     titleLeft.appendChild(titleIcon);
@@ -4460,15 +4802,19 @@
     const totalErrors = targetErrors + unmatchedActions.length;
     const totalItems = totalTargets + unmatchedActions.length;
 
-    // Filter Segmented Controls
-    const filterWrap = _createEl("div", "mt-2.5 flex items-center gap-1.5 p-0.5 rounded-xl border border-border-subtle bg-surface-2/80", "");
+    // Filter Segmented Controls (flat tinted track without nested border — Anti-Matryoshka)
+    const filterWrap = _createEl(
+      "div",
+      `mt-2.5 flex items-center gap-1.5 p-1 rounded-xl bg-bg-secondary dark:bg-surface-2${totalErrors === 0 ? " hidden" : ""}`,
+      ""
+    );
     filterWrap.setAttribute("data-clickui", "registry-filter-controls");
 
     let activeFilter = state.registryFilter || "all";
 
     const btnAll = _createEl(
       "button",
-      "flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all bg-surface-1 text-text-main shadow-xs border border-border-subtle/50",
+      "flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-xs leading-4 font-semibold transition-colors bg-surface-1 text-text-main shadow-xs",
       ""
     );
     btnAll.type = "button";
@@ -4478,7 +4824,7 @@
 
     const btnErrors = _createEl(
       "button",
-      "flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all text-text-secondary hover:text-text-main border-transparent",
+      "flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-xs leading-4 font-semibold transition-colors text-text-secondary hover:text-text-main",
       ""
     );
     btnErrors.type = "button";
@@ -4493,11 +4839,11 @@
     // 3. Targets List Section (Pinned inner scroll container)
     let listSection = targetsPanel.querySelector('[data-clickui="targets-list-section"]');
     if (!listSection) {
-      listSection = _createEl("div", "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-3 py-2.5 pb-8 relative", "");
+      listSection = _createEl("div", "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 pb-8 relative", "");
       listSection.setAttribute("data-clickui", "targets-list-section");
       targetsPanel.appendChild(listSection);
     } else {
-      listSection.className = "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-3 py-2.5 pb-8 relative";
+      listSection.className = "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 pb-8 relative";
     }
     state.targetsListSectionEl = listSection;
     listSection.innerHTML = "";
@@ -4535,7 +4881,7 @@
     // Empty state placeholder for errors filter
     const emptyPlaceholder = _createEl(
       "div",
-      "hidden flex flex-col items-center justify-center p-4 text-center rounded-xl border border-dashed border-border-strong bg-surface-1/50 my-1",
+      "hidden flex flex-col items-center justify-center p-4 text-center rounded-xl border border-border-subtle bg-bg-secondary dark:bg-surface-2 dark:border-border-strong my-1",
       ""
     );
     emptyPlaceholder.setAttribute("data-clickui", "no-errors-placeholder");
@@ -4543,11 +4889,33 @@
     const emptyText = _createEl(
       "div",
       "text-xs font-semibold text-text-main dark:text-text-on-dark",
-      wt("clickui.no_errors_found", "Ошибок не обнаружено — все цели найдены верно")
+      wt("clickui.no_errors_found", "Ошибок не обнаружено: все цели найдены верно")
     );
     emptyPlaceholder.appendChild(emptyIcon);
     emptyPlaceholder.appendChild(emptyText);
     list.appendChild(emptyPlaceholder);
+
+    // Group headers (shown only when both target goals and extra user marks exist)
+    const targetsGroupHeader =
+      targets.length > 0 && unmatchedActions.length > 0
+        ? _createEl(
+            "div",
+            "text-xs leading-4 font-semibold text-text-secondary px-1 pt-0.5",
+            wt("clickui.registry_group_targets", "Цели задания (Эталон)")
+          )
+        : null;
+    if (targetsGroupHeader) {
+      targetsGroupHeader.setAttribute("data-clickui", "registry-group-targets");
+      list.appendChild(targetsGroupHeader);
+    }
+
+    const hasUnmatchedActions = unmatchedActions.length > 0;
+    const hasSurplusActions = allActions.length > targets.length;
+    const hasAnyDuplicate = unmatchedActions.some((a) => {
+      const ip = _getActionInterpretation(a.key);
+      return !!(ip && ip.duplicate === true);
+    });
+    const useMissedActionWording = !hasSurplusActions && !hasAnyDuplicate;
 
     // Re-populate targetRows
     state.targetRows = [];
@@ -4566,7 +4934,7 @@
 
       const item = _createEl(
         "div",
-        "result-registry-item task-chip flex flex-col gap-2 rounded-xl border border-border-strong bg-surface-1 px-3 py-2.5 shadow-sm ring-2 ring-transparent transition-all duration-150 dark:border-border-strong dark:bg-surface-1",
+        "result-registry-item task-chip flex flex-col gap-1.5 rounded-xl bg-bg-secondary px-2.5 py-2.5 ring-2 ring-transparent transition-colors duration-150 dark:bg-surface-2",
         ""
       );
       item.setAttribute("data-clickui", "target-row");
@@ -4586,7 +4954,7 @@
 
       if (isPendingJudgement) {
         item.className =
-          "result-registry-item task-chip flex flex-col gap-2.5 rounded-xl border border-border-strong bg-surface-1 px-3.5 py-3 shadow-sm transition-all duration-150";
+          "result-registry-item task-chip flex flex-col gap-2.5 rounded-xl bg-amber-500/10 px-3.5 py-3 transition-all duration-150 dark:bg-amber-500/15";
         item.setAttribute("data-clickui", "target-row");
         item.setAttribute("data-clickui-judgement", "pending");
 
@@ -4596,7 +4964,7 @@
 
         // 1. Situation Header: human-centered, clear and friendly
         const headerRow = _createEl("div", "flex items-center justify-between gap-2", "");
-        const titleWrap = _createEl("div", "flex items-center gap-1.5 text-[14px] font-bold text-text-main dark:text-text-on-dark", "");
+        const titleWrap = _createEl("div", "flex items-center gap-1.5 text-sm leading-5 font-bold text-text-main dark:text-text-on-dark", "");
         titleWrap.appendChild(_createEl("span", "material-symbols-outlined text-[18px] text-amber-500 shrink-0", "lightbulb"));
         titleWrap.appendChild(_createEl("span", "", wt("clickui.judgement_title", "Ответ почти совпал")));
         headerRow.appendChild(titleWrap);
@@ -4610,7 +4978,7 @@
         if (targets.length > 1) {
           badgeP = _createEl(
             "div",
-            "task-chip flex shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+            "task-chip flex shrink-0 items-center justify-center rounded-full text-xs leading-4 font-bold",
             String(displayIndex)
           );
           badgeP.style.width = "22px";
@@ -4622,18 +4990,18 @@
         item.appendChild(headerRow);
 
         // 2. Vertical 2-Row Comparison: "Вы написали" and "В задании" aligned cleanly
-        const compBox = _createEl("div", "flex flex-col gap-1.5 text-[13px] leading-snug py-0.5", "");
+        const compBox = _createEl("div", "flex flex-col gap-1.5 text-sm leading-5 py-0.5", "");
         
         // Row 1: You wrote
         const userRow = _createEl("div", "flex items-baseline gap-2", "");
-        userRow.appendChild(_createEl("span", "text-text-secondary text-[12px] font-medium w-24 shrink-0", wt("clickui.judgement_user_row", "Вы написали:")));
+        userRow.appendChild(_createEl("span", "text-text-secondary text-xs leading-4 font-medium w-24 shrink-0", wt("clickui.judgement_user_row", "Вы написали:")));
         userRow.appendChild(_createEl("span", "font-semibold text-text-main dark:text-text-on-dark break-words", userAnsP));
         compBox.appendChild(userRow);
 
         // Row 2: In task (with highlighted omitted qualifier)
         const expRow = _createEl("div", "flex items-baseline gap-2", "");
         expRow.setAttribute("data-clickui", "judgement-reference");
-        expRow.appendChild(_createEl("span", "text-text-secondary text-[12px] font-medium w-24 shrink-0", wt("clickui.judgement_expected_row", "В задании:")));
+        expRow.appendChild(_createEl("span", "text-text-secondary text-xs leading-4 font-medium w-24 shrink-0", wt("clickui.judgement_expected_row", "В задании:")));
         
         const expVal = _createEl("span", "font-medium text-text-main dark:text-text-on-dark break-words", "");
         if (omittedP && correctAnsP.toLowerCase().includes(String(omittedP).trim().toLowerCase())) {
@@ -4645,7 +5013,7 @@
           if (before) expVal.appendChild(document.createTextNode(before));
           const mark = _createEl(
             "span",
-            "inline-block rounded px-1.5 py-0.2 font-semibold text-amber-900 dark:text-amber-200 bg-amber-500/15 border border-amber-500/30",
+            "inline-block rounded px-1.5 py-0.5 font-semibold text-amber-900 dark:text-amber-200 bg-amber-500/15",
             matchPart
           );
           expVal.appendChild(mark);
@@ -4663,7 +5031,7 @@
 
         const acceptP = _createEl(
           "button",
-          "clickui-judgement-btn-accept flex-1 rounded-lg px-3 py-2 text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-all active:scale-[0.98]",
+          "clickui-judgement-btn-accept flex-1 rounded-lg px-3 py-2 text-sm leading-5 font-semibold whitespace-nowrap cursor-pointer transition-all active:scale-[0.98]",
           wt("clickui.judgement_accept_btn", "Засчитать ответ")
         );
         acceptP.type = "button";
@@ -4674,7 +5042,7 @@
 
         const rejectP = _createEl(
           "button",
-          "clickui-judgement-btn-reject flex-1 rounded-lg px-3 py-2 text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-all active:scale-[0.98] text-text-main border border-border-strong bg-transparent hover:bg-surface-2",
+          "clickui-judgement-btn-reject flex-1 rounded-lg px-3 py-2 text-sm leading-5 font-semibold whitespace-nowrap cursor-pointer transition-all active:scale-[0.98] text-text-main bg-surface-2 hover:bg-bg-hover",
           wt("clickui.judgement_reject_btn", "Повторить вопрос")
         );
         rejectP.type = "button";
@@ -4685,7 +5053,7 @@
         item.appendChild(actionsP);
 
         // 4. Honest consequences bullet points
-        const conseq = _createEl("div", "flex flex-col gap-0.5 text-[11px] leading-snug text-text-secondary mt-0.5", "");
+        const conseq = _createEl("div", "flex flex-col gap-0.5 text-xs leading-4 text-text-secondary mt-0.5", "");
         conseq.setAttribute("data-clickui", "judgement-consequences");
         conseq.appendChild(
           _createEl(
@@ -4720,13 +5088,8 @@
         return;
       }
 
-      // Superstructure Status Header ("надстроечный заголовок") above card title so it never competes horizontally
-      const statusHeader = _createEl(
-        "div",
-        "flex items-center justify-between gap-2 border-b border-border-subtle pb-1.5 mb-0.5",
-        ""
-      );
-      const statusPill = _createEl("div", "shrink-0", "");
+      // Unified Top Row: Badge + Target Title + Inline Status Pill (matches unmatched action cards)
+      const statusPill = _createEl("div", "shrink-0 ml-1.5", "");
       statusPill.setAttribute("data-clickui", "status-pill");
       let pillText = "";
       let pillIcon = "";
@@ -4735,17 +5098,20 @@
       const hasTypo = !hasError && !!(labelStatus && labelStatus.hasTypo);
 
       if (hasTypo) {
-        item.classList.add("ring-1", "ring-amber-500/40", "bg-surface-1");
-        pillClass = "inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300";
+        item.classList.remove("bg-bg-secondary", "dark:bg-surface-2");
+        item.classList.add("bg-amber-50", "dark:bg-amber-950/25");
+        pillClass = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300";
         pillText = wt("clickui.badge_typo", "Опечатка");
         pillIcon = "spellcheck";
       } else if (!hasError) {
-        item.classList.add("ring-2", "ring-success-light", "bg-success-lighter");
-        pillClass = "inline-flex items-center gap-1 rounded-full border border-success-light bg-success-lighter px-2 py-0.5 text-[11px] font-semibold text-success-text";
+        item.classList.remove("bg-bg-secondary", "dark:bg-surface-2");
+        item.classList.add("bg-emerald-50", "dark:bg-emerald-950/25");
+        pillClass = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-success-light bg-success-lighter px-2 py-0.5 text-xs font-semibold text-success-text";
         pillText = wt("clickui.status_found", "Найдена");
         pillIcon = "check";
       } else if (isLabelMismatch) {
-        item.classList.add("ring-2", "ring-amber-500/30", "bg-amber-500/10");
+        item.classList.remove("bg-bg-secondary", "dark:bg-surface-2");
+        item.classList.add("bg-amber-50", "dark:bg-amber-950/25");
         const detailsObj = (result && result.details) || {};
         const reqJudgement = detailsObj.requires_user_judgement === true;
         const manJudgement = detailsObj.manual_label_judgement;
@@ -4753,72 +5119,120 @@
         const matchSoft = softList.find((m) => (m.index != null ? Number(m.index) === idx : softList.length === 1));
 
         if (reqJudgement && matchSoft && !state.judgementResolved) {
-          pillClass = "clickui-target-status-pending inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300";
+          pillClass = "clickui-target-status-pending inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300";
           pillText = wt("s1.verdict_pending_pill", "Требуется решение");
           pillIcon = "help";
         } else {
-          pillClass = "inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300";
+          pillClass = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300";
           pillText = wt("clickui.badge_label_err", "Ошибка названия");
           pillIcon = "edit_note";
         }
       } else if (!isFound) {
-        item.classList.add("ring-2", "ring-error-light/30", "bg-error-lighter/20");
-        pillClass = "inline-flex items-center gap-1 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-[11px] font-semibold text-error-text";
+        item.classList.remove("bg-bg-secondary", "dark:bg-surface-2");
+        item.classList.add("bg-red-50", "dark:bg-red-950/25");
+        pillClass = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-xs font-semibold text-error-text";
         pillText = wt("clickui.badge_missed", "Пропущено");
         pillIcon = "close";
       } else if (isLowCoverage) {
-        item.classList.add("ring-2", "ring-error-light/30", "bg-error-lighter/20");
-        pillClass = "inline-flex items-center gap-1 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-[11px] font-semibold text-error-text";
+        item.classList.remove("bg-bg-secondary", "dark:bg-surface-2");
+        item.classList.add("bg-red-50", "dark:bg-red-950/25");
+        pillClass = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-xs font-semibold text-error-text";
         pillText = `${_formatPercentNumber(contourRes.coverage)}%`;
         pillIcon = "close";
       }
 
       statusPill.className = pillClass;
       if (pillIcon) {
-        const sIcon = _createEl("span", "material-symbols-outlined text-[13px]", pillIcon);
+        const sIcon = _createEl("span", "material-symbols-outlined text-[14px]", pillIcon);
         statusPill.appendChild(sIcon);
       }
       const sText = _createEl("span", "", pillText);
       statusPill.appendChild(sText);
-      statusHeader.appendChild(statusPill);
-      item.appendChild(statusHeader);
 
-      // Full-width Target Title Row: Badge + Label (100% horizontal space, no pill collision)
-      const rowTop = _createEl("div", "flex items-center gap-2.5 min-w-0", "");
-      const rowLeft = _createEl("div", "flex items-center gap-2.5 min-w-0 flex-1", "");
+      const rowTop = _createEl("div", "flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5", "");
+      const rowLeft = _createEl("div", "flex items-center gap-1.5 min-w-0 max-w-full", "");
 
       const badge = _createEl(
         "div",
-        "task-chip flex size-8 shrink-0 items-center justify-center rounded-full border-2 text-[12px] font-bold shadow-sm",
+        "task-chip flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold shadow-xs",
         String(displayIndex)
       );
-      badge.style.width = "26px";
-      badge.style.height = "26px";
-      const color = _getTargetColor(idx);
-      badge.style.backgroundColor = color;
+      badge.style.width = "24px";
+      badge.style.height = "24px";
+      const isBadRef = !isFound;
+      const badgeColor = isBadRef
+        ? _getThemeColor("--color-error", "#ef4444")
+        : _getTargetColor(idx);
+      badge.style.backgroundColor = badgeColor;
       badge.style.color = _getThemeColor("--color-text-on-dark", "#ffffff");
-      badge.style.borderColor = _withAlpha(color, 0.4);
-      badge.style.boxShadow = `0 0 0 2px ${_withAlpha(color, 0.12)}`;
-      if (!hasError && !hasTypo) {
-        badge.classList.add("border-success-light", "bg-success-lighter", "text-success-text");
-      }
+      badge.style.borderColor = _withAlpha(badgeColor, 0.4);
+      badge.style.boxShadow = `0 0 0 2px ${_withAlpha(badgeColor, 0.12)}`;
 
       const labelWrap = _createEl("div", "min-w-0 flex-1", "");
       const labelText = target.label || wt("clickui.target_n", "Цель {n}").replace("{n}", idx + 1);
       const label = _createEl(
         "div",
-        "text-[13px] font-semibold leading-5 text-text-main dark:text-text-on-dark break-words",
+        "text-sm font-semibold leading-5 text-text-main dark:text-text-on-dark break-words",
         labelText
       );
       labelWrap.appendChild(label);
       rowLeft.appendChild(badge);
       rowLeft.appendChild(labelWrap);
       rowTop.appendChild(rowLeft);
+      rowTop.appendChild(statusPill);
       item.appendChild(rowTop);
 
-      // Detail section (L2 naming comparison / L3 coverage / L1 click match)
+      // Detail section (L2/L3 contour coverage + naming check + L1 click match)
+      if (contourRes) {
+        const covBox = _createEl(
+          "div",
+          "mt-0.5 pl-[30px] text-xs leading-4 text-text-secondary",
+          wt("clickui.coverage_stat", "Покрытие: {cov}% (порог: {thr}%)")
+            .replace("{cov}", _formatPercentNumber(contourRes.coverage))
+            .replace("{thr}", _formatPercentNumber(contourRes.threshold || 75))
+        );
+        item.appendChild(covBox);
+      }
+
+      let hitClickNum = null;
+      if (!contourRes && isFound) {
+        // Find which click number was attributed to this target.
+        if (state.actionInterpretation && typeof state.actionInterpretation === "object") {
+          for (const [key, interp] of Object.entries(state.actionInterpretation)) {
+            if (
+              interp &&
+              interp.success === true &&
+              interp.targetIndex === idx &&
+              key.startsWith("click:")
+            ) {
+              const clickIdx = parseInt(key.slice(6), 10);
+              if (Number.isInteger(clickIdx) && clickIdx >= 0) {
+                hitClickNum = clickIdx + 1;
+              }
+              break;
+            }
+          }
+        }
+        // Fallback: L3 click_results array (legacy path)
+        if (hitClickNum == null) {
+          const clickRes = clickResults.find((r) => r.target_index === idx && r.click_success);
+          if (clickRes && clickRes.matched_click_idx != null) {
+            hitClickNum = clickRes.matched_click_idx + 1;
+          }
+        }
+      }
+
       if (isLabelMismatch) {
-        const diffBox = _createEl("div", "mt-1 flex flex-col gap-1.5 text-[12px] border-t border-border-subtle pt-2", "");
+        const diffBox = _createEl("div", "mt-0.5 pl-[30px] flex flex-col gap-1 text-xs border-t border-amber-500/20 pt-1.5", "");
+
+        if (hitClickNum != null) {
+          const hitLine = _createEl(
+            "div",
+            "text-text-secondary font-normal leading-4",
+            wt("clickui.found_by_click", "Засчитано кликом №{n}").replace("{n}", hitClickNum)
+          );
+          diffBox.appendChild(hitLine);
+        }
 
         const detailsObj = (result && result.details) || {};
         const reqJudgement = detailsObj.requires_user_judgement === true;
@@ -4830,23 +5244,23 @@
         const correctAns = _normalizeReviewLabelText(labelStatus.correctLabel || target.label);
         const omittedPhrase = matchSoft && matchSoft.omitted_phrase;
 
-        const compTable = _createEl("div", "rounded-lg border border-border-subtle bg-surface-1 p-2 flex flex-col gap-1", "");
+        const compTable = _createEl("div", "flex flex-col gap-0.5 pt-0.5", "");
 
-        const userRow = _createEl("div", "flex items-baseline justify-between gap-2 text-[11px]", "");
-        userRow.appendChild(_createEl("span", "text-text-secondary font-medium shrink-0", wt("clickui.user_entered", "Введено:")));
-        userRow.appendChild(_createEl("span", "text-text-main font-medium text-right break-words", `«${userAns}»`));
+        const userRow = _createEl("div", "flex items-baseline justify-start gap-1.5 text-xs text-left", "");
+        userRow.appendChild(_createEl("span", "text-text-secondary font-normal shrink-0", wt("clickui.user_entered", "Введено:")));
+        userRow.appendChild(_createEl("span", "text-text-main font-normal break-words", `«${userAns}»`));
         compTable.appendChild(userRow);
 
-        const expRow = _createEl("div", "flex items-baseline justify-between gap-2 text-[11px] border-t border-border-subtle/60 pt-1", "");
-        expRow.appendChild(_createEl("span", "text-text-secondary font-medium shrink-0", wt("clickui.expected", "Ожидалось:")));
-        expRow.appendChild(_createEl("span", "text-text-main font-bold text-right break-words", `«${correctAns}»`));
+        const expRow = _createEl("div", "flex items-baseline justify-start gap-1.5 text-xs text-left", "");
+        expRow.appendChild(_createEl("span", "text-text-secondary font-normal shrink-0", wt("clickui.expected", "Ожидалось:")));
+        expRow.appendChild(_createEl("span", "text-text-main font-semibold break-words", `«${correctAns}»`));
         compTable.appendChild(expRow);
 
         if (omittedPhrase) {
           const omitText = wt("drawui.omitted_phrase_val", "Пропущено: {val}").replace("{val}", omittedPhrase);
-          const omitEl = _createEl("div", "flex items-center gap-1.5 text-[10px] text-amber-800 dark:text-amber-300 bg-amber-500/10 rounded px-1.5 py-0.5 border border-amber-500/20 mt-0.5", "");
-          omitEl.appendChild(_createEl("span", "material-symbols-outlined text-[12px] shrink-0 text-amber-600 dark:text-amber-400", "info"));
-          omitEl.appendChild(_createEl("span", "font-medium", omitText));
+          const omitEl = _createEl("div", "flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-300 bg-amber-500/10 rounded px-1.5 py-0.5 mt-0.5", "");
+          omitEl.appendChild(_createEl("span", "material-symbols-outlined text-[14px] shrink-0 text-amber-600 dark:text-amber-400", "info"));
+          omitEl.appendChild(_createEl("span", "font-normal", omitText));
           compTable.appendChild(omitEl);
         }
         diffBox.appendChild(compTable);
@@ -4884,92 +5298,72 @@
         }
 
         item.appendChild(diffBox);
-      } else if (contourRes) {
-        const covBox = _createEl(
-          "div",
-          "mt-0.5 pl-10 text-[12px] text-text-secondary border-t border-border-subtle pt-1",
-          wt("clickui.coverage_stat", "Покрытие: {cov}% (порог: {thr}%)")
-            .replace("{cov}", _formatPercentNumber(contourRes.coverage))
-            .replace("{thr}", _formatPercentNumber(contourRes.threshold || 75))
-        );
-        item.appendChild(covBox);
-      } else if (!isFound) {
+      } else if (hasTypo) {
+        const typoBox = _createEl("div", "mt-0.5 pl-[30px] flex flex-col gap-0.5 text-xs leading-4 border-t border-amber-500/20 pt-1.5", "");
+        if (hitClickNum != null) {
+          const hitLine = _createEl(
+            "div",
+            "text-text-secondary font-medium",
+            wt("clickui.found_by_click", "Засчитано кликом №{n}").replace("{n}", hitClickNum)
+          );
+          typoBox.appendChild(hitLine);
+        }
+        const rawUser = _normalizeReviewLabelText(labelStatus.userLabel);
+        const rawExpected = _normalizeReviewLabelText(labelStatus.canonicalLabel || labelStatus.correctLabel || target.label);
+        const diffResult = _computeStringDiff(rawUser, rawExpected);
+
+        const userEntered = _createEl("div", "text-text-secondary break-words leading-4 flex flex-wrap items-baseline gap-1", "");
+        const userPrefix = _createEl("span", "font-medium shrink-0", `${wt("clickui.user_entered", "Введено:")} `);
+        userEntered.appendChild(userPrefix);
+        const userQuoteSpan = _createEl("span", "font-medium text-text-main", "");
+        userQuoteSpan.appendChild(document.createTextNode("«"));
+        _renderDiffSpan(userQuoteSpan, diffResult.userChunks, true);
+        userQuoteSpan.appendChild(document.createTextNode("»"));
+        userEntered.appendChild(userQuoteSpan);
+
+        const expected = _createEl("div", "text-text-secondary break-words leading-4 flex flex-wrap items-baseline gap-1", "");
+        const expPrefix = _createEl("span", "font-medium shrink-0", `${wt("clickui.expected", "Ожидалось:")} `);
+        expected.appendChild(expPrefix);
+        const expQuoteSpan = _createEl("span", "font-medium text-text-main", "");
+        expQuoteSpan.appendChild(document.createTextNode("«"));
+        _renderDiffSpan(expQuoteSpan, diffResult.expectedChunks, false);
+        expQuoteSpan.appendChild(document.createTextNode("»"));
+        expected.appendChild(expQuoteSpan);
+
+        typoBox.appendChild(userEntered);
+        typoBox.appendChild(expected);
+        item.appendChild(typoBox);
+      } else if (!isFound && !contourRes) {
+        const missText = hasUnmatchedActions
+          ? wt("clickui.registry_missed_offtarget_desc", "Цель не найдена — отметка попала мимо")
+          : wt("clickui.registry_missed_desc", "Отметка не была поставлена");
         const missBox = _createEl(
           "div",
-          "mt-0.5 pl-10 text-[12px] text-text-muted border-t border-border-subtle pt-1",
-          wt("clickui.registry_missed_desc", "Отметка не была поставлена")
+          "mt-0.5 pl-[30px] text-xs leading-4 text-text-muted",
+          missText
         );
         item.appendChild(missBox);
-      } else {
-        // Find which click number was attributed to this target.
-        // clickResults (L3 only) and state.actionInterpretation (L1/L2/L3 unified map)
-        // are both valid sources; prefer actionInterpretation as it covers all levels.
-        let hitClickNum = null;
-        if (state.actionInterpretation && typeof state.actionInterpretation === "object") {
-          for (const [key, interp] of Object.entries(state.actionInterpretation)) {
-            if (
-              interp &&
-              interp.success === true &&
-              interp.targetIndex === idx &&
-              key.startsWith("click:")
-            ) {
-              const clickIdx = parseInt(key.slice(6), 10);
-              if (Number.isInteger(clickIdx) && clickIdx >= 0) {
-                hitClickNum = clickIdx + 1;
-              }
-              break;
-            }
-          }
-        }
-        // Fallback: L3 click_results array (legacy path)
-        if (hitClickNum == null) {
-          const clickRes = clickResults.find((r) => r.target_index === idx && r.click_success);
-          if (clickRes && clickRes.matched_click_idx != null) {
-            hitClickNum = clickRes.matched_click_idx + 1;
-          }
-        }
-        if (hasTypo) {
-          const typoBox = _createEl("div", "mt-0.5 pl-10 flex flex-col gap-0.5 text-[12px] border-t border-amber-500/20 pt-1.5", "");
-          if (hitClickNum != null) {
-            const hitLine = _createEl(
-              "div",
-              "text-text-secondary font-medium",
-              wt("clickui.found_by_click", "Засчитано кликом №{n}").replace("{n}", hitClickNum)
-            );
-            typoBox.appendChild(hitLine);
-          }
-          const rawUser = _normalizeReviewLabelText(labelStatus.userLabel);
-          const rawExpected = _normalizeReviewLabelText(labelStatus.canonicalLabel || labelStatus.correctLabel || target.label);
-          const diffResult = _computeStringDiff(rawUser, rawExpected);
-
-          const userEntered = _createEl("div", "text-text-secondary break-words leading-tight flex flex-wrap items-baseline gap-1", "");
-          const userPrefix = _createEl("span", "font-medium shrink-0", `${wt("clickui.user_entered", "Введено:")} `);
-          userEntered.appendChild(userPrefix);
-          const userQuoteSpan = _createEl("span", "font-medium text-text-main", "");
-          userQuoteSpan.appendChild(document.createTextNode("«"));
-          _renderDiffSpan(userQuoteSpan, diffResult.userChunks, true);
-          userQuoteSpan.appendChild(document.createTextNode("»"));
-          userEntered.appendChild(userQuoteSpan);
-
-          const expected = _createEl("div", "text-text-secondary break-words leading-tight flex flex-wrap items-baseline gap-1", "");
-          const expPrefix = _createEl("span", "font-medium shrink-0", `${wt("clickui.expected", "Ожидалось:")} `);
-          expected.appendChild(expPrefix);
-          const expQuoteSpan = _createEl("span", "font-medium text-text-main", "");
-          expQuoteSpan.appendChild(document.createTextNode("«"));
-          _renderDiffSpan(expQuoteSpan, diffResult.expectedChunks, false);
-          expQuoteSpan.appendChild(document.createTextNode("»"));
-          expected.appendChild(expQuoteSpan);
-
-          typoBox.appendChild(userEntered);
-          typoBox.appendChild(expected);
-          item.appendChild(typoBox);
-        } else if (hitClickNum != null) {
+      } else if (isFound) {
+        if (hitClickNum != null) {
           const hitBox = _createEl(
             "div",
-            "mt-0.5 pl-10 text-[12px] text-text-secondary border-t border-border-subtle pt-1",
+            "mt-0.5 pl-[30px] text-xs leading-4 text-text-secondary",
             wt("clickui.found_by_click", "Засчитано кликом №{n}").replace("{n}", hitClickNum)
           );
           item.appendChild(hitBox);
+        }
+        if (_requiresLabels() || (labelStatus && labelStatus.userLabel)) {
+          const confirmedText = _normalizeReviewLabelText(
+            (labelStatus && (labelStatus.canonicalLabel || labelStatus.correctLabel || labelStatus.userLabel)) || target.label
+          );
+          if (confirmedText) {
+            const confirmedBox = _createEl(
+              "div",
+              "mt-0.5 pl-[30px] text-xs leading-4 text-emerald-700 dark:text-emerald-300 font-semibold",
+              wt("clickui.label_confirmed", "Подпись верна: «{label}»").replace("{label}", confirmedText)
+            );
+            item.appendChild(confirmedBox);
+          }
         }
       }
 
@@ -4992,6 +5386,20 @@
 
     // 4. Append Unmatched / Extra User Actions to Unified Registry List
     state.unmatchedActionRows = [];
+    const extraGroupHeader =
+      unmatchedActions.length > 0
+        ? _createEl(
+            "div",
+            "text-xs leading-4 font-semibold text-text-secondary px-1 pt-2 mt-1 border-t border-border-subtle dark:border-border-strong",
+            useMissedActionWording
+              ? wt("clickui.group_missed_actions", "Неточные отметки (Ваш ответ)")
+              : wt("clickui.registry_group_extra", "Лишние отметки (Ваш ответ)")
+          )
+        : null;
+    if (extraGroupHeader) {
+      extraGroupHeader.setAttribute("data-clickui", "registry-group-extra");
+      list.appendChild(extraGroupHeader);
+    }
     if (unmatchedActions.length > 0) {
       unmatchedActions.forEach((action) => {
         const interp = _getActionInterpretation(action.key);
@@ -5000,7 +5408,7 @@
 
         const item = _createEl(
           "div",
-          "result-registry-item task-chip flex flex-col gap-2 rounded-xl border border-border-strong bg-surface-1 px-3 py-2.5 shadow-sm ring-2 ring-transparent transition-all duration-150 dark:border-border-strong dark:bg-surface-1",
+          "result-registry-item task-chip flex flex-col gap-1.5 rounded-xl bg-bg-secondary px-2.5 py-2.5 ring-2 ring-transparent transition-colors duration-150 dark:bg-surface-2",
           ""
         );
         item.setAttribute("data-clickui", "unmatched-action-row");
@@ -5012,27 +5420,31 @@
         }
 
         // Top row: Badge + Title + Status Pill
-        const rowTop = _createEl("div", "flex items-start justify-between gap-2.5", "");
-        const rowLeft = _createEl("div", "flex items-start gap-2.5 min-w-0 flex-1", "");
+        const rowTop = _createEl("div", "flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5", "");
+        const rowLeft = _createEl("div", "flex items-center gap-1.5 min-w-0 max-w-full", "");
 
+        const actionColor = _getActionDisplayColor(state.taskDto, action.kind, action.index);
         const badge = _createEl(
           "div",
-          "task-chip mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border-2 text-[12px] font-bold shadow-sm",
+          "task-chip flex size-6 shrink-0 items-center justify-center rounded-md border text-xs leading-4 font-bold shadow-xs",
           String(action.index + 1)
         );
-        if (isDuplicate) {
-          badge.className += " border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300";
-        } else {
-          badge.className += " border-error-light/40 bg-error-lighter/25 text-error-text";
-        }
+        badge.style.width = "24px";
+        badge.style.height = "24px";
+        badge.style.backgroundColor = actionColor;
+        badge.style.color = _getThemeColor("--color-text-on-dark", "#ffffff");
+        badge.style.borderColor = isDuplicate ? "#f59e0b" : _withAlpha(actionColor, 0.45);
+        badge.style.boxShadow = `0 0 0 2px ${_withAlpha(actionColor, 0.14)}`;
 
         const labelWrap = _createEl("div", "min-w-0 flex-1", "");
         const actionTitleText = isDuplicate
           ? wt("clickui.duplicate_action_title", "Повторный клик №{n}").replace("{n}", action.index + 1)
-          : wt("clickui.extra_action_title", "Лишняя отметка №{n}").replace("{n}", action.index + 1);
+          : useMissedActionWording
+            ? wt("clickui.missed_action_title", "Отметка №{n} (мимо)").replace("{n}", action.index + 1)
+            : wt("clickui.extra_action_title", "Лишняя отметка №{n}").replace("{n}", action.index + 1);
         const titleEl = _createEl(
           "div",
-          "text-[13px] font-semibold leading-5 text-text-main dark:text-text-on-dark break-words",
+          "text-sm font-semibold leading-5 text-text-main dark:text-text-on-dark break-words",
           actionTitleText
         );
         labelWrap.appendChild(titleEl);
@@ -5044,14 +5456,14 @@
         const statusPill = _createEl("div", "shrink-0 ml-1.5", "");
         statusPill.setAttribute("data-clickui", "status-pill");
         if (isDuplicate) {
-          statusPill.className = "inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300";
-          const sIcon = _createEl("span", "material-symbols-outlined text-[13px]", "replay");
+          statusPill.className = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs leading-4 font-semibold text-amber-800 dark:text-amber-300";
+          const sIcon = _createEl("span", "material-symbols-outlined text-[14px]", "replay");
           const sText = _createEl("span", "", wt("clickui.badge_duplicate", "Повтор"));
           statusPill.appendChild(sIcon);
           statusPill.appendChild(sText);
         } else {
-          statusPill.className = "inline-flex items-center gap-1 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-[11px] font-semibold text-error-text";
-          const sIcon = _createEl("span", "material-symbols-outlined text-[13px]", "close");
+          statusPill.className = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-xs leading-4 font-semibold text-error-text";
+          const sIcon = _createEl("span", "material-symbols-outlined text-[14px]", "close");
           const sText = _createEl("span", "", wt("clickui.badge_out_of_bounds", "Вне зоны"));
           statusPill.appendChild(sIcon);
           statusPill.appendChild(sText);
@@ -5060,7 +5472,7 @@
         item.appendChild(rowTop);
 
         // Detail section
-        const detailBox = _createEl("div", "mt-0.5 pl-10 text-[12px] text-text-secondary border-t border-border-subtle pt-1", "");
+        const detailBox = _createEl("div", "mt-0.5 pl-[30px] text-xs leading-4 text-text-secondary", "");
         if (isDuplicate) {
           detailBox.textContent = wt("clickui.duplicate_action_desc", "Цель уже была отмечена другим действием");
         } else {
@@ -5098,13 +5510,28 @@
     function applyFilter(filter) {
       activeFilter = filter;
       state.registryFilter = filter;
-      const activeClass = "flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all bg-surface-1 text-text-main shadow-xs border border-border-subtle/50";
-      const inactiveClass = "flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all text-text-secondary hover:text-text-main border-transparent";
+      const activeClass = "flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-xs leading-4 font-semibold transition-all bg-surface-1 text-text-main shadow-xs";
+      const inactiveClass = "flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-xs leading-4 font-semibold transition-all text-text-secondary hover:text-text-main";
 
       if (filter === "all") {
         btnAll.className = activeClass;
         btnErrors.className = inactiveClass;
         emptyPlaceholder.classList.add("hidden");
+
+        if (targetsGroupHeader) {
+          if (targets.length > 0 && unmatchedActions.length > 0) {
+            targetsGroupHeader.classList.remove("hidden");
+          } else {
+            targetsGroupHeader.classList.add("hidden");
+          }
+        }
+        if (extraGroupHeader) {
+          if (unmatchedActions.length > 0) {
+            extraGroupHeader.classList.remove("hidden");
+          } else {
+            extraGroupHeader.classList.add("hidden");
+          }
+        }
 
         state.targetRows.forEach((r) => {
           if (r.el) r.el.classList.remove("hidden");
@@ -5123,13 +5550,14 @@
         btnAll.className = inactiveClass;
         btnErrors.className = activeClass;
 
-        let visibleCount = 0;
+        let visibleTargets = 0;
+        let visibleUnmatched = 0;
         state.targetRows.forEach((r) => {
           if (r.el) {
             const hasErr = r.el.getAttribute("data-has-error") === "true";
             if (hasErr) {
               r.el.classList.remove("hidden");
-              visibleCount++;
+              visibleTargets++;
             } else {
               r.el.classList.add("hidden");
             }
@@ -5140,9 +5568,24 @@
           state.unmatchedActionRows.forEach((r) => {
             if (r.el) {
               r.el.classList.remove("hidden");
-              visibleCount++;
+              visibleUnmatched++;
             }
           });
+        }
+
+        if (targetsGroupHeader) {
+          if (visibleTargets > 0 && visibleUnmatched > 0) {
+            targetsGroupHeader.classList.remove("hidden");
+          } else {
+            targetsGroupHeader.classList.add("hidden");
+          }
+        }
+        if (extraGroupHeader) {
+          if (visibleUnmatched > 0) {
+            extraGroupHeader.classList.remove("hidden");
+          } else {
+            extraGroupHeader.classList.add("hidden");
+          }
         }
 
         if (Array.isArray(state.userActionRows)) {
@@ -5159,6 +5602,7 @@
           });
         }
 
+        const visibleCount = visibleTargets + visibleUnmatched;
         if (visibleCount === 0) {
           emptyPlaceholder.classList.remove("hidden");
         } else {
@@ -5199,7 +5643,7 @@
     // Root section container adhering to Rule 1: Anti-Matreshka (single flat card)
     const section = _createEl(
       "section",
-      "clickui-result-workspace flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-1 p-3 sm:p-4 text-text-main shadow-xs dark:text-text-on-dark min-w-0 overflow-hidden",
+      "clickui-result-workspace flex shrink-0 flex-col gap-2 rounded-2xl border border-border-subtle bg-surface-1 p-2.5 sm:p-3 text-text-main shadow-xs dark:text-text-on-dark min-w-0",
       ""
     );
     section.setAttribute("data-clickui", "review-comparison");
@@ -5227,135 +5671,31 @@
     const extraActionsCount = Math.max(0, totalUserActions - foundCount);
 
     // ==========================================
-    // A. Unified Result Toolbar (Single Compact Line: Verdict, Stats, Mode Switch & Zoom)
+    // A. Unified Result Toolbar (Left: Projection Modes; Right: Compact Metrics & Zoom)
     // ==========================================
     const headerBanner = _createEl(
       "div",
-      "clickui-result-toolbar flex items-center justify-between gap-2 pb-2 border-b border-border-subtle select-none min-w-0 overflow-x-auto overflow-y-hidden max-h-[46px]",
+      "clickui-result-toolbar flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border-subtle select-none min-w-0",
       ""
     );
     headerBanner.setAttribute("data-clickui", "result-viewport-toolbar");
 
-    // Left group: Verdict badge + Metrics
-    const leftGroup = _createEl("div", "flex items-center gap-1.5 shrink min-w-0 whitespace-nowrap", "");
-    
     const requiresJudgement = details.requires_user_judgement === true;
     const manualJudgement = details.manual_label_judgement;
 
-    // Strict binary verdict badge (or pending judgement badge)
-    const verdictBadge = _createEl(
-      "div",
-      requiresJudgement
-        ? "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-800 border border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40 shadow-xs"
-        : success
-          ? "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border border-emerald-500/25 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30 shadow-xs"
-          : "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-rose-500/10 text-rose-600 border border-rose-500/25 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30 shadow-xs",
-      ""
-    );
-    verdictBadge.setAttribute("data-clickui", "result-verdict-badge");
-    const hasHostToolbarPill = typeof document !== "undefined" && !!document.getElementById("toolbar-verdict-pill");
-    if (hasHostToolbarPill) {
-      verdictBadge.classList.add("hidden");
-    }
-    const verdictIcon = _createEl(
-      "span",
-      "material-symbols-outlined text-[15px]",
-      requiresJudgement ? "help" : (success ? "check_circle" : "cancel")
-    );
-    const verdictText = _createEl(
-      "span",
-      "",
-      requiresJudgement
-        ? wt("s1.verdict_pending_pill", "Требуется оценка")
-        : (success ? wt("clickui.verdict_success", "Зачтено") : wt("clickui.verdict_fail", "Не зачтено"))
-    );
-    verdictBadge.appendChild(verdictIcon);
-    verdictBadge.appendChild(verdictText);
-    leftGroup.appendChild(verdictBadge);
-
-    // Targets found stat
-    const foundStats = _createEl(
-      "div",
-      "inline-flex items-center gap-1 text-[11px] font-medium text-text-secondary dark:text-text-muted",
-      ""
-    );
-    const foundStatsText = _createEl(
-      "span",
-      "",
-      thresholdMode && requiredCorrect != null
-        ? wt("clickui.targets_found_stat_threshold", "Найдено: {found} из {total} целей (порог: {required})")
-            .replace("{found}", foundCount)
-            .replace("{total}", totalTargets)
-            .replace("{required}", requiredCorrect)
-        : wt("clickui.targets_found_stat", "Найдено: {found} из {total} целей")
-            .replace("{found}", foundCount)
-            .replace("{total}", totalTargets)
-    );
-    foundStats.appendChild(foundStatsText);
-    leftGroup.appendChild(foundStats);
-
-    // Score metric if present
-    if (result && result.score != null) {
-      const scoreVal = Math.round(Number(result.score) || 0);
-      const scorePill = _createEl(
-        "div",
-        "inline-flex items-center gap-1 text-[11px] font-medium text-text-secondary dark:text-text-muted border-l border-border-subtle pl-2",
-        ""
-      );
-      const scoreText = _createEl(
-        "span",
-        "",
-        thresholdMode && requiredCorrect != null && totalTargets > 0
-          ? (() => {
-              const reqPct = Math.round((requiredCorrect / totalTargets) * 100);
-              return reqPct < 100
-                ? wt("clickui.score_stat_threshold", "Оценка: {score}% (порог: {required}%)")
-                    .replace("{score}", scoreVal)
-                    .replace("{required}", reqPct)
-                : wt("clickui.score_stat", "Оценка: {score}%").replace("{score}", scoreVal);
-            })()
-          : wt("clickui.score_stat", "Оценка: {score}%").replace("{score}", scoreVal)
-      );
-      scorePill.appendChild(scoreText);
-      leftGroup.appendChild(scorePill);
-    }
-
-    // Extra actions pill if user made excess clicks
-    if (extraActionsCount > 0) {
-      const extraPill = _createEl(
-        "div",
-        "inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 dark:text-amber-300 border-l border-border-subtle pl-2",
-        ""
-      );
-      const extraIcon = _createEl("span", "material-symbols-outlined text-[14px] hidden xl:inline", "info");
-      const extraText = _createEl(
-        "span",
-        "",
-        wt("clickui.inspector_stats_extra", "Лишних отметок: {extra}").replace("{extra}", extraActionsCount)
-      );
-      extraPill.appendChild(extraIcon);
-      extraPill.appendChild(extraText);
-      leftGroup.appendChild(extraPill);
-    }
-
-    headerBanner.appendChild(leftGroup);
-
-    // Right group: Projection Modes & Zoom controls in the same row
-    const rightGroup = _createEl("div", "flex items-center gap-1 shrink-0 ml-auto", "");
-
-    // Unified 4-projection segmented control (WAI-ARIA Tabs pattern)
+    // Unified 4-projection segmented control on the left above the preview panes (flat tinted track — Anti-Matryoshka)
     const modeSwitch = _createEl(
       "div",
-      "inline-flex items-center rounded-xl border border-border-subtle bg-surface-2/70 p-0.5 shadow-xs max-w-full overflow-x-auto min-w-0",
+      "inline-flex items-center rounded-xl bg-bg-secondary p-1 max-w-full overflow-x-auto min-w-0 shrink-0 dark:bg-surface-2",
       ""
     );
     modeSwitch.setAttribute("data-clickui", "result-mode-switch");
     modeSwitch.setAttribute("role", "tablist");
     modeSwitch.setAttribute("aria-label", wt("clickui.projection_modes_aria", "Режимы отображения снимка"));
 
-    const btnBaseClass = "inline-flex items-center justify-center px-2 py-1 sm:px-2.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0";
-    const activeBtnClass = `${btnBaseClass} bg-surface-1 text-text-main dark:text-text-on-dark shadow-xs border border-border-subtle/50`;
-    const inactiveBtnClass = `${btnBaseClass} text-text-secondary dark:text-text-muted hover:text-text-main border-transparent`;
+    const btnBaseClass = "inline-flex items-center justify-center px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0";
+    const activeBtnClass = `${btnBaseClass} bg-surface-1 text-text-main dark:text-text-on-dark shadow-xs`;
+    const inactiveBtnClass = `${btnBaseClass} text-text-secondary dark:text-text-muted hover:text-text-main`;
 
     // 1. Side-by-Side button
     const sideBtn = _createEl("button", activeBtnClass, "");
@@ -5434,15 +5774,152 @@
       }
     });
 
-    rightGroup.appendChild(modeSwitch);
+    headerBanner.appendChild(modeSwitch);
+
+    // Right group: Concise summary metrics + Zoom controls
+    const rightGroup = _createEl("div", "flex flex-wrap items-center justify-end gap-2 ml-auto min-w-0", "");
+
+    // Strict binary verdict badge (hidden when host #toolbar-verdict-pill renders the verdict)
+    const verdictBadge = _createEl(
+      "div",
+      requiresJudgement
+        ? "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-800 border border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40 shadow-xs"
+        : success
+          ? "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/25 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30 shadow-xs"
+          : "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/25 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30 shadow-xs",
+      ""
+    );
+    verdictBadge.setAttribute("data-clickui", "result-verdict-badge");
+    const hasHostToolbarPill = typeof document !== "undefined" && !!document.getElementById("toolbar-verdict-pill");
+    if (hasHostToolbarPill) {
+      verdictBadge.classList.add("hidden");
+    }
+    const verdictIcon = _createEl(
+      "span",
+      "material-symbols-outlined text-[15px]",
+      requiresJudgement ? "help" : (success ? "check_circle" : "cancel")
+    );
+    const verdictText = _createEl(
+      "span",
+      "",
+      requiresJudgement
+        ? wt("s1.verdict_pending_pill", "Требуется оценка")
+        : (success ? wt("clickui.verdict_success", "Зачтено") : wt("clickui.verdict_fail", "Не зачтено"))
+    );
+    verdictBadge.appendChild(verdictIcon);
+    verdictBadge.appendChild(verdictText);
+
+    const metricsGroup = _createEl("div", "inline-flex items-center gap-2.5 text-xs font-semibold text-text-secondary dark:text-text-muted whitespace-nowrap min-w-0", "");
+    metricsGroup.appendChild(verdictBadge);
+
+    const isPartialThreshold = thresholdMode && requiredCorrect != null && totalTargets > 0 && requiredCorrect < totalTargets;
+    const requiresLabels = _requiresLabels();
+    let labelsMatched = 0;
+    if (requiresLabels && totalTargets > 0) {
+      if (state.labelEval && state.labelEval.byTarget && state.labelEval.byTarget.size > 0) {
+        state.labelEval.byTarget.forEach((entry) => {
+          if (entry && (entry.status === "matched" || entry.status === "accepted")) {
+            labelsMatched += 1;
+          }
+        });
+      } else if (details.labels && Array.isArray(details.labels.matched_labels)) {
+        labelsMatched = details.labels.matched_labels.length;
+      } else if (details.labels && Number.isFinite(Number(details.labels.matched_count))) {
+        labelsMatched = Number(details.labels.matched_count);
+      }
+    }
+
+    const polyResults = Array.isArray(details.polygon_results) ? details.polygon_results : [];
+    const lineResults = Array.isArray(details.line_results) ? details.line_results : [];
+    const hasContourResults = polyResults.length > 0 || lineResults.length > 0;
+    const hideRedundantHostSummary =
+      hasHostToolbarPill && !isPartialThreshold && extraActionsCount === 0 && !hasContourResults;
+
+    const foundStats = _createEl("div", "inline-flex items-center gap-1 whitespace-nowrap shrink-0", "");
+    const foundStatsText = _createEl(
+      "span",
+      "",
+      isPartialThreshold
+        ? wt("clickui.targets_found_compact_threshold", "Цели: {found}/{total} (порог {required})")
+            .replace("{found}", foundCount)
+            .replace("{total}", totalTargets)
+            .replace("{required}", requiredCorrect)
+        : wt("clickui.targets_found_compact", "Цели: {found}/{total}")
+            .replace("{found}", foundCount)
+            .replace("{total}", totalTargets)
+    );
+    foundStats.appendChild(foundStatsText);
+    if (!hideRedundantHostSummary) {
+      metricsGroup.appendChild(foundStats);
+    }
+
+    if (requiresLabels && totalTargets > 0 && !hideRedundantHostSummary) {
+      const labelStatsTone = labelsMatched < totalTargets
+        ? "font-semibold text-amber-800 dark:text-amber-300"
+        : "";
+      const labelStats = _createEl(
+        "div",
+        `inline-flex items-center gap-1 border-l border-border-subtle pl-2 whitespace-nowrap shrink-0 ${labelStatsTone}`.trim(),
+        ""
+      );
+      labelStats.setAttribute("data-clickui", "labels-found-compact");
+      labelStats.appendChild(
+        _createEl(
+          "span",
+          "",
+          wt("clickui.labels_found_compact", "Названия: {matched}/{total}")
+            .replace("{matched}", labelsMatched)
+            .replace("{total}", totalTargets)
+        )
+      );
+      metricsGroup.appendChild(labelStats);
+    }
+
+    const labelFailureExplainsFail =
+      !success && foundCount >= totalTargets && requiresLabels && totalTargets > 0 && labelsMatched < totalTargets;
+    if (result && result.score != null && !labelFailureExplainsFail) {
+      const scoreVal = Math.round(Number(result.score) || 0);
+      const hasInformativeScore = isPartialThreshold || (scoreVal > 0 && scoreVal < 100);
+      if (hasInformativeScore) {
+        const scorePill = _createEl(
+          "div",
+          "inline-flex items-center gap-1 border-l border-border-subtle pl-2 whitespace-nowrap shrink-0",
+          ""
+        );
+        const scoreText = _createEl(
+          "span",
+          "",
+          wt("clickui.score_compact", "{score}%").replace("{score}", scoreVal)
+        );
+        scorePill.appendChild(scoreText);
+        metricsGroup.appendChild(scorePill);
+      }
+    }
+
+    if (extraActionsCount > 0) {
+      const extraPill = _createEl(
+        "div",
+        "inline-flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-300 border-l border-border-subtle pl-2 whitespace-nowrap shrink-0",
+        ""
+      );
+      const extraText = _createEl(
+        "span",
+        "",
+        wt("clickui.extra_compact", "Лишних: {extra}").replace("{extra}", extraActionsCount)
+      );
+      extraPill.appendChild(extraText);
+      metricsGroup.appendChild(extraPill);
+    }
+
+    rightGroup.appendChild(metricsGroup);
 
     // Right actions: Canvas Zoom Cluster and Contextual Fullscreen action
     const rightActions = _createEl("div", "flex items-center gap-1 shrink-0", "");
 
-    // 1. Unified Canvas Zoom Cluster [ - ] [ ⟲ ] [ + ]
+    // 1. Unified Canvas Zoom Cluster [ - ] [ ⟲ ] [ + ] (flat tinted track — Anti-Matryoshka)
     const zoomCluster = _createEl(
       "div",
-      "inline-flex items-center rounded-xl border border-border-subtle bg-surface-2/70 p-0.5 shadow-xs",
+      "inline-flex items-center rounded-xl bg-bg-secondary p-0.5 dark:bg-surface-2",
       ""
     );
     zoomCluster.setAttribute("data-clickui", "result-zoom-cluster");
@@ -5491,7 +5968,7 @@
     // 2. Fullscreen Button (data-clickui="result-zoom-btn" for test compatibility)
     const tabZoomBtn = _createEl(
       "button",
-      "hidden inline-flex items-center gap-1 px-2.5 h-8 rounded-xl border border-border-subtle bg-surface-2/70 hover:bg-surface-2 text-xs font-medium text-text-secondary hover:text-text-main transition-colors shadow-xs",
+      "hidden inline-flex items-center gap-1 px-2.5 h-8 rounded-xl border border-border-subtle bg-bg-secondary hover:bg-surface-2 text-xs leading-4 font-medium text-text-secondary hover:text-text-main transition-colors shadow-xs dark:bg-surface-2",
       ""
     );
     tabZoomBtn.type = "button";
@@ -5511,14 +5988,38 @@
     // ==========================================
     // B. Contextual Second Row: Judgement Card OR Inspector Bar
     // ==========================================
+    const allUserActionsForInspector = _collectUserActions();
+    const hasUnmatchedActionError = allUserActionsForInspector.some((action) => {
+      const interp = _getActionInterpretation(action.key);
+      if (!interp) return true;
+      if (interp.duplicate === true) return true;
+      if (interp.offTarget === true) return true;
+      if (interp.success !== true) return interp.targetIndex == null;
+      return false;
+    });
+    const isCleanSuccess = Boolean(
+      success &&
+        !requiresJudgement &&
+        extraActionsCount === 0 &&
+        foundCount >= totalTargets &&
+        !hasUnmatchedActionError &&
+        !(Array.isArray(details.off_target_clicks) && details.off_target_clicks.length > 0) &&
+        !(Array.isArray(details.duplicate_clicks) && details.duplicate_clicks.length > 0) &&
+        !(Array.isArray(details.unmatched_labels) && details.unmatched_labels.length > 0) &&
+        !(details.labels && Array.isArray(details.labels.unmatched_labels) && details.labels.unmatched_labels.length > 0) &&
+        !(Array.isArray(details.label_results) && details.label_results.some((l) => l && l.status === "unmatched"))
+    );
+
     const inspectorBar = _createEl(
       "div",
-      "clickui-result-inspector flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-border-subtle bg-surface-2/60 dark:bg-surface-2/30 shadow-xs select-none transition-all duration-200 ease-out",
+      isCleanSuccess
+        ? "clickui-result-inspector flex items-center justify-between px-3.5 py-2 rounded-xl bg-success-lighter/65 dark:bg-emerald-950/30 select-none transition-colors duration-200 ease-out"
+        : "clickui-result-inspector flex items-center justify-between px-3.5 py-2 rounded-xl bg-bg-secondary dark:bg-surface-2 select-none transition-colors duration-200 ease-out",
       ""
     );
     inspectorBar.classList.add("clickui-result-inspector");
-    inspectorBar.style.minHeight = "46px";
-    inspectorBar.style.height = "46px";
+    inspectorBar.style.height = isCleanSuccess ? "34px" : "46px";
+    inspectorBar.style.minHeight = isCleanSuccess ? "34px" : "46px";
     inspectorBar.style.boxSizing = "border-box";
     inspectorBar.setAttribute("data-clickui", "result-inspector");
 
@@ -5540,12 +6041,14 @@
 
     const inspectorTitle = _createEl(
       "div",
-      "text-[11px] font-semibold uppercase tracking-wider text-text-secondary dark:text-text-muted truncate transition-opacity duration-150",
+      isCleanSuccess
+        ? "text-xs leading-4 font-semibold text-text-main dark:text-text-on-dark truncate transition-opacity duration-150"
+        : "text-xs leading-4 font-semibold text-text-secondary dark:text-text-muted truncate transition-opacity duration-150",
       defaultIdleTitle
     );
     const inspectorDesc = _createEl(
       "div",
-      "text-[13px] font-medium text-text-main dark:text-text-on-dark truncate transition-opacity duration-150",
+      `text-xs leading-4 text-text-main dark:text-text-on-dark truncate transition-opacity duration-150${isCleanSuccess ? " hidden" : ""}`,
       defaultIdleDesc
     );
     inspectorTextCol.appendChild(inspectorTitle);
@@ -5612,9 +6115,17 @@
     }
 
     function renderInspectorContent(hoverInfo) {
+      const idleHeightCls = !hoverInfo && isCleanSuccess ? "h-[34px] min-h-[34px]" : "h-[46px] min-h-[46px]";
+      const baseInspectorCls = `clickui-result-inspector ${idleHeightCls} flex items-center justify-between px-3.5 py-2 rounded-xl select-none transition-colors duration-200 ease-out`;
       if (!hoverInfo) {
-        // Preserved inspector bar in Option C
-        inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-border-subtle bg-surface-2/60 dark:bg-surface-2/30 shadow-xs select-none transition-all duration-200 ease-out";
+        // Preserved inspector bar in Option C (flat surface wash, zero inner border)
+        inspectorBar.className = `${baseInspectorCls} ${
+          isCleanSuccess
+            ? "bg-success-lighter/65 dark:bg-emerald-950/30"
+            : "bg-bg-secondary dark:bg-surface-2"
+        }`;
+        inspectorBar.style.height = isCleanSuccess ? "34px" : "46px";
+        inspectorBar.style.minHeight = isCleanSuccess ? "34px" : "46px";
         inspectorIcon.textContent = success ? "check_circle" : "info";
         inspectorIcon.className = "material-symbols-outlined text-[20px] shrink-0 transition-colors " + (success ? "text-emerald-500" : "text-text-muted");
         inspectorTitle.textContent = success
@@ -5623,9 +6134,14 @@
             ? wt("clickui.inspector_idle_pending_title", "Проверка ответа")
             : wt("clickui.inspector_idle_error_title", "Разбор ошибок выполнения");
         inspectorDesc.textContent = wt("clickui.inspector_idle_desc", "Наведите курсор на отметку на снимке или элемент списка для детального анализа");
+        inspectorDesc.classList.toggle("hidden", isCleanSuccess);
         inspectorChip.innerHTML = "";
         return;
       }
+
+      inspectorBar.style.height = "46px";
+      inspectorBar.style.minHeight = "46px";
+      inspectorDesc.classList.remove("hidden");
 
       const { targetIndex, actionKey } = hoverInfo;
 
@@ -5644,35 +6160,35 @@
 
           if (assignedTargetIdx != null) {
             const color = _getTargetColor(assignedTargetIdx);
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide" style="background-color: ${_withAlpha(color, 0.15)}; color: ${color}; border: 1px solid ${_withAlpha(color, 0.3)};">${_escapeHtml(targetLabel || wt("clickui.target_fallback", "Цель") + " " + (assignedTargetIdx + 1))}</span>`;
+            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide" style="background-color: ${_withAlpha(color, 0.15)}; color: ${color}; border: 1px solid ${_withAlpha(color, 0.3)};">${_escapeHtml(targetLabel || wt("clickui.target_fallback", "Цель") + " " + (assignedTargetIdx + 1))}</span>`;
           } else {
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-rose-500/10 text-rose-500 border border-rose-500/25">${wt("clickui.badge_out_of_bounds", "Вне зоны")}</span>`;
+            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-rose-500/10 text-rose-500 border border-rose-500/25">${wt("clickui.badge_out_of_bounds", "Вне зоны")}</span>`;
           }
 
           if (interpretation && interpretation.duplicate) {
-            inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+            inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
             inspectorIcon.textContent = "warning";
             inspectorIcon.className = "material-symbols-outlined text-[20px] text-warning shrink-0 transition-colors";
             inspectorTitle.textContent = wt("clickui.inspector_label_err_title", "Клик {n}: Место найдено, ошибка в названии").replace("{n}", action.index + 1);
             inspectorDesc.textContent = wt("clickui.duplicate_click_detail", "Цель {ref} уже была отмечена другим кликом.").replace("{ref}", targetLabel || "");
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_duplicate", "Повтор")}</span>`;
+            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_duplicate", "Повтор")}</span>`;
           } else if (interpretation && interpretation.success) {
             const hasTypo = !!(labelStatus && labelStatus.hasTypo);
             if (isLabelMismatch) {
               const userLabel = _normalizeReviewLabelText(action.label || (state.labelsClicks && state.labelsClicks[action.index]));
               const expectedLabel = labelStatus.correctLabel || targetLabel;
-              inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+              inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
               inspectorIcon.textContent = "edit_note";
               inspectorIcon.className = "material-symbols-outlined text-[20px] text-amber-500 shrink-0 transition-colors";
               inspectorTitle.textContent = wt("clickui.inspector_label_err_title", "Клик {n}: Место найдено, ошибка в названии").replace("{n}", action.index + 1);
               inspectorDesc.textContent = wt("clickui.inspector_label_err_desc", "Введено: «{user}», ожидалось: «{correct}»")
                 .replace("{user}", userLabel)
                 .replace("{correct}", expectedLabel);
-              inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_label_err", "Ошибка названия")}</span>`;
+              inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_label_err", "Ошибка названия")}</span>`;
             } else if (hasTypo) {
               const userLabel = _normalizeReviewLabelText(labelStatus.userLabel || action.label || (state.labelsClicks && state.labelsClicks[action.index]));
               const expectedLabel = labelStatus.canonicalLabel || labelStatus.correctLabel || targetLabel;
-              inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+              inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
               inspectorIcon.textContent = "spellcheck";
               inspectorIcon.className = "material-symbols-outlined text-[20px] text-amber-500 shrink-0 transition-colors";
               inspectorTitle.textContent = wt("clickui.inspector_click_typo_title", "Клик {n}: Область «{label}» · Опечатка в названии")
@@ -5681,9 +6197,9 @@
               inspectorDesc.textContent = wt("clickui.inspector_click_typo_desc", "Введено: «{user}», правильное написание: «{correct}»")
                 .replace("{user}", userLabel)
                 .replace("{correct}", expectedLabel);
-              inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_typo", "Опечатка")}</span>`;
+              inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_typo", "Опечатка")}</span>`;
             } else {
-              inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+              inspectorBar.className = `${baseInspectorCls} bg-emerald-500/10 dark:bg-emerald-500/15`;
               inspectorIcon.textContent = "check_circle";
               inspectorIcon.className = "material-symbols-outlined text-[20px] text-emerald-500 shrink-0 transition-colors";
               inspectorTitle.textContent = wt("clickui.inspector_click_hit_title", "Клик {n}: Точное попадание в область «{label}»")
@@ -5696,15 +6212,15 @@
             const thrVal = _formatPercentNumber(interpretation && interpretation.threshold) || "75";
             const isContourSuccess = interpretation && interpretation.success === true;
             inspectorBar.className = isContourSuccess
-              ? "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 shadow-xs select-none transition-all duration-200 ease-out"
-              : "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 dark:bg-rose-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+              ? `${baseInspectorCls} bg-emerald-500/10 dark:bg-emerald-500/15`
+              : `${baseInspectorCls} bg-rose-500/10 dark:bg-rose-500/15`;
             inspectorIcon.textContent = isContourSuccess ? "check_circle" : "cancel";
             inspectorIcon.className = "material-symbols-outlined text-[20px] " + (isContourSuccess ? "text-emerald-500" : "text-rose-500") + " shrink-0 transition-colors";
             inspectorDesc.textContent = wt("clickui.coverage_stat", "Покрытие: {cov}% (порог: {thr}%)")
               .replace("{cov}", covVal)
               .replace("{thr}", thrVal);
           } else {
-            inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 dark:bg-rose-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+            inspectorBar.className = `${baseInspectorCls} bg-rose-500/10 dark:bg-rose-500/15`;
             inspectorIcon.textContent = "cancel";
             inspectorIcon.className = "material-symbols-outlined text-[20px] text-rose-500 shrink-0 transition-colors";
             inspectorTitle.textContent = wt("clickui.inspector_click_miss_title", "Клик {n}: Вне целевой области").replace("{n}", action.index + 1);
@@ -5731,40 +6247,40 @@
         if (isLabelMismatch) {
           const userLabel = _normalizeReviewLabelText(labelStatus.userLabel);
           const expectedLabel = labelStatus.correctLabel || targetLabel;
-          inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+          inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
           inspectorIcon.textContent = "edit_note";
           inspectorIcon.className = "material-symbols-outlined text-[20px] text-amber-500 shrink-0 transition-colors";
           inspectorTitle.textContent = wt("clickui.inspector_label_err_title_target", "Область «{label}»: Ошибка в названии").replace("{label}", targetLabel || "");
           inspectorDesc.textContent = wt("clickui.inspector_label_err_desc", "Введено: «{user}», ожидалось: «{correct}»")
             .replace("{user}", userLabel)
             .replace("{correct}", expectedLabel);
-          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_label_err", "Ошибка названия")}</span>`;
+          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_label_err", "Ошибка названия")}</span>`;
         } else if (contourRes && isLowCoverage) {
           const covVal = _formatPercentNumber(contourRes.coverage);
           const thrVal = _formatPercentNumber(contourRes.threshold || 75);
-          inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 dark:bg-rose-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+          inspectorBar.className = `${baseInspectorCls} bg-rose-500/10 dark:bg-rose-500/15`;
           inspectorIcon.textContent = "cancel";
           inspectorIcon.className = "material-symbols-outlined text-[20px] text-rose-500 shrink-0 transition-colors";
           inspectorTitle.textContent = wt("clickui.inspector_ref_missed_title", "Область «{label}» · Недостаточное покрытие").replace("{label}", targetLabel || "");
           inspectorDesc.textContent = wt("clickui.coverage_stat", "Покрытие: {cov}% (порог: {thr}%)")
             .replace("{cov}", covVal)
             .replace("{thr}", thrVal);
-          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">${covVal}%</span>`;
+          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">${covVal}%</span>`;
         } else if (isFound) {
           const hasTypo = !!(labelStatus && labelStatus.hasTypo);
           if (hasTypo) {
             const userLabel = _normalizeReviewLabelText(labelStatus.userLabel);
             const expectedLabel = labelStatus.canonicalLabel || labelStatus.correctLabel || targetLabel;
-            inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+            inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
             inspectorIcon.textContent = "spellcheck";
             inspectorIcon.className = "material-symbols-outlined text-[20px] text-amber-500 shrink-0 transition-colors";
             inspectorTitle.textContent = wt("clickui.inspector_ref_typo_title", "Область «{label}» · Найдена с опечаткой").replace("{label}", targetLabel || "");
             inspectorDesc.textContent = wt("clickui.inspector_click_typo_desc", "Введено: «{user}», правильное написание: «{correct}»")
               .replace("{user}", userLabel)
               .replace("{correct}", expectedLabel);
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_typo", "Опечатка")}</span>`;
+            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_typo", "Опечатка")}</span>`;
           } else {
-            inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+            inspectorBar.className = `${baseInspectorCls} bg-emerald-500/10 dark:bg-emerald-500/15`;
             inspectorIcon.textContent = "check_circle";
             inspectorIcon.className = "material-symbols-outlined text-[20px] text-emerald-500 shrink-0 transition-colors";
             inspectorTitle.textContent = wt("clickui.inspector_ref_found_title", "Область «{label}» · Найдена").replace("{label}", targetLabel || "");
@@ -5778,15 +6294,15 @@
             } else {
               inspectorDesc.textContent = wt("clickui.inspector_ref_found_desc", "Целевая анатомическая область обнаружена");
             }
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">${wt("clickui.badge_passed", "Зачтено")}</span>`;
+            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">${wt("clickui.badge_passed", "Зачтено")}</span>`;
           }
         } else {
-          inspectorBar.className = "clickui-result-inspector min-h-[46px] h-[46px] flex items-center justify-between px-3.5 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 dark:bg-rose-500/15 shadow-xs select-none transition-all duration-200 ease-out";
+          inspectorBar.className = `${baseInspectorCls} bg-rose-500/10 dark:bg-rose-500/15`;
           inspectorIcon.textContent = "cancel";
           inspectorIcon.className = "material-symbols-outlined text-[20px] text-rose-500 shrink-0 transition-colors";
           inspectorTitle.textContent = wt("clickui.inspector_ref_missed_title", "Область «{label}» · Пропущена").replace("{label}", targetLabel || "");
           inspectorDesc.textContent = wt("clickui.inspector_ref_missed_desc", "Отметка в данной анатомической зоне не была поставлена");
-          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">${wt("clickui.badge_missed", "Пропущено")}</span>`;
+          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">${wt("clickui.badge_missed", "Пропущено")}</span>`;
         }
       }
     }
@@ -5820,20 +6336,20 @@
     // ==========================================
     const userParts = _getUserReviewParts();
     const refParts = _getReferenceReviewParts();
-    const userLabelsBlock = _getUserReviewLabelsBlock();
-    const refLabelsBlock = _getReferenceReviewLabelsBlock();
+    const userLabelsBlock = !state.runtimeMode ? _getUserReviewLabelsBlock() : null;
+    const refLabelsBlock = !state.runtimeMode ? _getReferenceReviewLabelsBlock() : null;
 
     // 1. Side-by-Side Container
     const sideBySideGrid = _createEl("div", "clickui-side-by-side-grid grid grid-cols-2 gap-3.5 min-w-0 w-full", "");
     sideBySideGrid.setAttribute("data-clickui", "result-side-by-side");
 
-    // Left Card: User Answer
-    const userCard = _createEl("div", "flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-2/40 p-3 shadow-xs min-w-0 flex-1", "");
+    // Left Pane: User Answer (borderless column container; viewport carries the crisp 1px border)
+    const userCard = _createEl("div", "flex flex-col gap-1.5 min-w-0 flex-1", "");
     userCard.setAttribute("data-clickui", "review-user-preview");
 
     const userHeader = _createEl("div", "flex items-center justify-between gap-2 px-1", "");
     const userTitleWrap = _createEl("div", "flex items-baseline gap-2 min-w-0", "");
-    const userTitle = _createEl("span", "text-sm font-bold text-text-main dark:text-text-on-dark", wt("clickui.your_answer", "Ваш ответ"));
+    const userTitle = _createEl("span", "text-sm font-semibold text-text-main dark:text-text-on-dark", wt("clickui.your_answer", "Ваш ответ"));
     const userDesc = _createEl("span", "text-xs text-text-secondary dark:text-text-muted truncate", _buildReviewSummary(userParts));
     userTitleWrap.appendChild(userTitle);
     userTitleWrap.appendChild(userDesc);
@@ -5860,12 +6376,17 @@
     userHeader.appendChild(userZoomBtn);
     userCard.appendChild(userHeader);
 
+    const hasReviewLabels = Boolean(userLabelsBlock || refLabelsBlock);
+    const sbsViewportHeight = hasReviewLabels
+      ? "clamp(172px, calc(100vh - 524px), 290px)"
+      : "clamp(240px, calc(100vh - 392px), 420px)";
+
     const viewportUser = _createEl(
       "div",
-      "relative overflow-hidden rounded-xl border border-border-subtle bg-surface-2 select-none cursor-grab",
+      "relative overflow-hidden rounded-xl bg-bg-main/60 dark:bg-surface-2 select-none cursor-grab",
       ""
     );
-    viewportUser.style.height = "clamp(260px, calc(100vh - 430px), 440px)";
+    viewportUser.style.height = sbsViewportHeight;
     viewportUser.setAttribute("data-clickui", "viewport-user");
 
     const contentLayerUser = _createEl("div", "absolute left-0 top-0", "");
@@ -5902,13 +6423,13 @@
     }
     sideBySideGrid.appendChild(userCard);
 
-    // Right Card: Reference
-    const refCard = _createEl("div", "flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-2/40 p-3 shadow-xs min-w-0 flex-1", "");
+    // Right Pane: Reference (borderless column container; viewport carries the crisp 1px border)
+    const refCard = _createEl("div", "flex flex-col gap-1.5 min-w-0 flex-1", "");
     refCard.setAttribute("data-clickui", "review-reference-preview");
 
     const refHeader = _createEl("div", "flex items-center justify-between gap-2 px-1", "");
     const refTitleWrap = _createEl("div", "flex items-baseline gap-2 min-w-0", "");
-    const refTitle = _createEl("span", "text-sm font-bold text-text-main dark:text-text-on-dark", wt("clickui.reference", "Эталон"));
+    const refTitle = _createEl("span", "text-sm font-semibold text-text-main dark:text-text-on-dark", wt("clickui.reference", "Эталон"));
     const refDesc = _createEl("span", "text-xs text-text-secondary dark:text-text-muted truncate", _buildReviewSummary(refParts));
     refTitleWrap.appendChild(refTitle);
     refTitleWrap.appendChild(refDesc);
@@ -5937,10 +6458,10 @@
 
     const viewportRef = _createEl(
       "div",
-      "relative overflow-hidden rounded-xl border border-border-subtle bg-surface-2 select-none cursor-grab",
+      "relative overflow-hidden rounded-xl bg-bg-main/60 dark:bg-surface-2 select-none cursor-grab",
       ""
     );
-    viewportRef.style.height = "clamp(260px, calc(100vh - 430px), 440px)";
+    viewportRef.style.height = sbsViewportHeight;
     viewportRef.setAttribute("data-clickui", "viewport-reference");
 
     const contentLayerRef = _createEl("div", "absolute left-0 top-0", "");
@@ -5984,10 +6505,10 @@
 
     const viewportTab = _createEl(
       "div",
-      "relative overflow-hidden rounded-xl border border-border-subtle bg-surface-2 select-none cursor-grab",
+      "relative overflow-hidden rounded-xl bg-surface-2 select-none cursor-grab",
       ""
     );
-    viewportTab.style.height = "clamp(280px, calc(100vh - 380px), 520px)";
+    viewportTab.style.height = "clamp(280px, calc(100vh - 335px), 460px)";
     viewportTab.setAttribute("data-clickui", "viewport-tab");
 
     const contentLayerTab = _createEl("div", "absolute left-0 top-0", "");
@@ -6031,7 +6552,7 @@
     viewportTab.appendChild(contentLayerTab);
     tabsContainer.appendChild(viewportTab);
 
-    const tabUserLabels = _getUserReviewLabelsBlock();
+    const tabUserLabels = !state.runtimeMode ? _getUserReviewLabelsBlock() : null;
     if (tabUserLabels) {
       tabUserLabels.setAttribute("data-clickui", "review-tab-labels");
       tabsContainer.appendChild(tabUserLabels);
@@ -6051,6 +6572,10 @@
       if (contentLayerUser) contentLayerUser.style.transform = transformStr;
       if (contentLayerRef) contentLayerRef.style.transform = transformStr;
       if (contentLayerTab) contentLayerTab.style.transform = transformStr;
+      _rescaleReviewSvg(svgUser, mirrorState.zoom);
+      _rescaleReviewSvg(svgRef, mirrorState.zoom);
+      _rescaleReviewSvg(svgTabRef, mirrorState.zoom);
+      _rescaleReviewSvg(svgTabUser, mirrorState.zoom);
     }
 
     function fitView(targetVp) {
@@ -6061,9 +6586,12 @@
       const h = rect && rect.height > 0 ? rect.height : (vp.clientHeight || 480);
       const nw = reviewW || 640;
       const nh = reviewH || 480;
-      const fitX = w / nw;
-      const fitY = h / nh;
-      const initialZoom = Math.max(0.05, Math.min(5, Math.min(fitX, fitY) * 0.98));
+      const pad = 24;
+      const availW = Math.max(64, w - pad);
+      const availH = Math.max(64, h - pad);
+      const fitX = availW / nw;
+      const fitY = availH / nh;
+      const initialZoom = Math.max(0.05, Math.min(5, Math.min(fitX, fitY)));
       mirrorState.zoom = initialZoom;
       mirrorState.panX = (w - nw * initialZoom) / 2;
       mirrorState.panY = (h - nh * initialZoom) / 2;
@@ -6464,6 +6992,27 @@
 
     // Connected Hover
     _setupReviewHoverEffects(section);
+
+    const explanationCandidates = [
+      result && result.explanation,
+      details && details.explanation,
+      state.taskDto && state.taskDto.explanation,
+      state.taskDto && state.taskDto.task_data && state.taskDto.task_data.explanation,
+      state.taskDto && state.taskDto.task_data && state.taskDto.task_data.content && state.taskDto.task_data.content.explanation,
+    ];
+    const explanationText = explanationCandidates.find((c) => typeof c === "string" && c.trim());
+    if (explanationText) {
+      const expCard = _createEl("div", "rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-3.5", "");
+      expCard.setAttribute("data-clickui", "explanation");
+      const expHead = _createEl("div", "flex items-center gap-2 mb-1 text-xs font-semibold text-text-secondary dark:text-text-muted", "");
+      expHead.appendChild(_createEl("span", "material-symbols-outlined text-[18px] text-primary", "lightbulb"));
+      expHead.appendChild(_createEl("span", "", wt("clickui.explanation_title", "Пояснение")));
+      const expBody = _createEl("div", "text-sm text-text-main dark:text-text-on-dark leading-relaxed whitespace-pre-wrap", explanationText.trim());
+      expCard.appendChild(expHead);
+      expCard.appendChild(expBody);
+      section.appendChild(expCard);
+    }
+
     state.reviewHost.classList.remove("hidden");
     state.reviewHost.appendChild(section);
     state.reviewComparisonEl = section;
@@ -6622,8 +7171,8 @@
       let labelPos = null;
 
       const isBad = bad ? bad.has(idx) : false;
-      const baseColor = isBad ? errorStroke : _getTargetColor(idx);
-      const baseFill = _withAlpha(baseColor, isBad ? 0.1 : 0.18);
+      const baseColor = _getTargetColor(idx);
+      const baseFill = _withAlpha(baseColor, isBad ? 0.14 : 0.18);
 
       if (state.showRefContours) {
         if (
@@ -6997,7 +7546,7 @@
         const preview = document.createElementNS("http://www.w3.org/2000/svg", "path");
         preview.setAttribute("d", d);
         preview.setAttribute("fill", "none");
-        preview.setAttribute("stroke", _requiresDrawing() ? successStroke : strokeColor);
+        preview.setAttribute("stroke", _requiresDrawing() ? _getThemeColor("--color-precheck-contour", "#0369a1") : strokeColor);
         preview.setAttribute("stroke-width", String(3.5 / zoom));
         preview.setAttribute("stroke-linecap", "round");
         preview.setAttribute("stroke-linejoin", "round");
@@ -7147,10 +7696,11 @@
     }
 
     const textOnDark = _getThemeColor("--color-text-on-dark", "#ffffff");
-    const zoom = state.zoom || 1;
-    const markerPx = Math.max(18, Math.round(32 / zoom));
-    const markerFontPx = Math.max(9, Math.round(11 / zoom));
-    const markerBorderPx = Math.max(1, Math.round(2 / zoom));
+    const zoom = Math.max(0.1, Number(state.zoom) || 1);
+    const TARGET_SCREEN_MARKER_PX = 20;
+    const markerPx = Number((TARGET_SCREEN_MARKER_PX / zoom).toFixed(2));
+    const markerFontPx = Number((11 / zoom).toFixed(2));
+    const markerBorderPx = Number((1.5 / zoom).toFixed(2));
 
     const existingDots = Array.from(state.markerLayer.querySelectorAll("[data-clickui-action-key]"));
     const existingMap = new Map();
@@ -7294,6 +7844,7 @@
     _applyTransform();
     _renderMarkers();
     _renderDrawing();
+    if (state.showRef) _renderReference();
   }
 
   function _zoomAtClientPoint(nextZoom, clientX, clientY) {
@@ -7318,16 +7869,25 @@
     state.zoom = z;
     state.panX = anchorX - worldX * state.zoom;
     state.panY = anchorY - worldY * state.zoom;
+    state._userInteractedWithViewport = true;
     _applyTransform();
     _renderMarkers();
     _renderDrawing();
+    if (state.showRef) _renderReference();
   }
 
   function _resetView() {
+    state._userInteractedWithViewport = false;
+    if (typeof state._fitViewportImage === "function" && state._fitViewportImage()) {
+      return;
+    }
     state.panX = 0;
     state.panY = 0;
     state.zoom = 1;
     _applyTransform();
+    _renderMarkers();
+    _renderDrawing();
+    if (state.showRef) _renderReference();
   }
 
   function _undoLastAction() {
@@ -7583,13 +8143,13 @@
       );
       const emptyTitle = _createEl(
         "div",
-        "text-[13px] font-semibold text-text-main dark:text-text-on-dark mb-1",
+        "text-sm leading-5 font-semibold text-text-main dark:text-text-on-dark mb-1",
         wt("clickui.level2_empty_state_title", "Поставьте первую отметку")
       );
       emptyTitle.setAttribute("data-i18n", "clickui.level2_empty_state_title");
       const emptyDesc = _createEl(
         "div",
-        "text-[12px] leading-relaxed text-text-secondary dark:text-text-secondary max-w-[240px]",
+        "text-xs leading-5 text-text-secondary dark:text-text-secondary max-w-[240px]",
         wt("clickui.level2_empty_state_desc", "Кликните по анатомической области на снимке, чтобы поставить отметку и подписать её название.")
       );
       emptyDesc.setAttribute("data-i18n", "clickui.level2_empty_state_desc");
@@ -7694,8 +8254,8 @@
         card = _createEl(
           "section",
           labelsInSideColumn
-            ? "task-chip flex flex-col overflow-hidden rounded-2xl border-2 border-border-strong bg-surface-2 shadow-sm dark:border-border-strong dark:bg-surface-2"
-            : "mt-4 flex flex-col gap-4 rounded-2xl border border-border-strong bg-surface-2 p-4 shadow-sm dark:border-border-strong dark:bg-surface-2",
+            ? "task-chip flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1"
+            : "mt-4 flex flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-1 p-4 shadow-sm dark:border-border-strong dark:bg-surface-1",
           ""
         );
         card.setAttribute("data-clickui", "labels-card");
@@ -7710,7 +8270,7 @@
         header.appendChild(
           _createEl(
             "div",
-            "text-[12px] font-bold uppercase tracking-[0.08em] text-text-main dark:text-text-on-dark",
+            "text-xs leading-4 font-semibold text-text-main dark:text-text-on-dark",
             wt("clickui.your_actions", "Ваши действия")
           )
         );
@@ -7719,7 +8279,7 @@
             "div",
             labelsInSideColumn
               ? "hidden"
-              : "text-[13px] leading-5 text-text-secondary dark:text-text-on-dark",
+              : "text-sm leading-5 text-text-secondary dark:text-text-on-dark",
             wt("clickui.label_targets_prompt", "Подпиши отмеченные цели перед проверкой ответа.")
           )
         );
@@ -7744,7 +8304,7 @@
     }
 
     const baseInputClass =
-      "block min-h-[44px] w-full rounded-xl border border-border-strong bg-surface-2 px-3.5 py-2.5 text-[14px] leading-5 text-text-main transition-colors placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary-light disabled:cursor-not-allowed disabled:bg-bg-disabled disabled:text-text-secondary dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark dark:placeholder:text-text-secondary";
+      "block min-h-[44px] w-full rounded-xl border border-border-strong bg-surface-1 px-3.5 py-2.5 text-sm leading-5 text-text-main transition-colors placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary-light disabled:cursor-not-allowed disabled:bg-bg-disabled disabled:text-text-secondary dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:placeholder:text-text-secondary";
 
     function _applyInputHighlight(input, kind, idx0based) {
       const hasText = String(input.value || "").trim().length > 0;
@@ -7776,7 +8336,7 @@
       }
 
       if (hasText) {
-        input.className += " border-success-light dark:border-success-dark bg-success-lighter dark:bg-success-light";
+        input.className += " border-primary/40 dark:border-primary/50 bg-primary-lighter/25 dark:bg-primary/15";
       }
     }
 
@@ -7836,8 +8396,8 @@
       const wrap = _createEl(
         "div",
         labelsInSideColumn
-          ? "flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-1 px-3 py-2.5 shadow-sm dark:border-border-strong dark:bg-surface-1 transition-all duration-150"
-          : "flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-1 px-3.5 py-3 shadow-sm dark:border-border-strong dark:bg-surface-1 transition-all duration-150",
+          ? "flex items-center gap-3 rounded-xl bg-bg-secondary px-3 py-2.5 dark:bg-surface-2 transition-colors duration-150"
+          : "flex flex-col gap-2 rounded-xl bg-bg-secondary px-3.5 py-3 dark:bg-surface-2 transition-colors duration-150",
         ""
       );
       wrap.setAttribute("data-clickui-action-key", actionKey);
@@ -7858,14 +8418,14 @@
       lbl.className =
         labelsInSideColumn
           ? "sr-only"
-          : "text-[12px] font-semibold uppercase tracking-[0.06em] text-text-main dark:text-text-on-dark";
+          : "text-xs leading-4 font-semibold text-text-main dark:text-text-on-dark";
       lbl.textContent = labelText;
 
       const badge = _createEl(
         "span",
         labelsInSideColumn
-          ? "task-chip flex size-8 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold shadow-sm"
-          : "flex items-center justify-center w-5 h-5 rounded-full bg-primary text-primary-fg text-[10px] font-bold",
+          ? "task-chip flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold shadow-xs"
+          : "flex items-center justify-center w-6 h-6 rounded-full bg-primary text-primary-fg text-xs font-bold",
         String(idx1based)
       );
       if (labelsInSideColumn) {
@@ -8148,7 +8708,12 @@
       _s.id = "clickui-anim-style";
       _s.textContent =
         "@keyframes cuiSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }" +
-        ".cui-layout-enter { animation: cuiSlideUp 250ms ease-out forwards; }";
+        ".cui-layout-enter { animation: cuiSlideUp 250ms ease-out forwards; }" +
+        "@media (max-height: 760px) and (min-width: 1024px) {" +
+        "  .clickui-layout-row, .clickui-main-column { min-height: 0 !important; }" +
+        "  .clickui-canvas-frame, [data-clickui=\"viewport\"] { min-height: 400px !important; height: clamp(400px, calc(100vh - 216px), 520px) !important; }" +
+        "  [data-clickui=\"review-host\"] { max-height: calc(100vh - 216px) !important; overflow-y: auto !important; overflow-x: hidden !important; }" +
+        "}";
       document.head.appendChild(_s);
     }
 
@@ -8173,17 +8738,17 @@
 
     const layout = _createEl(
       "div",
-      "flex min-h-[68vh] flex-col gap-3 lg:flex-row lg:items-stretch lg:gap-4",
+      "clickui-layout-row flex min-h-[68vh] flex-col gap-3 lg:flex-row lg:items-start lg:gap-4",
       ""
     );
     const mainColumn = _createEl(
       "div",
-      "flex min-h-[68vh] flex-1 min-w-0 flex-col gap-3",
+      "clickui-main-column flex min-h-[68vh] flex-1 min-w-0 flex-col gap-3",
       ""
     );
     const sideColumn = _createEl(
       "div",
-      "flex w-full shrink-0 flex-col gap-3 lg:w-80 lg:min-w-[320px] lg:max-w-[360px] lg:sticky lg:top-3 lg:self-stretch lg:h-full lg:overflow-hidden lg:pr-1 xl:w-96 xl:min-w-[360px] 2xl:w-[420px]",
+      "flex w-full shrink-0 flex-col gap-3 lg:w-[304px] lg:min-w-[296px] lg:max-w-[348px] xl:w-[348px] xl:min-w-[340px] xl:max-w-[348px] lg:sticky lg:top-3 lg:self-start lg:h-auto lg:max-h-[calc(100vh-216px)] lg:overflow-hidden",
       ""
     );
     sideColumn.setAttribute("data-clickui", "side-column");
@@ -8223,18 +8788,18 @@
       ""
     );
     state.wrapperRow = wrapperRow;
-    const reviewHost = _createEl("div", "hidden", "");
+    const reviewHost = _createEl("div", "hidden flex-1 flex flex-col min-h-0", "");
     reviewHost.setAttribute("data-clickui", "review-host");
 
     const wrapper = _createEl(
       "div",
-      "group relative flex-1 min-h-[480px] overflow-hidden rounded-2xl border-2 border-border-strong bg-surface-2 shadow-inner select-none dark:border-border-strong dark:bg-surface-2 lg:min-h-[560px]",
+      "clickui-canvas-frame group relative flex-1 min-h-[430px] overflow-hidden rounded-2xl border border-border-subtle bg-bg-main/60 shadow-inner select-none dark:border-border-strong dark:bg-surface-2 lg:min-h-[450px]",
       ""
     );
 
     const viewport = _createEl(
       "div",
-      "relative flex h-full min-h-[480px] w-full items-center justify-center overflow-hidden bg-surface-2 dark:bg-surface-2 lg:min-h-[560px]",
+      "relative flex h-full min-h-[430px] w-full items-center justify-center overflow-hidden bg-transparent lg:min-h-[450px]",
       ""
     );
     viewport.setAttribute("data-clickui", "viewport");
@@ -8325,15 +8890,15 @@
     );
 
     const toolbarButtonBaseClass =
-      "flex h-10 w-full items-center justify-center bg-surface-2 text-text-main transition-colors duration-150 focus:outline-none dark:bg-surface-2 dark:text-text-on-dark sm:h-11";
+      "flex h-10 w-full items-center justify-center transition-colors duration-150 focus:outline-none sm:h-11";
     const toolbarButtonIdleClass =
-      `${toolbarButtonBaseClass} hover:bg-bg-hover dark:hover:bg-bg-hover`;
+      `${toolbarButtonBaseClass} bg-surface-1 text-text-main hover:bg-surface-2 dark:bg-surface-2 dark:text-text-on-dark dark:hover:bg-bg-hover`;
     const toolbarButtonActiveClass =
-      `${toolbarButtonBaseClass} bg-primary-lighter text-primary shadow-inner dark:bg-primary-dark dark:text-primary-light`;
+      `${toolbarButtonBaseClass} bg-primary text-primary-fg shadow-xs`;
     const hintBaseClass =
-      "flex items-start gap-2.5 rounded-xl border border-border-strong bg-surface-1 px-3 py-3 text-[13px] leading-5 text-text-secondary shadow-sm transition-colors duration-150 ease-out dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark";
+      "flex items-start gap-2.5 rounded-xl border border-border-strong bg-surface-1 px-3 py-3 text-sm leading-5 text-text-secondary shadow-sm transition-colors duration-150 ease-out dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark";
     const hintWarningClass =
-      "flex items-start gap-2.5 rounded-xl border border-warning-light bg-warning-lighter px-3 py-3 text-[13px] leading-5 text-warning-darker transition-colors duration-150 ease-out dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter";
+      "flex items-start gap-2.5 rounded-xl border border-warning-light bg-warning-lighter px-3 py-3 text-sm leading-5 text-warning-darker transition-colors duration-150 ease-out dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter";
 
     function _iconBtn({ title, icon, sizeClass, kind, onClick }) {
       const b = document.createElement("button");
@@ -8557,12 +9122,12 @@
     wrapperRow.appendChild(wrapper);
     wrapper.appendChild(toolbar);
 
-    const controls = _createEl("div", "mt-2.5 flex flex-col gap-2", "");
+    const controls = _createEl("div", "mt-2.5 flex flex-col gap-2 hidden", "");
     state.controlsEl = controls;
 
     const refToggles = _createEl(
       "div",
-      "hidden flex flex-wrap items-center gap-2.5 rounded-xl border border-border-subtle bg-surface-1 px-3 py-2 text-[13px] text-text-secondary shadow-sm dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark",
+      "hidden flex flex-wrap items-center gap-2.5 rounded-xl border border-border-subtle bg-surface-1 px-3 py-2 text-sm leading-5 text-text-secondary shadow-sm dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark",
       ""
     );
     refToggles.setAttribute("data-clickui", "ref-toggles");
@@ -8578,7 +9143,7 @@
     });
     const lblShowRef = _createEl("label", "flex items-center gap-2", "");
     lblShowRef.appendChild(chkShowRef);
-    lblShowRef.appendChild(_createEl("span", "", wt("clickui.reference_toggle", "Референс")));
+    lblShowRef.appendChild(_createEl("span", "", wt("clickui.reference_toggle", "Эталон")));
 
     const chkUserMarks = document.createElement("input");
     chkUserMarks.type = "checkbox";
@@ -8711,14 +9276,14 @@
 
     const liveStatus = _createEl(
       "div",
-      "text-[11px] font-medium leading-5 text-text-secondary dark:text-text-on-dark",
+      "text-xs font-medium leading-5 text-text-secondary dark:text-text-on-dark",
       ""
     );
     liveStatus.setAttribute("data-clickui", "live-status");
 
     const checkStatus = _createEl(
       "div",
-      "text-[11px] font-semibold leading-5 text-text-secondary dark:text-text-on-dark text-right",
+      "text-xs font-semibold leading-5 text-text-secondary dark:text-text-on-dark text-right",
       ""
     );
     checkStatus.setAttribute("data-clickui", "check-status");
@@ -8726,10 +9291,10 @@
 
     hint.className += " w-full";
     checkStatus.className =
-      "text-[11px] font-semibold leading-5 text-text-secondary dark:text-text-on-dark text-right xl:text-left whitespace-pre-line";
+      "text-xs font-semibold leading-5 text-text-secondary dark:text-text-on-dark text-right xl:text-left whitespace-pre-line";
     const statusCard = _createEl(
       "div",
-      "flex flex-col gap-2.5 rounded-2xl border border-border-strong bg-surface-2 p-3.5 shadow-sm dark:border-border-strong dark:bg-surface-2",
+      "flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-surface-1 p-3.5 shadow-sm dark:border-border-strong dark:bg-surface-1",
       ""
     );
     statusCard.setAttribute("data-clickui", "status-card");
@@ -8859,11 +9424,19 @@
           sideColumn.style.height = "";
           return;
         }
+        // Clear inline height first so a previously taller viewport doesn't lock
+        // mainColumn via flex stretch when the window shrinks (e.g. 800px -> 720px).
+        sideColumn.style.maxHeight = "";
+        sideColumn.style.height = "";
         const rect = sideColumn.getBoundingClientRect();
         const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-        const margin = 24; // bottom spacing
+        const footerEl =
+          document.getElementById("action-footer") ||
+          document.querySelector(".s2-footer-bar");
+        const footerReserve =
+          footerEl && footerEl.offsetHeight > 0 ? footerEl.offsetHeight + 28 : 24;
         const top = Math.max(12, rect.top);
-        const avail = vh - top - margin;
+        const avail = vh - top - footerReserve;
         let targetH = avail;
         if (mainColumn && mainColumn.offsetHeight > 0) {
           targetH = Math.min(avail, mainColumn.offsetHeight);
@@ -8951,11 +9524,11 @@
     function _setLiveStatus(kind, text) {
       if (!liveStatus) return;
       if (kind === "ok") {
-        liveStatus.className = "text-[11px] font-semibold leading-5 text-success-text dark:text-success";
+        liveStatus.className = "text-xs font-semibold leading-5 text-success-text dark:text-success";
       } else if (kind === "bad") {
-        liveStatus.className = "text-[11px] font-semibold leading-5 text-error-text dark:text-error";
+        liveStatus.className = "text-xs font-semibold leading-5 text-error-text dark:text-error";
       } else {
-        liveStatus.className = "text-[11px] font-medium leading-5 text-text-secondary dark:text-text-on-dark";
+        liveStatus.className = "text-xs font-medium leading-5 text-text-secondary dark:text-text-on-dark";
       }
       liveStatus.textContent = text || "";
     }
@@ -8968,12 +9541,9 @@
         const instructionText = _buildTargetsStatusInstruction(state.taskDto, targets);
         const total = state.maxClicks;
         const done = Math.min(Array.isArray(state.clicks) ? state.clicks.length : 0, total || 0);
-        const progressHtml =
-          total > 0
-            ? wt("clickui.progress_clicks_limit", "<span class=\"font-semibold text-text-main dark:text-text-on-dark\">Сделано {done} кликов из {total} доступных.</span>").replace("{done}", done).replace("{total}", total)
-            : wt("clickui.progress_clicks", "<span class=\"font-semibold text-text-main dark:text-text-on-dark\">Сделано {done} кликов.</span>").replace("{done}", done);
+        const progressHtml = _formatClicksProgressHtml(done, total);
         const extraHtml = _hasAnyUserMarks()
-          ? wt("clickui.enter_names_prompt", "<div class=\"mt-0.5 leading-snug\">Введи названия для отмеченных целей и нажми «Проверить ответ».</div>")
+          ? wt("clickui.enter_names_prompt_v2", "<div class=\"mt-0.5 leading-5\">Введи названия для отмеченных целей и нажми «Проверить».</div>")
           : "";
         const progressMarkup = _requiresDrawing()
           ? (() => {
@@ -8994,7 +9564,7 @@
             })()
           : progressHtml;
         state.targetsInstructionEl.innerHTML =
-          `<div class="leading-snug">${_escapeHtml(instructionText)}</div>` +
+          `<div class="leading-5">${_escapeHtml(instructionText)}</div>` +
           `<div class="mt-1">${progressMarkup}</div>` +
           extraHtml;
       } catch (e) {
@@ -9107,6 +9677,45 @@
     }
     root.appendChild(layout);
 
+    function _fitViewportImage() {
+      if (!img || !viewport) return false;
+      const naturalW = img.naturalWidth || 0;
+      const naturalH = img.naturalHeight || 0;
+      if (!naturalW || !naturalH) return false;
+
+      const viewportRect = viewport.getBoundingClientRect();
+      if (!viewportRect.width || !viewportRect.height) return false;
+
+      const pad = 24;
+      const availW = Math.max(64, viewportRect.width - pad);
+      const availH = Math.max(64, viewportRect.height - pad);
+      const fitX = availW / naturalW;
+      const fitY = availH / naturalH;
+      state.zoom = Math.max(0.25, Math.min(6, Math.min(fitX, fitY)));
+      state.panX = (viewportRect.width - naturalW * state.zoom) / 2;
+      state.panY = (viewportRect.height - naturalH * state.zoom) / 2;
+      _applyTransform();
+      _renderMarkers();
+      _renderDrawing();
+      _renderReference();
+      return true;
+    }
+
+    state._fitViewportImage = _fitViewportImage;
+    if (typeof ResizeObserver === "function" && viewport) {
+      if (state._viewportResizeObserver) {
+        try {
+          state._viewportResizeObserver.disconnect();
+        } catch (_) {}
+      }
+      state._viewportResizeObserver = new ResizeObserver(() => {
+        if (state._userInteractedWithViewport || state.pendingViewState) return;
+        if (!img || !img.complete || !(img.naturalWidth > 0)) return;
+        _fitViewportImage();
+      });
+      state._viewportResizeObserver.observe(viewport);
+    }
+
     img.addEventListener("load", () => {
       const naturalW = img.naturalWidth || 1;
       const naturalH = img.naturalHeight || 1;
@@ -9116,22 +9725,17 @@
       contentLayer.style.width = `${naturalW}px`;
       contentLayer.style.height = `${naturalH}px`;
 
-      const viewportRect = viewport.getBoundingClientRect();
-      const fitX = viewportRect.width > 0 ? viewportRect.width / naturalW : 1;
-      const fitY = viewportRect.height > 0 ? viewportRect.height / naturalH : 1;
-      state.zoom = Math.max(0.25, Math.min(6, Math.min(fitX, fitY)));
-      state.panX = (viewportRect.width - naturalW * state.zoom) / 2;
-      state.panY = (viewportRect.height - naturalH * state.zoom) / 2;
-
       if (state.pendingViewState) {
         const pendingViewState = state.pendingViewState;
         state.pendingViewState = null;
         _applyRestoredViewState(pendingViewState, { applyViewport: true });
       } else {
-        _applyTransform();
-        _renderMarkers();
-        _renderDrawing();
-        _renderReference();
+        if (!_fitViewportImage()) {
+          _applyTransform();
+          _renderMarkers();
+          _renderDrawing();
+          _renderReference();
+        }
       }
       if (typeof state._updateLabelsIndicator === "function") state._updateLabelsIndicator();
       if (typeof _updateSideColumnMaxHeight === "function") _updateSideColumnMaxHeight();
@@ -9202,6 +9806,7 @@
         const dy = ev.clientY - state.panStart.y;
         state.panX = state.panStart.panX + dx;
         state.panY = state.panStart.panY + dy;
+        state._userInteractedWithViewport = true;
         _applyTransform();
         return;
       }
@@ -9520,6 +10125,10 @@
         selectBtn.style.display = "";
       }
 
+      if (brushBtn) {
+        brushBtn.style.display = (_requiresDrawing() || state.maxStrokes > 0) ? "" : "none";
+      }
+
       if (state.mode === "click") {
         _activeBtn(selectBtn, "text-[18px]");
         _inactiveBtn(brushBtn, "text-[20px]");
@@ -9536,14 +10145,11 @@
           const total = state.maxClicks;
           const targets = _getTargets(state.taskDto);
           const instructionHtml =
-            `<div class="leading-snug">${_escapeHtml(_buildTargetsStatusInstruction(state.taskDto, targets))}</div>`;
-          const baseHtml =
-            total > 0
-              ? wt("clickui.progress_clicks_limit", "<span class=\"font-semibold text-text-main dark:text-text-on-dark\">Сделано {done} кликов из {total} доступных.</span>").replace("{done}", done).replace("{total}", total)
-              : wt("clickui.progress_clicks", "<span class=\"font-semibold text-text-main dark:text-text-on-dark\">Сделано {done} кликов.</span>").replace("{done}", done);
+            `<div class="leading-5">${_escapeHtml(_buildTargetsStatusInstruction(state.taskDto, targets))}</div>`;
+          const baseHtml = _formatClicksProgressHtml(done, total);
           const extraHtml =
             _requiresLabels() && _hasAnyUserMarks()
-              ? wt("clickui.enter_names_prompt", "<div class=\"mt-0.5 leading-snug\">Введи названия для отмеченных целей и нажми «Проверить ответ».</div>")
+              ? wt("clickui.enter_names_prompt_v2", "<div class=\"mt-0.5 leading-5\">Введи названия для отмеченных целей и нажми «Проверить».</div>")
               : "";
           _setHintHtml(instructionHtml + `<div class="mt-1">${baseHtml}</div>` + extraHtml);
         }
@@ -9590,7 +10196,7 @@
 
           const extraHtml =
             _requiresLabels() && _hasAnyUserMarks()
-              ? wt("clickui.enter_names_prompt", "<div class=\"mt-0.5 leading-snug\">Введи названия для отмеченных целей и нажми «Проверить ответ».</div>")
+              ? wt("clickui.enter_names_prompt_v2", "<div class=\"mt-0.5 leading-5\">Введи названия для отмеченных целей и нажми «Проверить».</div>")
               : "";
           _setHintHtml(baseHtml + extraHtml);
         }
@@ -10135,6 +10741,11 @@
     if (state.targetsAttentionTimer) {
       clearTimeout(state.targetsAttentionTimer);
     }
+    if (state._viewportResizeObserver) {
+      try {
+        state._viewportResizeObserver.disconnect();
+      } catch (_) {}
+    }
 
     // Reset state object to initial values
     Object.assign(state, {
@@ -10203,6 +10814,9 @@
       _themeListener: null,
       _i18nListener: null,
       _updateSideColumnMaxHeight: null,
+      _viewportResizeObserver: null,
+      _userInteractedWithViewport: false,
+      _fitViewportImage: null,
     });
 
     // Note: Window event listeners (pointermove, pointerup, pointercancel) are attached

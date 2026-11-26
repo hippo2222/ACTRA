@@ -438,17 +438,11 @@
     function glowNextButton() {
         const btn = document.getElementById('next-task-btn');
         if (!btn) return;
-
-        // Set theme-aware glow color
-        btn.style.setProperty('--_glow',
-            _themeRgba('--color-success', 0.4, 'rgba(34,197,94,0.4)'));
-
+        btn.style.removeProperty('--_glow');
         btn.classList.remove('next-btn-glow');
-        // Force reflow
         void btn.offsetWidth;
         btn.classList.add('next-btn-glow');
 
-        // Remove after animation
         const onEnd = () => {
             btn.classList.remove('next-btn-glow');
             btn.removeEventListener('animationend', onEnd);
@@ -456,39 +450,53 @@
         btn.addEventListener('animationend', onEnd);
     }
 
+    function _isResultBoxVisible() {
+        const box = document.getElementById('result-box');
+        return !!(box && !box.classList.contains('hidden'));
+    }
+
+    function _getVisibleVerdictPill() {
+        const pill = document.getElementById('toolbar-verdict-pill');
+        return (pill && !pill.classList.contains('hidden')) ? pill : null;
+    }
+
     // =========================================================================
     //  RESULT BOX GLOW
     // =========================================================================
     function glowResultBox(success) {
-        const inner = document.getElementById('result-inner');
-        if (!inner) return;
+        const target = _isResultBoxVisible()
+            ? (document.getElementById('result-inner') || document.getElementById('result-box'))
+            : (_getVisibleVerdictPill() || document.getElementById('result-inner'));
+        if (!target) return;
 
         // Set theme-aware glow color
         if (success) {
-            inner.style.setProperty('--_glow',
+            target.style.setProperty('--_glow',
                 _themeRgba('--color-success', 0.35, 'rgba(34,197,94,0.35)'));
         } else {
-            inner.style.setProperty('--_glow',
+            target.style.setProperty('--_glow',
                 _themeRgba('--color-error', 0.25, 'rgba(239,68,68,0.25)'));
         }
 
         const cls = success ? 'result-glow-success' : 'result-glow-error';
-        inner.classList.remove('result-glow-success', 'result-glow-error');
-        void inner.offsetWidth;
-        inner.classList.add(cls);
+        target.classList.remove('result-glow-success', 'result-glow-error');
+        void target.offsetWidth;
+        target.classList.add(cls);
 
         const onEnd = () => {
-            inner.classList.remove(cls);
-            inner.removeEventListener('animationend', onEnd);
+            target.classList.remove(cls);
+            target.removeEventListener('animationend', onEnd);
         };
-        inner.addEventListener('animationend', onEnd);
+        target.addEventListener('animationend', onEnd);
     }
 
     // =========================================================================
     //  SHAKE (error)
     // =========================================================================
     function shakeResultBox() {
-        const box = document.getElementById('result-box');
+        const box = _isResultBoxVisible()
+            ? document.getElementById('result-box')
+            : (_getVisibleVerdictPill() || document.getElementById('result-box'));
         if (!box) return;
 
         box.classList.remove('anim-shake');
@@ -506,7 +514,13 @@
     //  TITLE BOUNCE
     // =========================================================================
     function bounceTitle() {
-        const title = document.getElementById('result-title');
+        let title = null;
+        if (_isResultBoxVisible()) {
+            title = document.getElementById('result-title');
+        } else {
+            const pill = _getVisibleVerdictPill();
+            title = (pill && pill.querySelector('.verdict-text')) || document.getElementById('result-title');
+        }
         if (!title) return;
 
         title.classList.remove('result-title-bounce');
@@ -548,41 +562,8 @@
     function playResultEffects(success) {
         if (success) {
             // Streak is already updated by caller (session-controls) before this call
-            const streak = getStreak();
 
-            // Animated checkmark is handled in task-renderer via renderAnimatedCheckmark
-
-            // Confetti — intensity scales with streak
-            const resultCard = document.getElementById('result-inner') || document.getElementById('result-box');
-            const bounds = resultCard && typeof resultCard.getBoundingClientRect === 'function'
-                ? resultCard.getBoundingClientRect()
-                : null;
-            const area = bounds ? bounds.width * bounds.height : 0;
-            const areaScale = area > 0 ? Math.max(0.65, Math.min(1.2, area / 220000)) : 1;
-            const baseConfettiCount = streak >= 5 ? 56 : streak >= 3 ? 44 : 34;
-            const burstCount = Math.max(18, Math.round(baseConfettiCount * areaScale));
-            const burstDuration = area > 0 && area < 120000 ? 1350 : 1550;
-
-            launchConfetti({
-                particleCount: burstCount,
-                targetElement: resultCard,
-                originX: 0.12,
-                originY: 0.94,
-                angleDeg: -58,
-                spread: 34,
-                duration: burstDuration,
-            });
-            launchConfetti({
-                particleCount: burstCount,
-                targetElement: resultCard,
-                originX: 0.88,
-                originY: 0.94,
-                angleDeg: -122,
-                spread: 34,
-                duration: burstDuration,
-            });
-
-            // Glow on result box
+            // Glow on result box if visible (e.g. non-workspace flows)
             glowResultBox(true);
 
             // Bounce the title

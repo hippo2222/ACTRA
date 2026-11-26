@@ -57,8 +57,8 @@ describe("TestUI choice review reference answer", () => {
 
     const reviewBlock = main.querySelector("section");
     expect(reviewBlock).toBeTruthy();
-    expect(reviewBlock.textContent).toContain("Разбор ответа");
-    expect(reviewBlock.textContent).toContain("Есть ошибка");
+    expect(reviewBlock.textContent).not.toContain("Разбор ответа");
+    expect(reviewBlock.textContent).not.toContain("Есть ошибка");
     expect(reviewBlock.textContent).toContain("Правильный");
     expect(reviewBlock.textContent).toContain("Ваш выбор");
     expect(reviewBlock.querySelectorAll("label")).toHaveLength(2);
