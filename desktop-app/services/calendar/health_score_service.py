@@ -26,8 +26,10 @@ class HealthScoreService:
     # Константы для decay модели (MVP)
     DECAY_RATE = 0.15  # Скорость забывания
     
-    # Константы для FSRS модели (Stage 2)
+    # Константы для FSRS / (S, R, Q) модели
     INITIAL_STABILITY = 1.0  # Начальная стабильность (дни)
+    MIN_STABILITY = 1.0
+    MAX_STABILITY = 180.0
     STABILITY_GROWTH_RATE = 0.1  # k в формуле
     
     # Пороги
@@ -189,37 +191,61 @@ class HealthScoreService:
         
         days_since = (datetime.now() - progress.last_reviewed_at).total_seconds() / 86400
         
-        if self.use_fsrs and progress.stability is not None and recent_attempts:
-            # FSRS модель (Stage 2)
-            confidence_ratings = [
-                a.confidence_rating or self.infer_confidence_from_grading(a.user_grading)
-                for a in recent_attempts
-            ]
-            new_stability = self.calculate_stability(
-                progress.stability or self.INITIAL_STABILITY,
-                confidence_ratings
-            )
-            return self.calculate_retrievability(days_since, new_stability)
+        if progress.stability is not None and progress.stability > 0:
+            decayed_health = self.calculate_retrievability(days_since, progress.stability)
         else:
-            # Decay модель (MVP)
             decayed_health = self.calculate_decay_health(days_since)
-            if recent_attempts:
-                quality_values = []
-                for attempt in recent_attempts:
-                    if attempt.confidence_rating is not None:
-                        try:
-                            rating = max(1, min(5, int(attempt.confidence_rating)))
-                            quality_values.append((rating - 1) / 4)
-                            continue
-                        except Exception:
-                            pass
-                    quality_values.append(1.0 if attempt.user_grading == 1 else 0.0)
 
-                if quality_values:
-                    quality = sum(quality_values) / len(quality_values)
-                    outcome_capped_health = 0.35 + (0.65 * quality)
-                    return min(decayed_health, outcome_capped_health)
-            return min(progress.health_score, decayed_health)
+        if recent_attempts:
+            quality_values = []
+            for attempt in recent_attempts:
+                if attempt.confidence_rating is not None:
+                    try:
+                        rating = max(1, min(5, int(attempt.confidence_rating)))
+                        quality_values.append((rating - 1) / 4)
+                        continue
+                    except Exception:
+                        pass
+                quality_values.append(1.0 if attempt.user_grading == 1 else 0.0)
+
+            if quality_values:
+                quality = sum(quality_values) / len(quality_values)
+                outcome_capped_health = 0.35 + (0.65 * quality)
+                return min(decayed_health, outcome_capped_health)
+
+        return min(progress.health_score, decayed_health)
+
+    def update_stability_srq(
+        self,
+        current_stability: Optional[float],
+        session_quality: float,
+        days_since_prev_review: Optional[float],
+    ) -> float:
+        """Обновить стабильность памяти S по модели (S, R, Q)."""
+        q = max(0.0, min(1.0, float(session_quality)))
+        if (
+            current_stability is None
+            or current_stability <= 0
+            or days_since_prev_review is None
+        ):
+            return self.INITIAL_STABILITY
+
+        s = max(self.MIN_STABILITY, float(current_stability))
+        dt = max(0.0, float(days_since_prev_review))
+        r = self.calculate_retrievability(dt, s)
+
+        if q >= 0.75:
+            if dt < 0.25:
+                spacing_bonus = 0.08 * q
+            else:
+                spacing_bonus = (0.35 + 2.3 * (1.0 - r)) * q
+            new_s = min(self.MAX_STABILITY, s * (1.0 + spacing_bonus))
+        elif q >= 0.60:
+            new_s = max(self.MIN_STABILITY, s * 0.90)
+        else:
+            new_s = max(self.MIN_STABILITY, s * 0.40)
+
+        return round(new_s, 3)
     
     def update_progress_health(
         self,
@@ -285,6 +311,21 @@ class HealthScoreService:
             return False
         completion_rate = completed_tasks / total_tasks
         return health_score >= self.MASTERY_THRESHOLD and completion_rate >= 0.9
+
+    def is_complex_mastered(
+        self,
+        progress: ComplexProgress,
+        total_unique_items: int,
+    ) -> bool:
+        """Проверить честное освоение комплекса без накруток и с нулём слабых мест."""
+        if total_unique_items <= 0:
+            return False
+        unique_ratio = len(progress.unique_mastered_items or []) / total_unique_items
+        return (
+            unique_ratio >= 0.9
+            and progress.health_score >= self.MASTERY_THRESHOLD
+            and len(progress.weak_items or {}) == 0
+        )
     
     def estimate_recovery_time(self, current_health: float, target_health: float = 0.90) -> int:
         """

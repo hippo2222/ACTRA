@@ -1247,18 +1247,29 @@ class CalendarService(HostedShadowFallbackMixin):
         complex_id: str,
         user_grading: int,
         response_time_seconds: float,
-        confidence_rating: Optional[int] = None
+        confidence_rating: Optional[int] = None,
+        *,
+        task_ref: Optional[str] = None,
+        question_index: Optional[int] = None,
+        is_retry: bool = False,
+        session_id: Optional[str] = None,
+        stage: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Записать попытку выполнения задачи.
-        
+
         Args:
             task_id: ID задачи
             complex_id: ID комплекса
             user_grading: 0 или 1
             response_time_seconds: Время ответа
             confidence_rating: Оценка уверенности 1-5 (Stage 2)
-            
+            task_ref: Канонический идентификатор задачи
+            question_index: Индекс вопроса (для scattered-тестов)
+            is_retry: True для Smart Retry внутри той же сессии
+            session_id: ID активной сессии обучения
+            stage: Текущая ступень/итерация (1..3)
+
         Returns:
             dict: Обновлённый прогресс комплекса
         """
@@ -1270,10 +1281,10 @@ class CalendarService(HostedShadowFallbackMixin):
             confidence_rating=confidence_rating,
             response_time_seconds=response_time_seconds,
         )
-        
+
         # Обновляем прогресс комплекса
         progress = self.get_complex_progress(complex_id)
-        
+
         if not progress:
             # Не создаём фантомный ComplexProgress для неизвестного комплекса —
             # запись попытки в activity всё равно произойдёт ниже, но прогресс
@@ -1290,24 +1301,123 @@ class CalendarService(HostedShadowFallbackMixin):
         elif progress.status == ComplexStatus.NEW and user_grading == 1:
             # Активация комплекса происходит после первой успешной попытки
             progress.status = ComplexStatus.IN_PROGRESS
-        
+
+        base_ref = str(task_ref or task_id).strip()
+        item_key = (
+            f"{base_ref}#q:{int(question_index)}"
+            if question_index is not None
+            else base_ref
+        )
+        raw_stage = stage if stage is not None else (progress.current_stage or 1)
+        try:
+            eff_stage = max(1, min(3, int(raw_stage)))
+        except (TypeError, ValueError):
+            eff_stage = 1
+        now = datetime.now()
+
         progress.total_attempts += 1
         if user_grading == 1:
             progress.total_tasks_completed += 1
-        
-        progress.last_reviewed_at = datetime.now()
-        
-        # Пересчитываем HealthScore
-        self.health_service.update_progress_health(progress, [attempt])
-        
+            stage_bucket = progress.stage_completed_items.setdefault(str(eff_stage), [])
+            if item_key not in stage_bucket:
+                stage_bucket.append(item_key)
+
+        if not is_retry:
+            if user_grading == 1:
+                if item_key not in progress.unique_mastered_items:
+                    progress.unique_mastered_items.append(item_key)
+                if item_key in progress.weak_items:
+                    weak_entry = progress.weak_items.get(item_key) or {}
+                    failed_session_id = weak_entry.get("last_failed_session_id")
+                    different_session = (
+                        session_id is None
+                        or session_id != failed_session_id
+                    )
+                    later_calendar_date = False
+                    raw_failed_at = weak_entry.get("last_failed_at")
+                    if isinstance(raw_failed_at, str) and raw_failed_at.strip():
+                        try:
+                            later_calendar_date = (
+                                datetime.fromisoformat(raw_failed_at).date() < now.date()
+                            )
+                        except (TypeError, ValueError):
+                            later_calendar_date = False
+                    if different_session or later_calendar_date:
+                        progress.weak_items.pop(item_key, None)
+            else:
+                existing_weak = progress.weak_items.get(item_key)
+                first_failed_at = (
+                    existing_weak.get("first_failed_at")
+                    if isinstance(existing_weak, dict) and existing_weak.get("first_failed_at")
+                    else now.isoformat()
+                )
+                prev_fail_count = 0
+                if isinstance(existing_weak, dict):
+                    try:
+                        prev_fail_count = int(existing_weak.get("fail_count", 0))
+                    except (TypeError, ValueError):
+                        prev_fail_count = 0
+                progress.weak_items[item_key] = {
+                    "task_ref": base_ref,
+                    "question_index": int(question_index) if question_index is not None else None,
+                    "fail_count": prev_fail_count + 1,
+                    "stage": eff_stage,
+                    "first_failed_at": first_failed_at,
+                    "last_failed_at": now.isoformat(),
+                    "last_failed_session_id": session_id,
+                    "clean_first_attempt_streak": 0,
+                }
+
+            progress.recent_first_attempts.append(
+                {
+                    "item_key": item_key,
+                    "user_grading": 1 if user_grading == 1 else 0,
+                    "confidence_rating": confidence_rating,
+                    "timestamp": now.isoformat(),
+                    "session_id": session_id,
+                    "stage": eff_stage,
+                }
+            )
+            if len(progress.recent_first_attempts) > 20:
+                progress.recent_first_attempts = progress.recent_first_attempts[-20:]
+
+            window_entries = []
+            if session_id is not None:
+                window_entries = [
+                    entry
+                    for entry in progress.recent_first_attempts
+                    if entry.get("session_id") == session_id
+                ]
+            if not window_entries:
+                window_entries = list(progress.recent_first_attempts)
+
+            window_attempts = [
+                TaskAttempt(
+                    task_id=str(entry.get("item_key") or task_id),
+                    user_id=self.user_id,
+                    complex_id=complex_id,
+                    user_grading=1 if entry.get("user_grading") == 1 else 0,
+                    confidence_rating=entry.get("confidence_rating"),
+                    response_time_seconds=response_time_seconds,
+                )
+                for entry in window_entries
+            ]
+
+            progress.last_reviewed_at = now
+            self.health_service.update_progress_health(progress, window_attempts)
+        else:
+            # Smart Retry внутри сессии не переписывает окно первичных попыток и weak_items.
+            progress.last_reviewed_at = now
+            progress.updated_at = now
+
         self.save_complex_progress(progress)
-        
+
         # Обновляем активность за сегодня (инкрементально)
         # Сохраняем сырые данные: tasks_solved, tasks_attempted, seconds_spent
         today = date.today()
         activity = self.get_activity_history()
         today_iso = today.isoformat()
-        
+
         # Получаем или создаём запись за сегодня (ВСЕГДА СЛОВАРЬ!)
         if today_iso not in activity:
             activity[today_iso] = _empty_activity_entry()
@@ -1321,13 +1431,13 @@ class CalendarService(HostedShadowFallbackMixin):
             )
         else:
             activity[today_iso] = _normalize_activity_entry(activity[today_iso])
-        
+
         # Инкрементируем счётчики
         activity[today_iso]["tasks_attempted"] += 1
         if user_grading == 1:
             activity[today_iso]["tasks_solved"] += 1
         activity[today_iso]["seconds_spent"] += int(response_time_seconds)
-        
+
         activity[today_iso] = _normalize_activity_entry(activity[today_iso])
         settings = self.get_settings()
         streak_meta = self._apply_activity_streak_for_date(
@@ -1336,13 +1446,112 @@ class CalendarService(HostedShadowFallbackMixin):
             activity_date=today,
         )
         self._save_json(self.activity_path, activity)
-        
+
         return {
             "success": True,
             "attempt": attempt.to_dict(),
             "progress": progress.to_dict(),
             "activity_date": today_iso,
             "streak_days": streak_meta.get("streak_days", 0),
+        }
+
+    def record_session_stage_completion(
+        self,
+        *,
+        complex_id: str,
+        session_id: str,
+        stage: int,
+        first_attempt_results: List[Dict[str, Any]],
+        active_time_seconds: int = 0,
+        completed_at: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        """Зафиксировать завершение ступени/сессии и пересчитать (S, R, Q) без дублей."""
+        progress = self.get_complex_progress(complex_id)
+        if not progress:
+            progress = ComplexProgress(
+                complex_id=complex_id,
+                user_id=self.user_id,
+                status=ComplexStatus.NEW,
+            )
+
+        stage_key = f"{session_id}:stage:{int(stage)}"
+        if progress.last_completed_stage_key == stage_key:
+            return {
+                "success": True,
+                "already_recorded": True,
+                "progress": progress.to_dict(),
+            }
+
+        now = completed_at or datetime.now()
+        total_first = len(first_attempt_results)
+        clean_first = sum(
+            1
+            for item in first_attempt_results
+            if bool(item.get("success") or item.get("user_grading") == 1)
+        )
+        session_quality = (clean_first / total_first) if total_first > 0 else 1.0
+
+        days_since_prev: Optional[float] = None
+        if progress.last_stage_completed_at is not None:
+            days_since_prev = (
+                now - progress.last_stage_completed_at
+            ).total_seconds() / 86400.0
+
+        new_stability = self.health_service.update_stability_srq(
+            progress.stability,
+            session_quality,
+            days_since_prev,
+        )
+        progress.stability = new_stability
+        progress.health_score = round(0.35 + (0.65 * session_quality), 4)
+        progress.last_reviewed_at = now
+        progress.last_stage_completed_at = now
+        progress.last_completed_stage_key = stage_key
+        progress.updated_at = now
+        if progress.status == ComplexStatus.NEW and clean_first > 0:
+            progress.status = ComplexStatus.IN_PROGRESS
+
+        self.save_complex_progress(progress)
+
+        today = now.date() if isinstance(now, datetime) else date.today()
+        today_iso = today.isoformat()
+        activity = self.get_activity_history()
+        if today_iso not in activity:
+            activity[today_iso] = _empty_activity_entry()
+        elif not isinstance(activity[today_iso], dict):
+            activity[today_iso] = _normalize_activity_entry(activity[today_iso])
+        else:
+            activity[today_iso] = _normalize_activity_entry(activity[today_iso])
+
+        settings = self.get_settings()
+        target_seconds = settings.daily_time_limit_minutes * 60
+        completion = (
+            int((active_time_seconds / target_seconds) * 100)
+            if target_seconds > 0
+            else 0
+        )
+        activity[today_iso]["completion_percent"] = max(
+            activity[today_iso]["completion_percent"],
+            min(completion, 200),
+        )
+        if session_id and session_id not in activity[today_iso]["session_ids"]:
+            activity[today_iso]["session_ids"].append(session_id)
+
+        activity[today_iso] = _normalize_activity_entry(activity[today_iso])
+        self._apply_activity_streak_for_date(
+            settings=settings,
+            activity=activity,
+            activity_date=today,
+        )
+        self._save_json(self.activity_path, activity)
+
+        return {
+            "success": True,
+            "already_recorded": False,
+            "session_quality": session_quality,
+            "stability": new_stability,
+            "next_review_date": progress.get_next_review_date(today).isoformat(),
+            "progress": progress.to_dict(),
         }
 
     # =========================================================================

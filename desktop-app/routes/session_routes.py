@@ -15,6 +15,7 @@ Endpoints:
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import unquote
@@ -395,6 +396,116 @@ def list_active_sessions() -> Any:
         return jsonify({"ok": False, "error": "failed_to_list_sessions"}), 500
 
 
+def _extract_current_queue_telemetry(
+    session: Any,
+    current_task: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Extract canonical task_ref, question_index, stage, and is_retry before state mutation."""
+    ct = current_task if isinstance(current_task, dict) else {}
+    queue = getattr(session, "queue", None) or [] if session is not None else []
+    idx = getattr(session, "current_task_index", 0) if session is not None else 0
+    queued_item = (
+        queue[idx]
+        if isinstance(queue, list) and isinstance(idx, int) and 0 <= idx < len(queue)
+        else None
+    )
+
+    canonical_task_ref = (
+        getattr(queued_item, "source_task_ref", None)
+        or getattr(queued_item, "task_ref", None)
+        or ct.get("task_ref")
+        or ""
+    )
+    question_index = getattr(queued_item, "test_question_index", None)
+    raw_stage = getattr(session, "iteration", 1) if session is not None else 1
+    try:
+        stage = max(1, min(3, int(raw_stage or 1)))
+    except (TypeError, ValueError):
+        stage = 1
+
+    is_retry = bool(getattr(queued_item, "is_retry", False))
+    if not is_retry and session is not None and canonical_task_ref:
+        for prev in getattr(session, "completed_tasks", None) or []:
+            if getattr(prev, "iteration_index", None) != stage:
+                continue
+            prev_details = getattr(prev, "details", None) or {}
+            prev_ref = (
+                prev_details.get("source_task_ref")
+                if isinstance(prev_details, dict)
+                else None
+            ) or getattr(prev, "task_ref", None)
+            if prev_ref != canonical_task_ref:
+                continue
+            if question_index is not None:
+                prev_q = (
+                    prev_details.get("test_question_index")
+                    if isinstance(prev_details, dict)
+                    else None
+                )
+                if prev_q is None and isinstance(prev_details, dict):
+                    prev_q = prev_details.get("question_index")
+                if prev_q != question_index:
+                    continue
+            is_retry = True
+            break
+
+    return {
+        "canonical_task_ref": canonical_task_ref,
+        "question_index": question_index,
+        "stage": stage,
+        "is_retry": is_retry,
+    }
+
+
+def _record_calendar_submit_attempt(
+    *,
+    calendar_service: Any,
+    session_api: Any,
+    session_id: str,
+    current_user_id: Optional[str],
+    task_id: str,
+    task_ref: Optional[str],
+    serialized: Dict[str, Any],
+    telemetry: Dict[str, Any],
+) -> None:
+    """Record a submitted task attempt in CalendarService with LTM-1 telemetry."""
+    if calendar_service is None or not task_ref:
+        return
+    try:
+        sm = getattr(session_api, "_session_manager", None)
+        session = (
+            session_api.get_session(session_id, user_id=current_user_id)
+            if sm
+            else None
+        )
+        complex_id = getattr(session, "complex_id", None) if session else None
+        if not complex_id:
+            return
+        canonical_ref = telemetry.get("canonical_task_ref") or task_ref
+        parts = str(canonical_ref).split("/")
+        calendar_task_id = parts[-1] if parts else task_id
+        details = serialized.get("details", {}) if isinstance(serialized, dict) else {}
+        time_spent = details.get("time_spent", 0) if isinstance(details, dict) else 0
+        calendar_service.record_task_attempt(
+            task_id=calendar_task_id,
+            complex_id=complex_id,
+            user_grading=1 if serialized.get("success") else 0,
+            response_time_seconds=time_spent,
+            task_ref=canonical_ref,
+            question_index=telemetry.get("question_index"),
+            is_retry=bool(telemetry.get("is_retry", False)),
+            session_id=session_id,
+            stage=telemetry.get("stage"),
+        )
+        logger.debug(
+            "[HTTP] Calendar updated for task %s in complex %s",
+            calendar_task_id,
+            complex_id,
+        )
+    except Exception as cal_exc:
+        logger.warning("[HTTP] Failed to update calendar on submit: %s", cal_exc)
+
+
 @session_bp.route("/api/session/<string:session_id>/task/submit", methods=["POST"])
 def submit_task(session_id: str) -> Any:
     ctx = get_ctx()
@@ -456,6 +567,7 @@ def submit_task(session_id: str) -> Any:
     # РћРїСЂРµРґРµР»СЏРµРј С‚РёРї С‚РµРєСѓС‰РµРіРѕ Р·Р°РґР°РЅРёСЏ, С‡С‚РѕР±С‹ РїСЂРё РЅРµРѕР±С…РѕРґРёРјРѕСЃС‚Рё РїСЂРѕРІР°Р»РёРґРёСЂРѕРІР°С‚СЊ
     # СЃС‚СЂСѓРєС‚СѓСЂСѓ user_input РґР»СЏ sequence_assembly.
     current_task = session_api.get_current_task(session_id, user_id=current_user_id) or {}
+    pre_submit_telemetry = _extract_current_queue_telemetry(session, current_task)
     task_data = current_task.get("task_data") or {}
     task_type = None
     if isinstance(task_data, dict):
@@ -507,6 +619,33 @@ def submit_task(session_id: str) -> Any:
         if not task_ref:
             return jsonify({"ok": False, "error": "current_task_not_found"}), 400
 
+        ui_state = getattr(session_obj, "ui_state", None)
+        if not isinstance(ui_state, dict):
+            ui_state = {}
+        pending_ref = ui_state.get("pending_user_judgement_task_ref")
+        eval_result_state = ui_state.get("evaluation_result")
+        eval_details_state = (
+            eval_result_state.get("details")
+            if isinstance(eval_result_state, dict)
+            else None
+        )
+        has_eval_judgement = (
+            isinstance(eval_details_state, dict)
+            and eval_details_state.get("requires_user_judgement") is True
+        )
+        allowed_refs = {
+            r for r in (task_ref, pre_submit_telemetry.get("canonical_task_ref")) if r
+        }
+        allow_unrestricted = (
+            os.environ.get("ACTRA_ALLOW_UNRESTRICTED_AUDIT_CONTROL") == "1"
+        )
+        if not (
+            (pending_ref and pending_ref in allowed_refs)
+            or has_eval_judgement
+            or allow_unrestricted
+        ):
+            return jsonify({"ok": False, "error": "audit_control_not_allowed"}), 403
+
         difficulty = (
             current_task.get("difficulty")
             or (task_data.get("difficulty") if isinstance(task_data, dict) else None)
@@ -550,10 +689,30 @@ def submit_task(session_id: str) -> Any:
         if result_obj is None:
             return jsonify({"ok": False, "error": "submit_failed_or_session_mismatch"}), 400
 
+        try:
+            refreshed_session = session_api.get_session(session_id, user_id=current_user_id) or session_obj
+            if isinstance(getattr(refreshed_session, "ui_state", None), dict):
+                refreshed_session.ui_state.pop("pending_user_judgement_task_ref", None)
+            repo = getattr(sm, "session_repository", None)
+            if repo is not None:
+                repo.save_session(refreshed_session, refreshed_session.user_id)
+        except Exception:
+            logger.warning("[HTTP] Failed to clear pending_user_judgement_task_ref", exc_info=True)
+
         serialized = session_api._serialize_evaluation_result(
             result_obj, session_id=session_id, task_ref=task_ref
         )
         serialized["message"] = audit_message
+        _record_calendar_submit_attempt(
+            calendar_service=get_extra("calendar_service"),
+            session_api=session_api,
+            session_id=session_id,
+            current_user_id=current_user_id,
+            task_id=task_id,
+            task_ref=task_ref,
+            serialized=serialized,
+            telemetry=pre_submit_telemetry,
+        )
         resp = {"ok": True, "result": serialized}
         return jsonify(_json_safe(resp))
 
@@ -760,37 +919,35 @@ def submit_task(session_id: str) -> Any:
     except Exception:
         pass
 
-    # Hook: Update Calendar with task attempt
+    # Hook: Update Calendar with task attempt or persist self-judgement flag
     calendar_service = get_extra("calendar_service")
-    skip_calendar_attempt = bool(
+    requires_user_judgement = bool(
         isinstance(details, dict) and details.get("requires_user_judgement") is True
     )
-    if calendar_service is not None and not skip_calendar_attempt:
+    if requires_user_judgement:
         try:
-            # Extract complex_id from session
             sm = getattr(session_api, "_session_manager", None)
-            session = session_api.get_session(session_id, user_id=current_user_id) if sm else None
-            complex_id = getattr(session, "complex_id", None) if session else None
-
-            # Record attempt in calendar
-            if complex_id and task_ref:
-                parts = task_ref.split("/")
-                calendar_task_id = parts[-1] if parts else task_id
-                calendar_service.record_task_attempt(
-                    task_id=calendar_task_id,
-                    complex_id=complex_id,
-                    user_grading=1 if serialized.get("success") else 0,
-                    response_time_seconds=(
-                        details.get("time_spent", 0) if isinstance(details, dict) else 0
-                    ),
-                )
-                logger.debug(
-                    "[HTTP] Calendar updated for task %s in complex %s",
-                    calendar_task_id,
-                    complex_id,
-                )
-        except Exception as cal_exc:
-            logger.warning("[HTTP] Failed to update calendar on submit: %s", cal_exc)
+            session_obj = session_api.get_session(session_id, user_id=current_user_id) if sm else None
+            if session_obj is not None and task_ref:
+                if not isinstance(getattr(session_obj, "ui_state", None), dict):
+                    session_obj.ui_state = {}
+                session_obj.ui_state["pending_user_judgement_task_ref"] = task_ref
+                repo = getattr(sm, "session_repository", None)
+                if repo is not None:
+                    repo.save_session(session_obj, session_obj.user_id)
+        except Exception:
+            logger.warning("[HTTP] Failed to persist pending_user_judgement_task_ref", exc_info=True)
+    else:
+        _record_calendar_submit_attempt(
+            calendar_service=calendar_service,
+            session_api=session_api,
+            session_id=session_id,
+            current_user_id=current_user_id,
+            task_id=task_id,
+            task_ref=task_ref,
+            serialized=serialized,
+            telemetry=pre_submit_telemetry,
+        )
 
     resp = {"ok": True, "result": serialized}
     try:
@@ -871,6 +1028,74 @@ def next_task(session_id: str) -> Any:
 
     # Р•СЃР»Рё SessionAPI СЃРёРіРЅР°Р»РёР·РёСЂСѓРµС‚ Р·Р°РІРµСЂС€РµРЅРёРµ СЃРµСЃСЃРёРё, РЅРµ РІРѕР·РІСЂР°С‰Р°РµРј Р·Р°РґР°С‡Сѓ.
     if isinstance(data, dict) and not data.get("ok", True):
+        if data.get("error") in ("iteration_completed", "session_completed"):
+            calendar_service = get_extra("calendar_service")
+            if calendar_service is not None:
+                try:
+                    session_after = (
+                        session_api.get_session(session_id, user_id=current_user_id)
+                        or session
+                    )
+                    complex_id = (
+                        getattr(session_after, "complex_id", None)
+                        if session_after is not None
+                        else None
+                    )
+                    if session_after is not None and complex_id:
+                        completed_iter = int(
+                            data.get("iteration")
+                            or getattr(session_after, "iteration", 1)
+                            or 1
+                        )
+                        iter_results = [
+                            r
+                            for r in (getattr(session_after, "completed_tasks", None) or [])
+                            if getattr(r, "iteration_index", None) == completed_iter
+                        ]
+                        first_attempt_results = []
+                        seen_keys = set()
+                        for r in iter_results:
+                            r_details = getattr(r, "details", None) or {}
+                            r_ref = (
+                                r_details.get("source_task_ref")
+                                if isinstance(r_details, dict)
+                                else None
+                            ) or getattr(r, "task_ref", None) or ""
+                            r_q = (
+                                r_details.get("test_question_index")
+                                if isinstance(r_details, dict)
+                                else None
+                            )
+                            if r_q is None and isinstance(r_details, dict):
+                                r_q = r_details.get("question_index")
+                            key = (r_ref, r_q)
+                            if key not in seen_keys:
+                                seen_keys.add(key)
+                                r_ok = bool(getattr(r, "success", False))
+                                first_attempt_results.append(
+                                    {
+                                        "task_ref": r_ref,
+                                        "question_index": r_q,
+                                        "success": r_ok,
+                                        "user_grading": 1 if r_ok else 0,
+                                    }
+                                )
+                        active_time_seconds = sum(
+                            max(0, int(getattr(r, "time_spent", 0) or 0))
+                            for r in iter_results
+                        )
+                        calendar_service.record_session_stage_completion(
+                            complex_id=complex_id,
+                            session_id=session_id,
+                            stage=completed_iter,
+                            first_attempt_results=first_attempt_results,
+                            active_time_seconds=active_time_seconds,
+                        )
+                except Exception as stage_exc:
+                    logger.warning(
+                        "[HTTP] Failed to record session stage completion: %s",
+                        stage_exc,
+                    )
         try:
             logger.info("[HTTP] next_task session_id=%s -> %s", session_id, data)
         except Exception:

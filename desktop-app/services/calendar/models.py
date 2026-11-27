@@ -101,10 +101,17 @@ class ComplexProgress:
     status: ComplexStatus = ComplexStatus.NEW
     last_reviewed_at: Optional[datetime] = None
     health_score: float = 1.0  # 0.0 - 1.0
-    stability: Optional[float] = None  # Для FSRS (Stage 2)
+    stability: Optional[float] = None  # Для FSRS / (S, R, Q)
     frozen_until: Optional[datetime] = None
     total_tasks_completed: int = 0
     total_attempts: int = 0
+    current_stage: int = 1
+    stage_completed_items: Dict[str, List[str]] = field(default_factory=dict)
+    unique_mastered_items: List[str] = field(default_factory=list)
+    weak_items: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    recent_first_attempts: List[Dict[str, Any]] = field(default_factory=list)
+    last_stage_completed_at: Optional[datetime] = None
+    last_completed_stage_key: Optional[str] = None
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
     
@@ -123,6 +130,8 @@ class ComplexProgress:
     
     def get_required_interval_days(self) -> int:
         """Получить требуемый интервал повторения в днях."""
+        if self.stability is not None and self.stability > 0:
+            return max(1, int(round(self.stability)))
         category = self.get_mastery_category()
         return MASTERY_INTERVALS[category]
     
@@ -162,6 +171,22 @@ class ComplexProgress:
         return target_date >= next_review
     
     def to_dict(self) -> Dict[str, Any]:
+        stage_completed = {
+            str(k): list(v)
+            for k, v in (self.stage_completed_items or {}).items()
+            if isinstance(v, list)
+        }
+        unique_mastered = list(self.unique_mastered_items or [])
+        weak = {
+            str(k): dict(v)
+            for k, v in (self.weak_items or {}).items()
+            if isinstance(v, dict)
+        }
+        recent_first = [
+            dict(item)
+            for item in (self.recent_first_attempts or [])
+            if isinstance(item, dict)
+        ]
         return {
             "complex_id": self.complex_id,
             "user_id": self.user_id,
@@ -172,6 +197,18 @@ class ComplexProgress:
             "frozen_until": self.frozen_until.isoformat() if self.frozen_until else None,
             "total_tasks_completed": self.total_tasks_completed,
             "total_attempts": self.total_attempts,
+            "current_stage": self.current_stage,
+            "stage_completed_items": stage_completed,
+            "unique_mastered_items": unique_mastered,
+            "unique_mastered_count": len(unique_mastered),
+            "weak_items": weak,
+            "recent_first_attempts": recent_first,
+            "last_stage_completed_at": (
+                self.last_stage_completed_at.isoformat()
+                if self.last_stage_completed_at
+                else None
+            ),
+            "last_completed_stage_key": self.last_completed_stage_key,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "mastery_category": self.get_mastery_category().value,
@@ -181,6 +218,49 @@ class ComplexProgress:
     
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ComplexProgress":
+        try:
+            raw_stage = int(data.get("current_stage", 1))
+        except (TypeError, ValueError):
+            raw_stage = 1
+        current_stage = max(1, min(3, raw_stage))
+
+        raw_stage_completed = data.get("stage_completed_items")
+        stage_completed_items: Dict[str, List[str]] = {}
+        if isinstance(raw_stage_completed, dict):
+            for k, v in raw_stage_completed.items():
+                if isinstance(v, list):
+                    stage_completed_items[str(k)] = [str(item) for item in v]
+
+        raw_unique = data.get("unique_mastered_items")
+        unique_mastered_items = (
+            [str(item) for item in raw_unique] if isinstance(raw_unique, list) else []
+        )
+
+        raw_weak = data.get("weak_items")
+        weak_items: Dict[str, Dict[str, Any]] = {}
+        if isinstance(raw_weak, dict):
+            for k, v in raw_weak.items():
+                if isinstance(v, dict):
+                    weak_items[str(k)] = dict(v)
+
+        raw_recent = data.get("recent_first_attempts")
+        recent_first_attempts = (
+            [dict(item) for item in raw_recent if isinstance(item, dict)]
+            if isinstance(raw_recent, list)
+            else []
+        )
+
+        last_stage_completed_at = None
+        raw_stage_dt = data.get("last_stage_completed_at")
+        if isinstance(raw_stage_dt, str) and raw_stage_dt.strip():
+            try:
+                last_stage_completed_at = datetime.fromisoformat(raw_stage_dt)
+            except (TypeError, ValueError):
+                last_stage_completed_at = None
+
+        raw_stage_key = data.get("last_completed_stage_key")
+        last_completed_stage_key = str(raw_stage_key) if raw_stage_key else None
+
         return cls(
             complex_id=data["complex_id"],
             user_id=data["user_id"],
@@ -191,6 +271,13 @@ class ComplexProgress:
             frozen_until=datetime.fromisoformat(data["frozen_until"]) if data.get("frozen_until") else None,
             total_tasks_completed=data.get("total_tasks_completed", 0),
             total_attempts=data.get("total_attempts", 0),
+            current_stage=current_stage,
+            stage_completed_items=stage_completed_items,
+            unique_mastered_items=unique_mastered_items,
+            weak_items=weak_items,
+            recent_first_attempts=recent_first_attempts,
+            last_stage_completed_at=last_stage_completed_at,
+            last_completed_stage_key=last_completed_stage_key,
             created_at=datetime.fromisoformat(data["created_at"]) if data.get("created_at") else datetime.now(),
             updated_at=datetime.fromisoformat(data["updated_at"]) if data.get("updated_at") else datetime.now(),
         )
