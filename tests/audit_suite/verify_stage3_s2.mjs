@@ -18,8 +18,8 @@ async function main() {
   await page.waitForTimeout(1000);
 
   console.log('=== TEST 1: Undo/Redo Text Preservation (Issue 6) ===');
-  // 1a. Find first leaf card and change its textarea value
-  let leafCard = await page.$('.se-node-card:has(.add-node-item-btn)');
+  // 1a. Find first nested card and change its textarea value
+  let leafCard = await page.$('.se-node-card[data-parent-id]');
   const textarea = await leafCard.$('.block-title-input');
   await textarea.click();
   await textarea.fill('Гепаринотерапия и реперфузия');
@@ -29,7 +29,7 @@ async function main() {
   const cardNodeId = await leafCard.getAttribute('data-node-id');
   const countBeforeBranch = await page.$$eval('.se-node-card', cards => cards.length);
 
-  // 1b. Add a column/sibling node
+  // 1b. Add a sibling node under the same parent
   await page.evaluate(() => {
     document.querySelectorAll('.se-node-footer').forEach(f => {
       f.style.opacity = '1';

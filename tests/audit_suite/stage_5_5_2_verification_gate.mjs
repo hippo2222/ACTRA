@@ -189,15 +189,20 @@ async function runStage552Verification() {
           details: `Grid center offset: ${centerDiff}px <= 35px threshold`,
         });
 
-        const siblingBtnText = await page.evaluate(() => {
-          const btn = document.querySelector(".add-sibling-node-btn");
-          return btn?.textContent?.trim() || "";
+        const siblingActionState = await page.evaluate(() => {
+          const rootCard = document.querySelector(".se-node-card:not([data-parent-id])");
+          const nestedCard = document.querySelector(".se-node-card[data-parent-id]");
+          const btn = nestedCard?.querySelector(".add-sibling-node-btn");
+          return {
+            rootHasSibling: Boolean(rootCard?.querySelector(".add-sibling-node-btn")),
+            siblingText: btn?.textContent?.trim() || "",
+          };
         });
-        const hasDoublePlus = /\+\s*\+/.test(siblingBtnText);
+        const hasDoublePlus = /\+\s*\+/.test(siblingActionState.siblingText);
         verificationResults.assertions.push({
-          target: `Editor Sibling Button Single Plus (${vp.name})`,
-          pass: !hasDoublePlus && siblingBtnText.length > 0 && siblingBtnText.includes("Колонка"),
-          details: `Text: "${siblingBtnText}" (clean label, unified matrix terminology)`,
+          target: `Editor Sibling Action Scope and Label (${vp.name})`,
+          pass: !siblingActionState.rootHasSibling && !hasDoublePlus && siblingActionState.siblingText.includes("Соседняя ветка"),
+          details: `Root has sibling action: ${siblingActionState.rootHasSibling}; nested label: "${siblingActionState.siblingText}"`,
         });
 
         const saveBtnState = await page.evaluate(() => {

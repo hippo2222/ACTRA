@@ -117,7 +117,9 @@ async function runRole1Audit() {
 
     // Check node action buttons
     const addChildBtn = page.locator(".add-child-node-btn").first();
-    const addSiblingBtn = page.locator(".add-sibling-node-btn").first();
+    const rootCard = page.locator(".se-node-card:not([data-parent-id])").first();
+    const nestedCard = page.locator(".se-node-card[data-parent-id]").first();
+    const addSiblingBtn = nestedCard.locator(".add-sibling-node-btn");
     const addGroupItemBtn = page.locator(".add-node-item-btn").first();
 
     recordAssertion(
@@ -126,7 +128,12 @@ async function runRole1Audit() {
       "Кнопка создания дочернего разветвления доступна"
     );
     recordAssertion(
-      "Affordance: Кнопка '+ Ветка →' присутствует на карточке узла",
+      "Affordance: На корневом узле нет кнопки '+ Соседняя ветка'",
+      (await rootCard.count()) > 0 && (await rootCard.locator(".add-sibling-node-btn").count()) === 0,
+      "Новая колонка создаётся только явным действием '+ Колонка'"
+    );
+    recordAssertion(
+      "Affordance: Кнопка '+ Соседняя ветка' присутствует на вложенном узле",
       (await addSiblingBtn.count()) > 0,
       "Кнопка создания параллельной ветки доступна"
     );
@@ -142,7 +149,7 @@ async function runRole1Audit() {
 
     const initialNodeCount = await page.locator(".se-node-card").count();
     
-    // Click Add Sibling Branch on the first node
+    // Click Add Sibling Branch on the first nested node
     await addSiblingBtn.click();
     await page.waitForTimeout(200);
 

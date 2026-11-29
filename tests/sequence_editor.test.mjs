@@ -737,11 +737,11 @@ describe('SequenceEditor', () => {
         expect(headerActions).not.toBeNull();
         expect(card.querySelector('.delete-node')).not.toBeNull();
 
-        // 4. Footer has micro action buttons
+        // 4. Footer has micro action buttons; root nodes only expose child branching
         const footer = card.querySelector('.se-node-footer');
         expect(footer).not.toBeNull();
         expect(card.querySelector('.add-child-node-btn')).not.toBeNull();
-        expect(card.querySelector('.add-sibling-node-btn')).not.toBeNull();
+        expect(card.querySelector('.add-sibling-node-btn')).toBeNull();
     });
 
     it('synchronizes tier cell header, badge, actions, and geometry with node cards', () => {
@@ -857,39 +857,46 @@ describe('SequenceEditor', () => {
 
     it('preserves element labels on undo/redo across text inputs and mutations', () => {
         editor.displayMode = 'hierarchy';
-        editor.levels = [{ levelId: 'tier_1', title: 'Уровень 1', items: [] }];
-        editor.nodes = [
-            editor.createEmptyNode({
-                levelId: 'tier_1',
-                parentId: null,
-                items: [{ id: 'elem_1', label: '' }]
-            })
+        editor.levels = [
+            { levelId: 'tier_1', title: 'Уровень 1', items: [] },
+            { levelId: 'tier_2', title: 'Уровень 2', items: [] }
         ];
+        const root = editor.createEmptyNode({
+            levelId: 'tier_1',
+            parentId: null,
+            items: [{ id: 'elem_root', label: 'Корень' }]
+        });
+        const child = editor.createEmptyNode({
+            levelId: 'tier_2',
+            parentId: root.nodeId,
+            items: [{ id: 'elem_1', label: '' }]
+        });
+        editor.nodes = [root, child];
         editor.syncLevelsFromNodes();
         editor.renderLevels();
         editor.saveStateToHistory(); // Base state 0
 
-        // Step 1: User types text into node 1
-        editor.nodes[0].items[0].label = 'Тромболизис';
+        // Step 1: User types text into child node
+        child.items[0].label = 'Тромболизис';
         editor.scheduleHistorySave(10);
         editor.flushPendingHistorySave(); // State 1: with text
 
-        // Step 2: User adds a sibling node
-        editor.addSiblingNode(editor.nodes[0].nodeId); // State 2: node 1 (Тромболизис) + node 2 (empty)
-        expect(editor.nodes).toHaveLength(2);
-        expect(editor.nodes[0].items[0].label).toBe('Тромболизис');
+        // Step 2: User adds a sibling node under the same parent
+        editor.addSiblingNode(child.nodeId); // State 2: original child + sibling
+        expect(editor.nodes).toHaveLength(3);
+        expect(editor.nodes[1].items[0].label).toBe('Тромболизис');
 
         // Step 3: User hits Ctrl+Z (undo)
         editor.performUndo();
 
-        // Node 2 must be undone, AND Node 1's text MUST BE PRESERVED!
-        expect(editor.nodes).toHaveLength(1);
-        expect(editor.nodes[0].items[0].label).toBe('Тромболизис');
-
-        // Step 4: Redo brings back node 2 with node 1 text still preserved
-        editor.performRedo();
+        // Sibling must be undone, AND the original child's text MUST BE PRESERVED!
         expect(editor.nodes).toHaveLength(2);
-        expect(editor.nodes[0].items[0].label).toBe('Тромболизис');
+        expect(editor.nodes[1].items[0].label).toBe('Тромболизис');
+
+        // Step 4: Redo brings back the sibling with the original child text still preserved
+        editor.performRedo();
+        expect(editor.nodes).toHaveLength(3);
+        expect(editor.nodes[1].items[0].label).toBe('Тромболизис');
     });
 
     it('highlights empty items on canvas and provides informative error messages in hierarchy mode', async () => {
@@ -1044,11 +1051,15 @@ describe('SequenceEditor', () => {
                 expect(footer).toBeTruthy();
                 // Button is not inside the footer
                 expect(footer.contains(addItemBtn)).toBe(false);
-                // Footer contains exactly the 2 branching buttons: + Ветка ниже, + Соседняя ветка
+                // Root nodes only have child branching; nested nodes also have sibling branching
                 const footerBtns = footer.querySelectorAll('button');
-                expect(footerBtns).toHaveLength(2);
+                expect(footerBtns).toHaveLength(card === parentCard ? 1 : 2);
                 expect(footer.querySelector('.add-child-node-btn')).toBeTruthy();
-                expect(footer.querySelector('.add-sibling-node-btn')).toBeTruthy();
+                if (card === parentCard) {
+                    expect(footer.querySelector('.add-sibling-node-btn')).toBeNull();
+                } else {
+                    expect(footer.querySelector('.add-sibling-node-btn')).toBeTruthy();
+                }
                 // Sibling order: itemsList -> addItemBtn -> footer
                 expect(itemsList.nextElementSibling).toBe(addItemBtn);
                 expect(addItemBtn.nextElementSibling).toBe(footer);
@@ -1601,6 +1612,32 @@ describe('SequenceEditor', () => {
             const newRoots = editor.nodes.filter(n => !n.parentId);
             expect(newRoots[0].columnTitle).toBe('Ателектаз');
             expect(newRoots[1].columnTitle).toBe('Пневмоторакс');
+        });
+
+        it('2.6: root nodes hide sibling action and reject root sibling mutations', () => {
+            editor.renderLevels();
+
+            const rootCard = document.querySelector('.se-node-card[data-node-id="node_1"]');
+            const childCard = document.querySelector('.se-node-card[data-node-id="node_2"]');
+            expect(rootCard).toBeTruthy();
+            expect(childCard).toBeTruthy();
+            expect(rootCard.querySelector('.add-sibling-node-btn')).toBeNull();
+            expect(childCard.querySelector('.add-sibling-node-btn')).not.toBeNull();
+
+            const initialNodeCount = editor.nodes.length;
+            editor.addSiblingNode('node_1');
+            expect(editor.nodes).toHaveLength(initialNodeCount);
+
+            const layoutBefore = editor.computeHierarchyLayout();
+            editor.addSiblingNode('node_2');
+            const sibling = editor.nodes.find(n => n.nodeId === editor._lastCreatedNodeId);
+            expect(sibling).toBeTruthy();
+            expect(sibling.levelId).toBe('lvl-2');
+            expect(sibling.parentId).toBe('node_1');
+
+            const layoutAfter = editor.computeHierarchyLayout();
+            expect(layoutAfter.rootIdxByNodeId.get(sibling.nodeId)).toBe(layoutBefore.rootIdxByNodeId.get('node_2'));
+            expect(editor.nodes.filter(n => !n.parentId)).toHaveLength(1);
         });
     });
 

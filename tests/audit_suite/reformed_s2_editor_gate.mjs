@@ -616,7 +616,10 @@ async function assertKineticTransitions(page) {
   console.log("  PASS: Group badge cleanly removed when item count reverted to 1.");
 
   // 3. Card FLIP entry/exit
-  const addSiblingBtn = await leafCard.$(".add-sibling-node-btn");
+  const siblingSourceCard = await page.$(".se-node-card[data-parent-id]");
+  if (!siblingSourceCard) throw new Error("Nested card not found for sibling action");
+  const addSiblingBtn = await siblingSourceCard.$(".add-sibling-node-btn");
+  if (!addSiblingBtn) throw new Error("Sibling action not found on nested card");
   await addSiblingBtn.click();
   await page.waitForTimeout(50);
 

@@ -2482,10 +2482,12 @@ class SequenceEditor extends BaseEditor {
                     <span class="material-symbols-outlined">south</span>
                     <span data-i18n="se.btn_add_child_branch">${wt('se.btn_add_child_branch', '+ Ветка ниже')}</span>
                 </button>
+                ${node.parentId ? `
                 <button type="button" class="add-sibling-node-btn se-node-action-btn" data-i18n-title="se.btn_add_sibling_branch_title" title="${wt('se.btn_add_sibling_branch_title', 'Создать соседний узел справа у того же родителя')}">
                     <span class="material-symbols-outlined">east</span>
                     <span data-i18n="se.btn_add_sibling_branch">${wt('se.btn_add_sibling_branch', '+ Соседняя ветка')}</span>
                 </button>
+                ` : ''}
             </div>
         `;
 
@@ -2498,7 +2500,10 @@ class SequenceEditor extends BaseEditor {
             addItemBtn.onclick = () => this.addItemToNode(node.nodeId);
         }
         card.querySelector('.add-child-node-btn').onclick = () => this.addChildNode(node.nodeId);
-        card.querySelector('.add-sibling-node-btn').onclick = () => this.addSiblingNode(node.nodeId);
+        const addSiblingBtn = card.querySelector('.add-sibling-node-btn');
+        if (addSiblingBtn) {
+            addSiblingBtn.onclick = () => this.addSiblingNode(node.nodeId);
+        }
 
         const itemsList = card.querySelector('.se-node-items-list');
         node.items.forEach((item, iIdx) => {
@@ -3074,7 +3079,7 @@ class SequenceEditor extends BaseEditor {
 
     addSiblingNode(nodeId) {
         const target = this.nodes.find(n => n.nodeId === nodeId);
-        if (!target) return;
+        if (!target || !target.parentId) return;
         this.checkpointHistoryBeforeMutation();
         const prevRects = this.captureHierarchyNodeRects();
         const sibling = this.createEmptyNode({
