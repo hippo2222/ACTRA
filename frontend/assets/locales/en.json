@@ -7371,7 +7371,7 @@
     "sync_title": "Update from topics?",
     "sync_desc_pre": "This action will update the theoretical content in all linked complexes based on the current topics in ",
     "sync_confirm": "Confirm update",
-    "search_placeholder": "Search tasks, modules or files...",
+    "search_placeholder": "Search the library...",
     "sort_title": "Sort",
     "sort_by_date": "By date modified",
     "sort_by_alpha": "Alphabetically",

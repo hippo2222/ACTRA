@@ -93,7 +93,7 @@ class EditorDashboard {
         const badgeMarkup = this.getAllTasksNavBadgeMarkup();
         button.innerHTML = `
             <span class="material-symbols-outlined text-[20px]">all_inclusive</span>
-            <span class="editor-sidebar-tree-label truncate text-sm font-semibold flex-1 text-inherit">${wt('db.k004', 'Все задания')}</span>
+            <span class="editor-sidebar-tree-label text-sm font-semibold flex-1 text-inherit">${wt('db.k004', 'Все задания')}</span>
         `;
         if (badgeMarkup) {
             button.insertAdjacentHTML('beforeend', badgeMarkup);
@@ -5967,6 +5967,12 @@ class EditorDashboard {
         const safeAuthorNoteTooltip = hasAuthorNote
             ? this.escapeHtml(`${wt('db.author_note_tooltip', 'Заметка автора')}: ${authorNoteText}`)
             : '';
+        const archiveLockTitle = wt('db.k393', 'Архив Premium: редактирование и экспорт заблокированы до продления Premium');
+        const playTitle = isPremiumArchived ? archiveLockTitle : wt('db.k_play_task_title', 'Пройти задание (Тест-драйв)');
+        const renameTitle = isPremiumArchived ? archiveLockTitle : wt('db.k395', 'Переименовать задание');
+        const actionTone = isPremiumArchived
+            ? 'text-text-disabled opacity-60 cursor-not-allowed'
+            : 'text-text-secondary hover:text-primary hover:bg-primary-lighter';
 
         // Theme-aware error badge classes
         const isDark = this.isCurrentThemeDark();
@@ -6014,20 +6020,20 @@ class EditorDashboard {
                 </div>
                 <span class="editor-task-card-date shrink-0 text-text-secondary tabular-nums" title="${wt('db.k285', 'Создано')} ${createdLabel}${updatedLabel && updatedLabel !== createdLabel ? ` ${wt('db.k390', '· Изм.')} ${updatedLabel}` : ''}">${updatedLabel && updatedLabel !== createdLabel ? `${wt('db.k390', '· Изм.')} ${updatedLabel}` : createdLabel}</span>
                 <div class="editor-task-card-actions flex items-center gap-1 shrink-0">
-                    ${!isPremiumArchived ? `
-                        <button type="button" data-action="play-task"
-                            class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg text-text-secondary hover:text-primary hover:bg-primary-lighter transition-colors"
-                            title="${wt('db.k_play_task_title', 'Пройти задание (Тест-драйв)')}"
-                            aria-label="${this.escapeHtml(wt('db.k_play_task_title', 'Пройти задание (Тест-драйв)'))}">
-                            <span class="material-symbols-outlined text-[17px]">play_arrow</span>
-                        </button>
-                        <button type="button" data-action="rename-task"
-                            class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg text-text-secondary hover:text-primary hover:bg-primary-lighter transition-colors"
-                            title="${wt('db.k395', 'Переименовать задание')}"
-                            aria-label="${this.escapeHtml(wt('db.k395', 'Переименовать задание'))}">
-                            <span class="material-symbols-outlined text-[15px]">edit</span>
-                        </button>
-                    ` : ''}
+                    <button type="button" data-action="play-task"
+                        class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg ${actionTone} transition-colors"
+                        title="${this.escapeHtml(playTitle)}"
+                        aria-label="${this.escapeHtml(playTitle)}"
+                        ${isPremiumArchived ? 'disabled' : ''}>
+                        <span class="material-symbols-outlined text-[17px]">play_arrow</span>
+                    </button>
+                    <button type="button" data-action="rename-task"
+                        class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg ${actionTone} transition-colors"
+                        title="${this.escapeHtml(renameTitle)}"
+                        aria-label="${this.escapeHtml(renameTitle)}"
+                        ${isPremiumArchived ? 'disabled' : ''}>
+                        <span class="material-symbols-outlined text-[15px]">edit</span>
+                    </button>
                     <button type="button" data-action="favorite-task"
                         class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg ${isFavorite ? 'text-warning-dark' : 'text-text-disabled'} hover:text-warning hover:bg-warning-lighter transition-colors"
                         title="${isFavorite ? wt('db.k287', 'Удалить из избранного') : wt('db.k288', 'Добавить в избранное')}"
@@ -7222,7 +7228,7 @@ class EditorDashboard {
         button.dataset.moduleButton = module.id;
         button.innerHTML = `
             <span class="material-symbols-outlined text-[20px] group-hover:text-primary transition-colors">folder_open</span>
-            <span class="editor-sidebar-tree-label truncate text-sm font-medium flex-1" title="${this.escapeHtml(module.name || module.id)}">${this.escapeHtml(module.name || module.id)}</span>
+            <span class="editor-sidebar-tree-label text-sm font-medium flex-1" title="${this.escapeHtml(module.name || module.id)}">${this.escapeHtml(module.name || module.id)}</span>
             <div class="editor-sidebar-tree-actions h-full">
                 <div class="editor-sidebar-tree-hover-actions">
                     <span class="material-symbols-outlined text-[16px] text-text-disabled hover:text-primary transition-colors p-0.5 rounded hover:bg-primary-lighter"
@@ -7324,7 +7330,7 @@ class EditorDashboard {
         button.dataset.topicModule = moduleId;
         button.innerHTML = `
             <span class="material-symbols-outlined text-[20px]">folder</span>
-            <span class="editor-sidebar-tree-label truncate text-sm font-medium flex-1" title="${this.escapeHtml(topic.name || topic.id)}">${this.escapeHtml(topic.name || topic.id)}</span>
+            <span class="editor-sidebar-tree-label text-sm font-medium flex-1" title="${this.escapeHtml(topic.name || topic.id)}">${this.escapeHtml(topic.name || topic.id)}</span>
             ${theoryBadge}
             <div class="editor-sidebar-tree-actions h-full">
                 <div class="editor-sidebar-tree-hover-actions">
@@ -7479,7 +7485,7 @@ class EditorDashboard {
         const esc = (s) => (typeof this.escapeHtml === 'function' ? this.escapeHtml(s) : String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
         button.innerHTML = `
             <span class="material-symbols-outlined text-[20px]">${icon}</span>
-            <span class="editor-sidebar-tree-label truncate text-sm font-medium flex-1" title="${esc(task.full_name || task.name || task.id)}">${esc(task.name || task.id)}</span>
+            <span class="editor-sidebar-tree-label text-sm font-medium flex-1" title="${esc(task.full_name || task.name || task.id)}">${esc(task.name || task.id)}</span>
             ${task.isDraftOnly ? wt('db.k316', '<span class="inline-flex h-5 items-center gap-1 rounded-full border border-warning-light bg-warning-lighter px-1.5 py-0 text-[10px] font-semibold leading-none text-warning-darker">Черновик</span>') : ''}
         `;
 

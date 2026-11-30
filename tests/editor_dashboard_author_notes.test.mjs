@@ -445,4 +445,65 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
       expect(dashboard.previewBannerSignature).toBe(null);
     });
   });
+
+  describe("Archived card actions and sidebar label wrapping", () => {
+    const buildCatalog = () => [
+      {
+        id: "m1",
+        name: "Module 1",
+        topics: [
+          {
+            id: "top1",
+            name: "Topic 1",
+            tasks: [
+              { id: "t1", name: "Active task", type: "test", created_at: "2026-11-09T10:00:00Z" },
+              { id: "t2", name: "Archived task", type: "test", created_at: "2026-11-09T10:00:00Z" },
+            ],
+          },
+        ],
+      },
+    ];
+
+    it("keeps play/rename visible but disabled with an explanatory tooltip on archived cards", () => {
+      dashboard.catalog = buildCatalog();
+      dashboard.workspaceLimits = {
+        plan: "free",
+        tasks: {
+          personal_count: 2,
+          personal_limit: 100,
+          archived_count: 1,
+          archived_items: [{ id: "m1/top1/t2" }],
+        },
+      };
+      dashboard.renderGrid();
+
+      const archivedCard = document.querySelector('article[data-task-id="m1:top1:t2"]');
+      const activeCard = document.querySelector('article[data-task-id="m1:top1:t1"]');
+      const archivedPlay = archivedCard.querySelector('[data-action="play-task"]');
+      const archivedRename = archivedCard.querySelector('[data-action="rename-task"]');
+
+      expect(archivedPlay).not.toBeNull();
+      expect(archivedRename).not.toBeNull();
+      expect(archivedPlay.disabled).toBe(true);
+      expect(archivedRename.disabled).toBe(true);
+      expect(archivedPlay.getAttribute("title")).toContain("Архив Premium");
+      expect(archivedPlay.getAttribute("aria-label")).toContain("Архив Premium");
+      expect(archivedRename.getAttribute("title")).toContain("Архив Premium");
+      expect(
+        archivedCard.querySelectorAll(".editor-task-card-actions button, .editor-task-card-actions input").length
+      ).toBe(4);
+
+      expect(activeCard.querySelector('[data-action="play-task"]').disabled).toBe(false);
+      expect(activeCard.querySelector('[data-action="rename-task"]').disabled).toBe(false);
+    });
+
+    it("sidebar task labels are not single-line truncated", () => {
+      dashboard.catalog = buildCatalog();
+      dashboard.renderSidebar();
+      const label = document.querySelector('[data-sidebar-task-id="t1"] .editor-sidebar-tree-label');
+      expect(label).not.toBeNull();
+      expect(label.classList.contains("truncate")).toBe(false);
+      expect(label.getAttribute("title")).toBe("Active task");
+    });
+  });
 });

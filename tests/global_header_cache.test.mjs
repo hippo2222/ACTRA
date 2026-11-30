@@ -70,9 +70,9 @@ describe('GlobalHeader profile caching & anti-shift (Phase 2)', () => {
     it('updates cache and DOM on successful hydrateUser when cache was empty', async () => {
         window.eval(loadScript('frontend/assets/GlobalHeader.js'));
 
-        // Initially without cache
+        // Initially without cache: readable placeholder, never a raw i18n key
         const nameEl = document.getElementById('headerUserName');
-        expect(nameEl.textContent).toBe('header.profile_loading');
+        expect(nameEl.textContent).toBe('…');
 
         // Wait for fetch to complete
         await new Promise((r) => setTimeout(r, 20));
@@ -84,6 +84,21 @@ describe('GlobalHeader profile caching & anti-shift (Phase 2)', () => {
         expect(cached.displayName).toBe('Dr. John Doe');
         expect(cached.avatarSeed).toBe('doctor_avatar.png');
         expect(cached.effectivePlan).toBe('premium');
+    });
+
+    it('falls back to a readable profile label when the server returns no display name', async () => {
+        window.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true }),
+        }));
+        window.eval(loadScript('frontend/assets/GlobalHeader.js'));
+
+        await new Promise((r) => setTimeout(r, 20));
+
+        const nameEl = document.getElementById('headerUserName');
+        expect(nameEl.textContent).toBe('Profile');
+        expect(nameEl.textContent).not.toContain('header.profile');
     });
 
     it('clears user cache on window.GlobalHeader.clearUserCache() and actra:user_logged_out', () => {

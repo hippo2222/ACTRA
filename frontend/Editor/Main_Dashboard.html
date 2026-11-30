@@ -52,13 +52,13 @@
     <script src="ai_ux_messages.js?v=50"></script>
     <script src="import_manager.js?v=53" defer></script>
     <script src="../../assets/PremiumPromoModal.js" defer></script>
-    <script src="dashboard.js?v=53" defer></script>
+    <script src="dashboard.js?v=54" defer></script>
 
     <link href="../../assets/tailwind.css" rel="stylesheet" />
     <link href="../../assets/fonts.css" rel="stylesheet" />
     <link href="../../assets/lightB-variables.css" rel="stylesheet" />
     <link href="../../assets/lightB-components.css" rel="stylesheet" />
-    <link href="styles.css?v=50" rel="stylesheet" />
+    <link href="styles.css?v=51" rel="stylesheet" />
     <link href="../../assets/global-header.css" rel="stylesheet" />
     <link href="../../assets/animations.css" rel="stylesheet" />
     <link href="/assets/onboarding-tour.css?v=editor-dashboard-onboarding-31" rel="stylesheet" />
@@ -86,10 +86,11 @@
 
         .editor-sidebar-tree-label {
             min-width: 0;
-            display: block;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
             overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
         }
 
         .editor-sidebar-tree-actions {
@@ -866,7 +867,7 @@
                     </div>
                     <input id="editor-search-input"
                         class="block w-full pl-10 pr-4 outline-none focus:ring-0"
-                        placeholder="Поиск заданий, модулей или файлов..." data-i18n-placeholder="md.search_placeholder" type="text" />
+                        placeholder="Поиск по библиотеке..." data-i18n-placeholder="md.search_placeholder" type="text" />
                 </div>
                 <button id="editor-author-note-filter" type="button"
                     class="relative inline-flex items-center justify-center h-9 w-9 rounded-lg border border-border-subtle bg-surface-1 hover:bg-surface-2 text-text-secondary hover:text-text-main transition-colors shadow-sm shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -1818,7 +1819,7 @@
     <script src="../../assets/NotificationUI.js"></script>
     <script src="../../assets/SharedProfileModal.js"></script>
     <script src="../../assets/i18n.js"></script>
-    <script src="../../assets/GlobalHeader.js"></script>
+    <script src="../../assets/GlobalHeader.js?v=profile-fallback-1"></script>
     <script src="../../assets/ThemeSwitcherUI.js"></script>
     <script src="../../assets/ConnectionMonitor.js"></script>
     <script src="/assets/onboarding_tours.js?v=editor-dashboard-onboarding-31" defer></script>

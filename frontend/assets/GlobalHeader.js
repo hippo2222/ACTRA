@@ -7,6 +7,10 @@
         return (window.i18n && typeof window.i18n.t === 'function') ? window.i18n.t(key) : key;
     };
 
+    var _tf = function (key, fallback) {
+        return (window.i18n && typeof window.i18n.wt === 'function') ? window.i18n.wt(key, fallback) : fallback;
+    };
+
     function getAvatarUrl(seed) {
         var safeSeed = seed || '1.png';
         return String(safeSeed).includes('.')
@@ -137,7 +141,7 @@
     function renderHeader(root) {
         var activeSection = root.dataset.appSection || document.body.dataset.appSection || getSectionFromPath();
         var cachedUser = getCachedUser();
-        var displayName = cachedUser && cachedUser.displayName ? cachedUser.displayName : _t('header.profile_loading');
+        var displayName = cachedUser && cachedUser.displayName ? cachedUser.displayName : _tf('header.profile_loading', '…');
         var avatarSeed = cachedUser && cachedUser.avatarSeed ? cachedUser.avatarSeed : '1.png';
         var avatarSrc = getAvatarUrl(avatarSeed);
         var hasBadge = Boolean(cachedUser && cachedUser.effectivePlan);
@@ -289,8 +293,12 @@
                 var newPlanText = normalized.effectivePlan === 'premium' ? 'Premium' : 'Free';
                 var isPremium = normalized.effectivePlan === 'premium';
 
-                if (name && normalized.displayName && name.textContent !== normalized.displayName) {
-                    name.textContent = normalized.displayName;
+                if (name) {
+                    if (normalized.displayName) {
+                        if (name.textContent !== normalized.displayName) name.textContent = normalized.displayName;
+                    } else {
+                        name.textContent = _tf('header.profile_fallback', 'Profile');
+                    }
                 }
                 if (planBadge) {
                     if (planBadge.hidden) planBadge.hidden = false;
@@ -303,10 +311,8 @@
             }
         } catch (_) {
             if (planBadge && !getCachedUser()) planBadge.hidden = true;
-            if (name && !name.textContent) {
-                name.textContent = (window.i18n && typeof window.i18n.wt === 'function')
-                    ? window.i18n.wt('header.profile_fallback', 'Profile')
-                    : 'Profile';
+            if (name && !getCachedUser()) {
+                name.textContent = _tf('header.profile_fallback', 'Profile');
             }
         }
     }

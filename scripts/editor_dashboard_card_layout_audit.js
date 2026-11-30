@@ -17,7 +17,7 @@ const EXPECTED_ACTION_COUNTS = {
   seq_clean: 4,
   image_draft: 4,
   error_draft: 4,
-  archived_draft: 2,
+  archived_draft: 4,
 };
 const TASKS = [
   { id: "seq_draft", name: "Группы и центры окостенения", type: "sequence_assembly" },
