@@ -336,37 +336,65 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
       },
     ];
 
-    it("does not replay entrance animation for cards already on screen", () => {
+    it("keeps unchanged cards mounted across a grid refresh", () => {
       dashboard.catalog = buildCatalog();
       dashboard.renderGrid();
       const grid = document.querySelector("main .grid");
+      const before = Object.fromEntries(
+        Array.from(grid.querySelectorAll(".task-card")).map((card) => [card.dataset.taskId, card])
+      );
       expect(grid.querySelectorAll(".task-card.animate-slide-up").length).toBe(3);
 
       dashboard.renderGrid();
-      expect(grid.querySelectorAll(".task-card").length).toBe(3);
-      expect(grid.querySelectorAll(".task-card.animate-slide-up").length).toBe(0);
+      const after = Object.fromEntries(
+        Array.from(grid.querySelectorAll(".task-card")).map((card) => [card.dataset.taskId, card])
+      );
+      expect(after["m1:top1:t1"]).toBe(before["m1:top1:t1"]);
+      expect(after["m1:top1:t2"]).toBe(before["m1:top1:t2"]);
+      expect(after["m1:top1:t3"]).toBe(before["m1:top1:t3"]);
     });
 
-    it("author note filter toggle keeps surviving cards static and animates only reappearing ones", () => {
+    it("preserves surviving cards and does not animate cards restored by a filter", () => {
       dashboard.catalog = buildCatalog();
       dashboard.renderGrid();
       const grid = document.querySelector("main .grid");
       const filterBtn = document.getElementById("editor-author-note-filter");
+      const before = Object.fromEntries(
+        Array.from(grid.querySelectorAll(".task-card")).map((card) => [card.dataset.taskId, card])
+      );
 
       filterBtn.click();
       const surviving = Array.from(grid.querySelectorAll(".task-card"));
       expect(surviving.length).toBe(2);
       surviving.forEach((card) => {
-        expect(card.classList.contains("animate-slide-up")).toBe(false);
+        expect(card).toBe(before[card.dataset.taskId]);
       });
 
       filterBtn.click();
       const byId = Object.fromEntries(
         Array.from(grid.querySelectorAll(".task-card")).map((card) => [card.dataset.taskId, card])
       );
-      expect(byId["m1:top1:t2"].classList.contains("animate-slide-up")).toBe(true);
-      expect(byId["m1:top1:t1"].classList.contains("animate-slide-up")).toBe(false);
-      expect(byId["m1:top1:t3"].classList.contains("animate-slide-up")).toBe(false);
+      expect(byId["m1:top1:t1"]).toBe(before["m1:top1:t1"]);
+      expect(byId["m1:top1:t3"]).toBe(before["m1:top1:t3"]);
+      expect(byId["m1:top1:t2"].classList.contains("animate-slide-up")).toBe(false);
+    });
+
+    it("reorders cards without replacing their DOM nodes", () => {
+      dashboard.catalog = buildCatalog();
+      dashboard.renderGrid();
+      const grid = document.querySelector("main .grid");
+      const before = Object.fromEntries(
+        Array.from(grid.querySelectorAll(".task-card")).map((card) => [card.dataset.taskId, card])
+      );
+
+      dashboard.currentSort = "alphabet";
+      dashboard.renderGrid();
+
+      const after = Array.from(grid.querySelectorAll(".task-card"));
+      expect(after.map((card) => card.dataset.taskId)).toEqual(["m1:top1:t1", "m1:top1:t3", "m1:top1:t2"]);
+      after.forEach((card) => {
+        expect(card).toBe(before[card.dataset.taskId]);
+      });
     });
 
     it("toggleSelectionMode reveals checkboxes in-place without re-render", () => {

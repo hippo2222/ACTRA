@@ -30,6 +30,7 @@ class EditorDashboard {
         this.showPremiumArchiveTasks = false;
         this.showAuthorNoteTasks = false;
         this.previewBannerSignature = null;
+        this.gridHasRendered = false;
         this.sortMenuOpen = false;
         this.boundSortOutsideHandler = null;
 
@@ -5822,18 +5823,18 @@ class EditorDashboard {
         }
         const tasksToRender = this.sortTasks(archiveFilteredTasks);
         const taskDraftIds = this.collectTaskDraftIds();
-        // Animate only cards new to the screen; re-rendering existing ones must not flicker.
-        const renderedTaskIds = new Set(
+        const existingCards = new Map(
             Array.from(gridContainer.querySelectorAll('article.editor-task-card[data-task-id]'))
-                .map((card) => card.dataset.taskId)
+                .map((card) => [card.dataset.taskId, card])
         );
-
-        gridContainer.innerHTML = '';
+        const animateEntrance = !this.gridHasRendered;
         if (addBtn) {
-            gridContainer.appendChild(addBtn);
+            gridContainer.prepend(addBtn);
         }
 
         if (!tasksToRender.length) {
+            existingCards.forEach((card) => card.remove());
+            gridContainer.querySelector('.editor-grid-empty-state')?.remove();
             const emptyCard = this.createEmptyStateCard(
                 this.showAuthorNoteTasks
                     ? wt('db.empty_author_notes', 'Нет заданий с заметками автора')
@@ -5843,6 +5844,7 @@ class EditorDashboard {
                     ? `${wt('db.k277', 'По запросу «')}${this.currentSearchQuery.trim()}» ${wt('db.k278', 'ничего не найдено')}`
                     : wt('db.k279', 'Задания не найдены')
             );
+            emptyCard.classList.add('editor-grid-empty-state');
             gridContainer.appendChild(emptyCard);
             this.syncAuthorNoteFilterUi();
             return;
@@ -5850,10 +5852,33 @@ class EditorDashboard {
 
         tasksToRender.forEach((task, index) => {
             const uniqueId = this.makeTaskUniqueId(task.moduleId, task.topicId, task.id);
-            const card = this.createTaskCard(task, {
-                hasDraft: taskDraftIds.has(uniqueId),
-                animateEntrance: !renderedTaskIds.has(uniqueId),
+            const hasDraft = taskDraftIds.has(uniqueId);
+            const signature = JSON.stringify({
+                task,
+                hasDraft,
+                premiumArchived: this.isTaskPremiumArchived(task),
+                isDark: this.isCurrentThemeDark(),
             });
+            let card = existingCards.get(uniqueId);
+
+            // Keep unchanged cards mounted. Moving an existing node preserves its
+            // focus, hover state, and in-flight animations while allowing sort order
+            // and filters to change without an empty intermediate grid frame.
+            if (!card || card._editorTaskRenderSignature !== signature) {
+                const replacement = this.createTaskCard(task, {
+                    hasDraft,
+                    animateEntrance: !card && animateEntrance,
+                });
+                replacement._editorTaskRenderSignature = signature;
+                if (card) {
+                    card.replaceWith(replacement);
+                }
+                card = replacement;
+            }
+            existingCards.delete(uniqueId);
+
+            card.removeAttribute('data-onboarding-target');
+            card.querySelector('[data-action="favorite-task"]')?.removeAttribute('data-onboarding-target');
             if (index < 2) {
                 card.setAttribute('data-onboarding-target', 'editor-existing-task-card');
                 if (index === 0) {
@@ -5862,6 +5887,9 @@ class EditorDashboard {
             }
             gridContainer.appendChild(card);
         });
+        existingCards.forEach((card) => card.remove());
+        gridContainer.querySelector('.editor-grid-empty-state')?.remove();
+        this.gridHasRendered = true;
         this.syncAuthorNoteFilterUi();
     }
 
