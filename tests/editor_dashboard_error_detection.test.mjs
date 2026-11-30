@@ -87,10 +87,10 @@ describe("EditorDashboard persisted sidebar state", () => {
         modules: ["module_error"],
         topics: ["module_error:topic_a"],
       },
-      lastView: {
-        moduleId: "module_error",
-        topicId: "topic_a",
-      },
+    }));
+    sessionStorage.setItem("editorDashboardLastView", JSON.stringify({
+      moduleId: "module_error",
+      topicId: "topic_a",
     }));
     setupDomSkeleton();
     window.dashboard = undefined;
@@ -102,11 +102,12 @@ describe("EditorDashboard persisted sidebar state", () => {
 
   afterEach(() => {
     localStorage.removeItem("editorDashboardState");
+    sessionStorage.removeItem("editorDashboardLastView");
     delete window.__EDITOR_DASHBOARD_SUPPRESS_IMPORT_MANAGER_WARNING__;
     vi.restoreAllMocks();
   });
 
-  it("restores lastView from localStorage when route params are absent", () => {
+  it("restores lastView from sessionStorage when route params are absent", () => {
     const dashboard = window.dashboard;
     expect(dashboard).toBeDefined();
     expect(dashboard.activeModuleId).toBe("module_error");
@@ -355,6 +356,7 @@ describe("EditorDashboard lastView topic persistence upon task editor return", (
     window.__EDITOR_DASHBOARD_SUPPRESS_IMPORT_MANAGER_WARNING__ = true;
     delete window.__EDITOR_ROUTE_STATE__;
     localStorage.clear();
+    sessionStorage.clear();
     setupDomSkeleton();
     window.dashboard = undefined;
   });
@@ -364,6 +366,7 @@ describe("EditorDashboard lastView topic persistence upon task editor return", (
     delete window.__EDITOR_DASHBOARD_SUPPRESS_IMPORT_MANAGER_WARNING__;
     delete window.navigateWithTransition;
     localStorage.clear();
+    sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -380,11 +383,12 @@ describe("EditorDashboard lastView topic persistence upon task editor return", (
 
     await dashboard.createNewTask("module_error", "topic_a", "Новое задание", "click");
 
-    const stored = JSON.parse(localStorage.getItem("editorDashboardState") || "{}");
-    expect(stored.lastView).toEqual({
+    const sessionView = JSON.parse(sessionStorage.getItem("editorDashboardLastView") || "null");
+    expect(sessionView).toEqual({
       moduleId: "module_error",
       topicId: "topic_a"
     });
+    const stored = JSON.parse(localStorage.getItem("editorDashboardState") || "{}");
     expect(stored.expanded.modules).toContain("module_error");
     expect(stored.expanded.topics).toContain("module_error:topic_a");
   });
@@ -400,11 +404,12 @@ describe("EditorDashboard lastView topic persistence upon task editor return", (
       metadata: { id: "t1", module: "module_error", topic: "topic_a" }
     });
 
-    const stored = JSON.parse(localStorage.getItem("editorDashboardState") || "{}");
-    expect(stored.lastView).toEqual({
+    const sessionView = JSON.parse(sessionStorage.getItem("editorDashboardLastView") || "null");
+    expect(sessionView).toEqual({
       moduleId: "module_error",
       topicId: "topic_a"
     });
+    const stored = JSON.parse(localStorage.getItem("editorDashboardState") || "{}");
     expect(stored.expanded.modules).toContain("module_error");
     expect(stored.expanded.topics).toContain("module_error:topic_a");
   });
@@ -415,10 +420,10 @@ describe("EditorDashboard lastView topic persistence upon task editor return", (
         modules: ["module_error"],
         topics: ["module_error:topic_a"],
       },
-      lastView: {
-        moduleId: "module_error",
-        topicId: "topic_a",
-      },
+    }));
+    sessionStorage.setItem("editorDashboardLastView", JSON.stringify({
+      moduleId: "module_error",
+      topicId: "topic_a",
     }));
 
     document.dispatchEvent(new Event("DOMContentLoaded"));
@@ -440,10 +445,10 @@ describe("EditorDashboard lastView topic persistence upon task editor return", (
         modules: ["module_error"],
         topics: ["module_error:topic_a"],
       },
-      lastView: {
-        moduleId: "module_error",
-        topicId: "topic_a",
-      },
+    }));
+    sessionStorage.setItem("editorDashboardLastView", JSON.stringify({
+      moduleId: "module_error",
+      topicId: "topic_a",
     }));
 
     document.dispatchEvent(new Event("DOMContentLoaded"));
@@ -459,10 +464,97 @@ describe("EditorDashboard lastView topic persistence upon task editor return", (
     expect(dashboard.activeModuleId).toBeNull();
     expect(dashboard.activeTopicId).toBeNull();
 
+    expect(sessionStorage.getItem("editorDashboardLastView")).toBeNull();
     const stored = JSON.parse(localStorage.getItem("editorDashboardState") || "{}");
-    expect(stored.lastView).toEqual({
-      moduleId: null,
-      topicId: null
+    expect(stored.lastView).toBeUndefined();
+  });
+
+  it("clears session lastView when the sidebar All Tasks button is clicked", async () => {
+    sessionStorage.setItem("editorDashboardLastView", JSON.stringify({
+      moduleId: "module_error",
+      topicId: "topic_a",
+    }));
+
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const dashboard = window.dashboard;
+    expect(dashboard.activeTopicId).toBe("topic_a");
+
+    document.querySelector("[data-all-tasks-button]").click();
+
+    expect(dashboard.activeModuleId).toBeNull();
+    expect(dashboard.activeTopicId).toBeNull();
+    expect(sessionStorage.getItem("editorDashboardLastView")).toBeNull();
+  });
+
+  it("opens module tasks when a sidebar module row is clicked", async () => {
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const dashboard = window.dashboard;
+    document.querySelector('[data-module-button="module_error"]').click();
+
+    expect(dashboard.activeModuleId).toBe("module_error");
+    expect(dashboard.activeTopicId).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem("editorDashboardLastView"))).toEqual({
+      moduleId: "module_error",
+      topicId: null,
     });
+  });
+
+  it("clears stale session lastView when the saved module no longer exists", async () => {
+    sessionStorage.setItem("editorDashboardLastView", JSON.stringify({
+      moduleId: "missing_module",
+      topicId: "missing_topic",
+    }));
+
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const dashboard = window.dashboard;
+    expect(dashboard.activeModuleId).toBeNull();
+    expect(dashboard.activeTopicId).toBeNull();
+    expect(sessionStorage.getItem("editorDashboardLastView")).toBeNull();
+  });
+
+  it("keeps session lastView during search and restores it when search is cleared", async () => {
+    sessionStorage.setItem("editorDashboardLastView", JSON.stringify({
+      moduleId: "module_error",
+      topicId: "topic_a",
+    }));
+
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const dashboard = window.dashboard;
+    dashboard.handleSearch("Обычное");
+
+    expect(dashboard.activeModuleId).toBeNull();
+    expect(dashboard.activeTopicId).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem("editorDashboardLastView"))).toEqual({
+      moduleId: "module_error",
+      topicId: "topic_a",
+    });
+
+    dashboard.handleSearch("");
+
+    expect(dashboard.activeModuleId).toBe("module_error");
+    expect(dashboard.activeTopicId).toBe("topic_a");
+  });
+
+  it("does not keep dead pendingNavigation or all-param restore branches in the boot script", () => {
+    const html = fs.readFileSync(path.resolve(process.cwd(), "frontend/Editor/Main_Dashboard.html"), "utf8");
+    expect(html).not.toContain("pendingNavigation");
+    expect(html).not.toContain("params.has('all')");
+    expect(html).toContain("sessionStorage.getItem('editorDashboardLastView')");
   });
 });

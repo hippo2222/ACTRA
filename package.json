@@ -44,6 +44,7 @@
     "verify:paddle-readiness": "node scripts/verify_paddle_readiness.js",
     "audit:test-editor:browser": "node scripts/test_editor_browser_audit.js",
     "audit:sequence-editor:browser": "node scripts/sequence_editor_browser_audit.js",
+    "audit:editor-dashboard:layout": "node scripts/editor_dashboard_card_layout_audit.js",
     "validate:themes": "node scripts/validate_theme_vars.js"
   },
   "keywords": [],

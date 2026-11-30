@@ -2453,12 +2453,10 @@ class BaseEditor {
         if (!effectiveModuleId && !effectiveTopicId) return;
 
         try {
-            const state = JSON.parse(localStorage.getItem('editorDashboardState') || '{}');
-            state.lastView = {
+            sessionStorage.setItem('editorDashboardLastView', JSON.stringify({
                 moduleId: effectiveModuleId || null,
                 topicId: effectiveTopicId || null
-            };
-            localStorage.setItem('editorDashboardState', JSON.stringify(state));
+            }));
         } catch (e) {
             console.warn('Failed to persist dashboard return state', e);
         }

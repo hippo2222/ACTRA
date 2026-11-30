@@ -98,16 +98,7 @@ class EditorDashboard {
             button.insertAdjacentHTML('beforeend', badgeMarkup);
         }
         button.addEventListener('click', () => {
-            this.activeModuleId = null;
-            this.activeTopicId = null;
-            this.currentSearchQuery = '';
-            const searchInput = document.querySelector('#editor-search-input');
-            if (searchInput) {
-                searchInput.value = '';
-            }
-            this.syncSidebarSelection();
-            this.updateUrlState();
-            this.renderGrid();
+            this.renderAllTasks();
         });
         return button;
     }
@@ -1309,14 +1300,42 @@ class EditorDashboard {
                 const state = JSON.parse(stored);
                 this.expandedState = state.expanded || { modules: [], topics: [] };
                 this.normalizeExpandedState();
-
-                // Return saved view for init
-                return state.lastView || null;
             }
         } catch (e) {
             console.warn('Failed to load dashboard state', e);
         }
-        return null;
+        return this.loadSessionLastView();
+    }
+
+    loadSessionLastView() {
+        try {
+            const stored = sessionStorage.getItem('editorDashboardLastView');
+            if (!stored) return null;
+            const view = JSON.parse(stored);
+            if (!view || typeof view !== 'object') return null;
+            return {
+                moduleId: view.moduleId || null,
+                topicId: view.topicId || null,
+            };
+        } catch (e) {
+            console.warn('Failed to load session last view', e);
+            return null;
+        }
+    }
+
+    saveSessionLastView(view) {
+        try {
+            if (view?.moduleId || view?.topicId) {
+                sessionStorage.setItem('editorDashboardLastView', JSON.stringify({
+                    moduleId: view.moduleId || null,
+                    topicId: view.topicId || null,
+                }));
+            } else {
+                sessionStorage.removeItem('editorDashboardLastView');
+            }
+        } catch (e) {
+            console.warn('Failed to save session last view', e);
+        }
     }
 
     getCurrentTheme() {
@@ -1347,20 +1366,17 @@ class EditorDashboard {
             const state = JSON.parse(localStorage.getItem('editorDashboardState') || '{}');
             this.normalizeExpandedState();
             state.expanded = this.expandedState;
-            if (this.activeModuleId || options.clearLastView) {
-                state.lastView = {
-                    moduleId: this.activeModuleId || null,
-                    topicId: this.activeTopicId || null
-                };
-            } else if (!state.lastView) {
-                state.lastView = {
-                    moduleId: null,
-                    topicId: null
-                };
-            }
+            delete state.lastView;
             localStorage.setItem('editorDashboardState', JSON.stringify(state));
         } catch (e) {
             console.warn('Failed to save dashboard state', e);
+        }
+
+        if (this.activeModuleId || options.clearLastView) {
+            this.saveSessionLastView({
+                moduleId: this.activeModuleId || null,
+                topicId: this.activeTopicId || null,
+            });
         }
     }
 
@@ -1531,6 +1547,7 @@ class EditorDashboard {
         if (!module) {
             this.activeModuleId = null;
             this.activeTopicId = null;
+            this.updateUrlState({ clearLastView: true });
             this.renderGrid();
             return;
         }
@@ -5901,7 +5918,7 @@ class EditorDashboard {
         const archiveItem = this.resolveTaskArchiveItem(task);
         const isPremiumArchived = Boolean(archiveItem);
         const animateEntrance = options.animateEntrance !== false;
-        const baseCardClasses = `group rounded-xl p-5 flex flex-col h-[200px] border transition-all hover:shadow-xl hover:translate-y-[-4px] relative ${animateEntrance ? 'animate-slide-up ' : ''}shadow-sm cursor-pointer task-card`;
+        const baseCardClasses = `group rounded-xl p-5 flex flex-col border transition-all hover:shadow-xl hover:translate-y-[-4px] relative ${animateEntrance ? 'animate-slide-up ' : ''}shadow-sm cursor-pointer task-card editor-task-card`;
         const cardTheme = 'bg-surface-2 border-border-subtle hover:border-primary';
         const hasDraft = Boolean(options.hasDraft);
         const isDraftOnly = Boolean(task.isDraftOnly);
@@ -5929,6 +5946,9 @@ class EditorDashboard {
         const createdLabel = this.escapeHtml(this.formatCreatedDate(task.created_at));
         const updatedLabel = task.updated_at ? this.escapeHtml(this.formatCreatedDate(task.updated_at)) : null;
         const safeTypeLabel = this.escapeHtml(typeLabel);
+        const safeDraftLabel = this.escapeHtml(wt('db.k038', 'Черновик'));
+        const safeErrorLabel = this.escapeHtml(wt('db.k392', 'Ошибки'));
+        const safeArchiveLabel = this.escapeHtml(wt('db.k394', 'Архив Premium'));
         const rawTaskName = task.name || task.id || wt('db.k282', 'Без названия');
         const rawFullName = task.full_name || rawTaskName;
         const displayTitle = (task.full_name && task.full_name.trim().length > rawTaskName.trim().length)
@@ -5958,52 +5978,24 @@ class EditorDashboard {
             : 'border border-warning-light bg-warning-lighter text-warning-darker';
 
         article.innerHTML = `
-            <div class="flex justify-between items-center mb-2.5 gap-2">
-                <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${typeClass}">
-                        ${safeTypeLabel}
-                    </span>
-                    ${hasDraft ? `<span class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${draftBadgeClass}">
-                        <span class="material-symbols-outlined leading-none" style="font-size: 14px;">edit_note</span>
-                        ${wt('db.k038', 'Черновик')}
-                    </span>` : ""}
-                    ${isErrorDetection ? `<span class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${errorBadgeClass}">
-                        <span class="material-symbols-outlined leading-none" style="font-size: 14px;">bug_report</span>
-                        ${wt('db.k392', 'Ошибки')}
-                    </span>` : ""}
-                    ${isPremiumArchived ? `<span class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${archiveBadgeClass}" title="${wt('db.k393', 'Архив Premium: редактирование и экспорт заблокированы до продления Premium')}">
-                        <span class="material-symbols-outlined leading-none" style="font-size: 14px;">inventory_2</span>
-                        ${wt('db.k394', 'Архив Premium')}
-                    </span>` : ""}
-                </div>
-                <div class="flex items-center gap-1 shrink-0">
-                    ${!isPremiumArchived ? `
-                        <button type="button" data-action="play-task"
-                            class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg text-text-secondary hover:text-primary hover:bg-primary-lighter transition-colors"
-                            title="${wt('db.k_play_task_title', 'Пройти задание (Тест-драйв)')}">
-                            <span class="material-symbols-outlined text-[17px]">play_arrow</span>
-                        </button>
-                        <button type="button" data-action="rename-task"
-                            class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg text-text-secondary hover:text-primary hover:bg-primary-lighter transition-colors"
-                            title="${wt('db.k395', 'Переименовать задание')}">
-                            <span class="material-symbols-outlined text-[15px]">edit</span>
-                        </button>
-                    ` : ''}
-                    <button type="button" data-action="favorite-task"
-                        class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg ${isFavorite ? 'text-warning-dark' : 'text-text-disabled'} hover:text-warning hover:bg-warning-lighter transition-colors"
-                        title="${isFavorite ? wt('db.k287', 'Удалить из избранного') : wt('db.k288', 'Добавить в избранное')}">
-                        <span class="material-symbols-outlined text-[17px]">${isFavorite ? 'star' : 'star_outline'}</span>
-                    </button>
-                    <div class="flex items-center transition-opacity duration-150 ${isSelected || this.selectionMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}">
-                        <div class="w-px h-3.5 bg-border-subtle mx-1"></div>
-                        <input type="checkbox" 
-                            class="w-4 h-4 text-primary rounded border-border-strong focus:ring-primary task-checkbox transition-transform hover:scale-110 cursor-pointer"
-                            ${isSelected ? 'checked' : ''}
-                        >
-                    </div>
-                </div>
+            <div class="editor-task-card-badges flex flex-wrap items-center gap-1.5 min-w-0">
+                <span class="editor-task-card-badge inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${typeClass}" title="${safeTypeLabel}">
+                    <span class="editor-task-card-badge-label">${safeTypeLabel}</span>
+                </span>
+                ${hasDraft ? `<span class="editor-task-card-badge inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${draftBadgeClass}" title="${safeDraftLabel}">
+                    <span class="material-symbols-outlined leading-none shrink-0" style="font-size: 14px;">edit_note</span>
+                    <span class="editor-task-card-badge-label">${safeDraftLabel}</span>
+                </span>` : ""}
+                ${isErrorDetection ? `<span class="editor-task-card-badge inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${errorBadgeClass}" title="${safeErrorLabel}">
+                    <span class="material-symbols-outlined leading-none shrink-0" style="font-size: 14px;">bug_report</span>
+                    <span class="editor-task-card-badge-label">${safeErrorLabel}</span>
+                </span>` : ""}
+                ${isPremiumArchived ? `<span class="editor-task-card-badge inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${archiveBadgeClass}" title="${wt('db.k393', 'Архив Premium: редактирование и экспорт заблокированы до продления Premium')}">
+                    <span class="material-symbols-outlined leading-none shrink-0" style="font-size: 14px;">inventory_2</span>
+                    <span class="editor-task-card-badge-label">${safeArchiveLabel}</span>
+                </span>` : ""}
             </div>
-            <div class="flex-1 min-w-0 flex flex-col justify-start">
+            <div class="editor-task-card-body flex-1 min-w-0 flex flex-col justify-start">
                 <div class="flex items-start gap-1.5 min-w-0">
                     ${hasAuthorNote ? `<span class="inline-flex items-center justify-center rounded-md size-5 text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 shrink-0 mt-0.5" title="${safeAuthorNoteTooltip}">
                         <span class="material-symbols-outlined leading-none" style="font-size: 14px; font-variation-settings: 'FILL' 1;">flag</span>
@@ -6011,13 +6003,43 @@ class EditorDashboard {
                     <h3 class="editor-task-card-title text-text-main text-[15px] font-semibold group-hover:text-primary transition-colors cursor-pointer leading-[1.38] min-w-0" title="${safeFullName}">${safeDisplayTitle}</h3>
                 </div>
             </div>
-            <div class="mt-auto pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2 text-[11px] text-text-secondary">
-                <div class="flex items-center gap-1 min-w-0 truncate" title="${safeModuleLabel} › ${safeTopicLabel}">
+            <div class="editor-task-card-footer mt-auto pt-2.5 border-t border-border-subtle text-[11px] text-text-secondary">
+                <div class="editor-task-card-meta flex items-center gap-1 min-w-0 truncate" title="${safeModuleLabel} › ${safeTopicLabel}">
                     <span class="truncate text-text-muted">${safeModuleLabel}</span>
-                    <span class="text-text-disabled shrink-0 font-bold">›</span>
+                    <span class="text-text-disabled shrink-0" aria-hidden="true">›</span>
                     <span class="truncate text-text-main font-medium">${safeTopicLabel}</span>
                 </div>
-                <span class="shrink-0 text-text-secondary tabular-nums" title="${wt('db.k285', 'Создано')} ${createdLabel}${updatedLabel && updatedLabel !== createdLabel ? ` ${wt('db.k390', '· Изм.')} ${updatedLabel}` : ''}">${updatedLabel && updatedLabel !== createdLabel ? `${wt('db.k390', '· Изм.')} ${updatedLabel}` : createdLabel}</span>
+                <span class="editor-task-card-date shrink-0 text-text-secondary tabular-nums" title="${wt('db.k285', 'Создано')} ${createdLabel}${updatedLabel && updatedLabel !== createdLabel ? ` ${wt('db.k390', '· Изм.')} ${updatedLabel}` : ''}">${updatedLabel && updatedLabel !== createdLabel ? `${wt('db.k390', '· Изм.')} ${updatedLabel}` : createdLabel}</span>
+                <div class="editor-task-card-actions flex items-center gap-1 shrink-0">
+                    ${!isPremiumArchived ? `
+                        <button type="button" data-action="play-task"
+                            class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg text-text-secondary hover:text-primary hover:bg-primary-lighter transition-colors"
+                            title="${wt('db.k_play_task_title', 'Пройти задание (Тест-драйв)')}"
+                            aria-label="${this.escapeHtml(wt('db.k_play_task_title', 'Пройти задание (Тест-драйв)'))}">
+                            <span class="material-symbols-outlined text-[17px]">play_arrow</span>
+                        </button>
+                        <button type="button" data-action="rename-task"
+                            class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg text-text-secondary hover:text-primary hover:bg-primary-lighter transition-colors"
+                            title="${wt('db.k395', 'Переименовать задание')}"
+                            aria-label="${this.escapeHtml(wt('db.k395', 'Переименовать задание'))}">
+                            <span class="material-symbols-outlined text-[15px]">edit</span>
+                        </button>
+                    ` : ''}
+                    <button type="button" data-action="favorite-task"
+                        class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-lg ${isFavorite ? 'text-warning-dark' : 'text-text-disabled'} hover:text-warning hover:bg-warning-lighter transition-colors"
+                        title="${isFavorite ? wt('db.k287', 'Удалить из избранного') : wt('db.k288', 'Добавить в избранное')}"
+                        aria-label="${this.escapeHtml(isFavorite ? wt('db.k287', 'Удалить из избранного') : wt('db.k288', 'Добавить в избранное'))}">
+                        <span class="material-symbols-outlined text-[17px]">${isFavorite ? 'star' : 'star_outline'}</span>
+                    </button>
+                    <div class="editor-task-card-selection flex items-center transition-opacity duration-150 ${isSelected || this.selectionMode ? 'editor-task-card-selection--visible' : ''}">
+                        <div class="w-px h-3.5 bg-border-subtle mx-1"></div>
+                        <input type="checkbox" 
+                            class="w-4 h-4 text-primary rounded border-border-strong focus:ring-primary task-checkbox transition-transform hover:scale-110 cursor-pointer"
+                            aria-label="${this.escapeHtml(wt('create.select_task', 'Выбрать задание'))}"
+                            ${isSelected ? 'checked' : ''}
+                        >
+                    </div>
+                </div>
             </div>
         `;
 
@@ -6132,11 +6154,16 @@ class EditorDashboard {
         this.currentSearchQuery = normalized;
 
         if (!normalized) {
-            this.activeModuleId = null;
-            this.activeTopicId = null;
-            this.syncSidebarSelection();
-            this.updateHeaderBreadcrumbs();
-            this.renderGrid();
+            const lastView = this.loadSessionLastView();
+            if (lastView?.moduleId) {
+                this.pendingInitialView = {
+                    moduleId: lastView.moduleId,
+                    topicId: lastView.topicId || null,
+                };
+                this.applyPendingInitialView();
+            } else {
+                this.renderAllTasks();
+            }
             return;
         }
 
@@ -6160,6 +6187,7 @@ class EditorDashboard {
         this.activeTopicId = null;
         this.syncSidebarSelection();
         this.updateHeaderBreadcrumbs(); // Call breadcrumbs update
+        this.updateUrlState();
         this.renderGrid(matches);
     }
 
@@ -6167,6 +6195,10 @@ class EditorDashboard {
         this.activeModuleId = null;
         this.activeTopicId = null;
         this.currentSearchQuery = ''; // Clear search query when viewing all tasks
+        const searchInput = document.querySelector('#editor-search-input');
+        if (searchInput) {
+            searchInput.value = '';
+        }
         this.syncSidebarSelection();
         this.updateHeaderBreadcrumbs();
         this.updateUrlState({ clearLastView: true });
@@ -7245,7 +7277,7 @@ class EditorDashboard {
 
         button.addEventListener('click', (e) => {
             e.stopPropagation();
-            toggleChildren();
+            this.renderModuleTopics(module.id);
         });
 
         // Add "New Topic" button at the bottom of children
