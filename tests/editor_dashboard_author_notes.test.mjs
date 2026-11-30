@@ -194,7 +194,7 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
   });
 
   describe("Filtering tasks by author note", () => {
-    it("filters grid to only tasks with author notes when filter is active", () => {
+    it("filters grid to only tasks with author notes when filter is active", async () => {
       const tasks = [
         {
           id: "t1",
@@ -256,8 +256,12 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
       expect(filterBtn.getAttribute("aria-pressed")).toBe("true");
 
       // Grid now contains only 2 tasks
-      const filteredCards = grid.querySelectorAll(".task-card");
-      expect(filteredCards.length).toBe(2);
+      const visibleCards = Array.from(grid.querySelectorAll(".task-card")).filter(
+        (card) => !card.classList.contains("editor-task-card--filtering-out")
+      );
+      expect(visibleCards).toHaveLength(2);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(grid.querySelectorAll(".task-card")).toHaveLength(2);
 
       // Toggle filter off
       filterBtn.click();
@@ -354,7 +358,7 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
       expect(after["m1:top1:t3"]).toBe(before["m1:top1:t3"]);
     });
 
-    it("preserves surviving cards and does not animate cards restored by a filter", () => {
+    it("preserves surviving cards and animates cards restored by a filter", async () => {
       dashboard.catalog = buildCatalog();
       dashboard.renderGrid();
       const grid = document.querySelector("main .grid");
@@ -365,10 +369,13 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
 
       filterBtn.click();
       const surviving = Array.from(grid.querySelectorAll(".task-card"));
-      expect(surviving.length).toBe(2);
-      surviving.forEach((card) => {
+      const visible = surviving.filter((card) => !card.classList.contains("editor-task-card--filtering-out"));
+      expect(visible.length).toBe(2);
+      visible.forEach((card) => {
         expect(card).toBe(before[card.dataset.taskId]);
       });
+
+      await new Promise((resolve) => setTimeout(resolve, 200));
 
       filterBtn.click();
       const byId = Object.fromEntries(
@@ -376,7 +383,33 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
       );
       expect(byId["m1:top1:t1"]).toBe(before["m1:top1:t1"]);
       expect(byId["m1:top1:t3"]).toBe(before["m1:top1:t3"]);
-      expect(byId["m1:top1:t2"].classList.contains("animate-slide-up")).toBe(false);
+      expect(byId["m1:top1:t2"].classList.contains("animate-slide-up")).toBe(true);
+    });
+
+    it("keeps the breadcrumbs mounted when the author-note filter changes", () => {
+      dashboard.catalog = buildCatalog();
+      dashboard.renderTopicTasks("m1", "top1");
+      const nav = document.getElementById("header-breadcrumbs");
+      const before = Array.from(nav.children);
+
+      document.getElementById("editor-author-note-filter").click();
+
+      expect(Array.from(nav.children)).toEqual(before);
+    });
+
+    it("hides the create-task card in an empty author-note result", () => {
+      dashboard.catalog = [
+        {
+          id: "m1",
+          name: "Module 1",
+          topics: [{ id: "top1", name: "Topic 1", tasks: [{ id: "t1", name: "Clean task", type: "test" }] }],
+        },
+      ];
+      dashboard.showAuthorNoteTasks = true;
+      dashboard.renderGrid();
+
+      expect(document.querySelector('[data-role="create-task-card"]').hidden).toBe(true);
+      expect(document.querySelector(".editor-grid-empty-state")).not.toBeNull();
     });
 
     it("reorders cards without replacing their DOM nodes", () => {

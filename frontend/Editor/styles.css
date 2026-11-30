@@ -117,6 +117,18 @@ body {
     animation: slideUp var(--transition-normal);
 }
 
+@keyframes taskCardFilterOut {
+    to {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.98);
+    }
+}
+
+.editor-task-card--filtering-out {
+    animation: taskCardFilterOut 180ms ease-in forwards;
+    pointer-events: none;
+}
+
 /* Modal spring in — Apple-style critically-damped */
 .animate-scale-in {
     animation: scaleIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;

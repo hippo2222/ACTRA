@@ -31,6 +31,9 @@ class EditorDashboard {
         this.showAuthorNoteTasks = false;
         this.previewBannerSignature = null;
         this.gridHasRendered = false;
+        this.gridRenderVersion = 0;
+        this.pendingGridFilterAnimation = false;
+        this.breadcrumbSignature = null;
         this.sortMenuOpen = false;
         this.boundSortOutsideHandler = null;
 
@@ -1638,6 +1641,7 @@ class EditorDashboard {
         if (authorNoteFilter) {
             authorNoteFilter.addEventListener('click', () => {
                 this.showAuthorNoteTasks = !this.showAuthorNoteTasks;
+                this.pendingGridFilterAnimation = true;
                 this.selectedTasks.clear();
                 this.lastSelectedTaskId = null;
                 this.updateActionBar();
@@ -1949,6 +1953,21 @@ class EditorDashboard {
         const nav = document.querySelector('#header-breadcrumbs');
         if (!nav) return;
 
+        const module = this.catalog.find(m => m.id === this.activeModuleId);
+        const moduleName = module ? (module.name || module.id) : this.activeModuleId;
+        const topic = (module?.topics || []).find(t => t.id === this.activeTopicId);
+        const topicName = topic ? (topic.name || topic.id) : this.activeTopicId;
+        const taskCount = (topic?.tasks || []).length;
+        const signature = JSON.stringify({
+            moduleId: this.activeModuleId,
+            moduleName,
+            topicId: this.activeTopicId,
+            topicName,
+            taskCount,
+        });
+        if (signature === this.breadcrumbSignature) return;
+        this.breadcrumbSignature = signature;
+
         nav.innerHTML = '';
 
         // Root Level
@@ -1965,8 +1984,6 @@ class EditorDashboard {
             separator1.textContent = '›';
             nav.appendChild(separator1);
 
-            const module = this.catalog.find(m => m.id === this.activeModuleId);
-            const moduleName = module ? (module.name || module.id) : this.activeModuleId;
             const moduleSpan = document.createElement('span');
             moduleSpan.className = 'editor-breadcrumb-link truncate anim-scale-in';
             moduleSpan.textContent = moduleName;
@@ -1980,11 +1997,6 @@ class EditorDashboard {
                 separator2.className = 'editor-breadcrumb-separator shrink-0 anim-scale-in';
                 separator2.textContent = '›';
                 nav.appendChild(separator2);
-
-                const topic = (module?.topics || []).find(t => t.id === this.activeTopicId);
-                const topicName = topic ? (topic.name || topic.id) : this.activeTopicId;
-                const topicTasks = (topic?.tasks || []);
-                const taskCount = topicTasks.length;
 
                 const topicSpan = document.createElement('span');
                 topicSpan.className = 'editor-breadcrumb-current truncate anim-scale-in';
@@ -5812,6 +5824,9 @@ class EditorDashboard {
         const gridContainer = document.querySelector('main .grid');
         if (!gridContainer) return;
 
+        const renderVersion = ++this.gridRenderVersion;
+        const animateFilter = this.pendingGridFilterAnimation;
+        this.pendingGridFilterAnimation = false;
         const addBtn = document.querySelector('[data-role="create-task-card"]');
         const isFiltered = Array.isArray(tasks);
         const sourceTasks = tasks ?? this.collectAllTasks();
@@ -5828,12 +5843,28 @@ class EditorDashboard {
                 .map((card) => [card.dataset.taskId, card])
         );
         const animateEntrance = !this.gridHasRendered;
+        const removeCard = (card) => {
+            if (!animateFilter) {
+                card.remove();
+                return;
+            }
+            card.classList.add('editor-task-card--filtering-out');
+            window.setTimeout(() => {
+                if (this.gridRenderVersion === renderVersion
+                    && card.classList.contains('editor-task-card--filtering-out')) {
+                    card.remove();
+                }
+            }, 180);
+        };
+        if (addBtn) {
+            addBtn.hidden = this.showAuthorNoteTasks && !tasksToRender.length;
+        }
         if (addBtn) {
             gridContainer.prepend(addBtn);
         }
 
         if (!tasksToRender.length) {
-            existingCards.forEach((card) => card.remove());
+            existingCards.forEach(removeCard);
             gridContainer.querySelector('.editor-grid-empty-state')?.remove();
             const emptyCard = this.createEmptyStateCard(
                 this.showAuthorNoteTasks
@@ -5867,7 +5898,7 @@ class EditorDashboard {
             if (!card || card._editorTaskRenderSignature !== signature) {
                 const replacement = this.createTaskCard(task, {
                     hasDraft,
-                    animateEntrance: !card && animateEntrance,
+                    animateEntrance: !card && (animateEntrance || animateFilter),
                 });
                 replacement._editorTaskRenderSignature = signature;
                 if (card) {
@@ -5876,6 +5907,7 @@ class EditorDashboard {
                 card = replacement;
             }
             existingCards.delete(uniqueId);
+            card.classList.remove('editor-task-card--filtering-out');
 
             card.removeAttribute('data-onboarding-target');
             card.querySelector('[data-action="favorite-task"]')?.removeAttribute('data-onboarding-target');
@@ -5887,7 +5919,7 @@ class EditorDashboard {
             }
             gridContainer.appendChild(card);
         });
-        existingCards.forEach((card) => card.remove());
+        existingCards.forEach(removeCard);
         gridContainer.querySelector('.editor-grid-empty-state')?.remove();
         this.gridHasRendered = true;
         this.syncAuthorNoteFilterUi();
