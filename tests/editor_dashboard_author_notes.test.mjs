@@ -515,6 +515,36 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
     });
   });
 
+  describe("Sidebar module and topic actions", () => {
+    it("starts module rename without opening the module view", () => {
+      const module = { id: "m1", name: "Module 1", topics: [] };
+      dashboard.catalog = [module];
+      const moduleEl = dashboard.createModuleElement(module);
+      document.body.appendChild(moduleEl);
+      const openSpy = vi.spyOn(dashboard, "renderModuleTopics");
+
+      const action = moduleEl.querySelector('[data-action="rename-module"]');
+      expect(action.classList.contains("editor-sidebar-tree-icon-button")).toBe(true);
+      action.click();
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(moduleEl.querySelector('input[type="text"]')).not.toBeNull();
+    });
+
+    it("starts topic rename without opening the topic view", () => {
+      const module = { id: "m1", name: "Module 1", topics: [{ id: "t1", name: "Topic 1", tasks: [] }] };
+      dashboard.catalog = [module];
+      const topicEl = dashboard.createTopicElement(module.topics[0], module.id);
+      document.body.appendChild(topicEl);
+      const openSpy = vi.spyOn(dashboard, "renderTopicTasks");
+
+      topicEl.querySelector('[data-action="rename-topic"]').click();
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(topicEl.querySelector('input[type="text"]')).not.toBeNull();
+    });
+  });
+
   describe("Archived card actions and sidebar label wrapping", () => {
     const buildCatalog = () => [
       {

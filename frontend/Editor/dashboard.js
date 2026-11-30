@@ -7303,16 +7303,32 @@ class EditorDashboard {
             <span class="editor-sidebar-tree-label text-sm font-medium flex-1" title="${this.escapeHtml(module.name || module.id)}">${this.escapeHtml(module.name || module.id)}</span>
             <div class="editor-sidebar-tree-actions h-full">
                 <div class="editor-sidebar-tree-hover-actions">
-                    <span class="material-symbols-outlined text-[16px] text-text-disabled hover:text-primary transition-colors p-0.5 rounded hover:bg-primary-lighter"
-                          onclick="dashboard.startRenameModule('${module.id}'); event.stopPropagation();"
-                          title="${wt('db.k307', 'Переименовать модуль')}">edit</span>
-                    <span class="material-symbols-outlined text-[16px] text-text-disabled hover:text-error transition-colors p-0.5 rounded hover:bg-error-lighter"
-                          onclick="dashboard.deleteModule('${module.id}'); event.stopPropagation();"
-                          title="${wt('db.k308', 'Удалить модуль')}">delete</span>
+                    <span class="editor-sidebar-tree-icon-button text-text-disabled hover:text-primary hover:bg-primary-lighter rounded transition-colors"
+                          data-action="rename-module" role="button" tabindex="0"
+                          aria-label="${wt('db.k307', 'Переименовать модуль')}" title="${wt('db.k307', 'Переименовать модуль')}"><span class="material-symbols-outlined">edit</span></span>
+                    <span class="editor-sidebar-tree-icon-button text-text-disabled hover:text-error hover:bg-error-lighter rounded transition-colors"
+                          data-action="delete-module" role="button" tabindex="0"
+                          aria-label="${wt('db.k308', 'Удалить модуль')}" title="${wt('db.k308', 'Удалить модуль')}"><span class="material-symbols-outlined">delete</span></span>
                 </div>
                 <span class="material-symbols-outlined text-[16px] p-0.5 transition-transform" data-role="toggle">expand_more</span>
             </div>
         `;
+
+        const bindAction = (selector, handler) => {
+            const action = button.querySelector(selector);
+            if (!action) return;
+            const activate = (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                handler();
+            };
+            action.addEventListener('click', activate);
+            action.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' || event.key === ' ') activate(event);
+            });
+        };
+        bindAction('[data-action="rename-module"]', () => this.startRenameModule(module.id));
+        bindAction('[data-action="delete-module"]', () => this.deleteModule(module.id));
 
         const childrenContainer = document.createElement('div');
         // Check if expanded
@@ -7406,16 +7422,31 @@ class EditorDashboard {
             ${theoryBadge}
             <div class="editor-sidebar-tree-actions h-full">
                 <div class="editor-sidebar-tree-hover-actions">
-                    <span class="material-symbols-outlined text-[16px] text-text-disabled hover:text-primary transition-colors p-0.5 rounded hover:bg-primary-lighter"
-                          onclick="dashboard.startRenameTopic('${moduleId}', '${topic.id}'); event.stopPropagation();"
-                          title="${wt('db.k311', 'Переименовать тему')}">edit</span>
-                    <span class="material-symbols-outlined text-[16px] text-text-disabled hover:text-error transition-colors p-0.5 rounded hover:bg-error-lighter"
-                          onclick="dashboard.deleteTopic('${moduleId}', '${topic.id}'); event.stopPropagation();"
-                          title="${wt('db.k312', 'Удалить тему')}">delete</span>
+                    <span class="editor-sidebar-tree-icon-button text-text-disabled hover:text-primary hover:bg-primary-lighter rounded transition-colors"
+                          data-action="rename-topic" role="button" tabindex="0"
+                          aria-label="${wt('db.k311', 'Переименовать тему')}" title="${wt('db.k311', 'Переименовать тему')}"><span class="material-symbols-outlined">edit</span></span>
+                    <span class="editor-sidebar-tree-icon-button text-text-disabled hover:text-error hover:bg-error-lighter rounded transition-colors"
+                          data-action="delete-topic" role="button" tabindex="0"
+                          aria-label="${wt('db.k312', 'Удалить тему')}" title="${wt('db.k312', 'Удалить тему')}"><span class="material-symbols-outlined">delete</span></span>
                 </div>
                 <span class="material-symbols-outlined text-[16px] p-0.5 transition-transform" data-role="toggle">expand_more</span>
             </div>
         `;
+        const bindAction = (selector, handler) => {
+            const action = button.querySelector(selector);
+            if (!action) return;
+            const activate = (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                handler();
+            };
+            action.addEventListener('click', activate);
+            action.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' || event.key === ' ') activate(event);
+            });
+        };
+        bindAction('[data-action="rename-topic"]', () => this.startRenameTopic(moduleId, topic.id));
+        bindAction('[data-action="delete-topic"]', () => this.deleteTopic(moduleId, topic.id));
         const actionsGroup = button.querySelector('.editor-sidebar-tree-hover-actions');
         if (actionsGroup) {
             const syncTheoryAction = document.createElement('span');
@@ -8609,6 +8640,65 @@ class EditorDashboard {
                 next: wt('db.k369', 'Проверьте соединение и обновите страницу.'),
             });
         }
+    }
+
+    startRenameModule(moduleId) {
+        const module = this.catalog.find((item) => item.id === moduleId);
+        const button = document.querySelector(`[data-module-button="${moduleId}"]`);
+        const label = button?.querySelector('.editor-sidebar-tree-label');
+        if (!module || !label) return;
+
+        const currentName = (module.name || module.id || '').trim();
+        this._startInlineRename(label, currentName, async (newName) => {
+            if (!newName || newName === currentName) return;
+            try {
+                const response = await fetch('/api/editor/module/rename', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ module_id: moduleId, name: newName }),
+                });
+                const data = await response.json();
+                if (!data.ok) throw new Error(data.error || 'rename_failed');
+                await this.loadCatalog();
+                this.renderSidebar();
+                this.refreshCurrentView();
+            } catch (error) {
+                console.error('Rename module failed:', error);
+                label.textContent = currentName;
+                label.title = currentName;
+                window.NotificationUI?.toast?.(wt('db.k398', 'Не удалось переименовать задание'), false, 4000);
+            }
+        });
+    }
+
+    startRenameTopic(moduleId, topicId) {
+        const module = this.catalog.find((item) => item.id === moduleId);
+        const topic = module?.topics?.find((item) => item.id === topicId);
+        const button = document.querySelector(`[data-topic="${moduleId}:${topicId}"] [data-topic-button="${topicId}"]`);
+        const label = button?.querySelector('.editor-sidebar-tree-label');
+        if (!topic || !label) return;
+
+        const currentName = (topic.name || topic.id || '').trim();
+        this._startInlineRename(label, currentName, async (newName) => {
+            if (!newName || newName === currentName) return;
+            try {
+                const response = await fetch('/api/editor/topic/rename', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ module_id: moduleId, topic_id: topicId, name: newName }),
+                });
+                const data = await response.json();
+                if (!data.ok) throw new Error(data.error || 'rename_failed');
+                await this.loadCatalog();
+                this.renderSidebar();
+                this.refreshCurrentView();
+            } catch (error) {
+                console.error('Rename topic failed:', error);
+                label.textContent = currentName;
+                label.title = currentName;
+                window.NotificationUI?.toast?.(wt('db.k398', 'Не удалось переименовать задание'), false, 4000);
+            }
+        });
     }
 
     startRenameTask(task, titleElement) {
