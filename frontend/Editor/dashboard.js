@@ -1608,7 +1608,11 @@ class EditorDashboard {
 
     setupEventListeners() {
         this.setupMarqueeController();
-        const addBtn = document.querySelector('[data-role="create-task-card"]');
+        const addBtn = this.createTaskCardButton
+            || document.querySelector('[data-role="create-task-card"]');
+        if (addBtn) {
+            this.createTaskCardButton = addBtn;
+        }
         if (addBtn) {
             addBtn.addEventListener('click', () => {
                 this.showCreateTaskModal();
@@ -5856,27 +5860,35 @@ class EditorDashboard {
                 }
             }, 180);
         };
-        if (addBtn) {
-            addBtn.hidden = this.showAuthorNoteTasks && !tasksToRender.length;
-        }
-        if (addBtn) {
+        const hideCreateButton = this.showAuthorNoteTasks && !tasksToRender.length;
+        if (addBtn && hideCreateButton) {
+            addBtn.remove();
+        } else if (addBtn) {
             gridContainer.prepend(addBtn);
         }
 
         if (!tasksToRender.length) {
             existingCards.forEach(removeCard);
-            gridContainer.querySelector('.editor-grid-empty-state')?.remove();
-            const emptyCard = this.createEmptyStateCard(
-                this.showAuthorNoteTasks
-                    ? wt('db.empty_author_notes', 'Нет заданий с заметками автора')
-                    : this.showPremiumArchiveTasks
-                    ? wt('db.k276', 'В архиве Premium нет заданий для текущего раздела')
-                    : isFiltered && this.currentSearchQuery
-                    ? `${wt('db.k277', 'По запросу «')}${this.currentSearchQuery.trim()}» ${wt('db.k278', 'ничего не найдено')}`
-                    : wt('db.k279', 'Задания не найдены')
-            );
-            emptyCard.classList.add('editor-grid-empty-state');
-            gridContainer.appendChild(emptyCard);
+            const renderEmptyState = () => {
+                if (this.gridRenderVersion !== renderVersion) return;
+                gridContainer.querySelector('.editor-grid-empty-state')?.remove();
+                const emptyCard = this.createEmptyStateCard(
+                    this.showAuthorNoteTasks
+                        ? wt('db.empty_author_notes', 'Нет заданий с заметками автора')
+                        : this.showPremiumArchiveTasks
+                        ? wt('db.k276', 'В архиве Premium нет заданий для текущего раздела')
+                        : isFiltered && this.currentSearchQuery
+                        ? `${wt('db.k277', 'По запросу «')}${this.currentSearchQuery.trim()}» ${wt('db.k278', 'ничего не найдено')}`
+                        : wt('db.k279', 'Задания не найдены')
+                );
+                emptyCard.classList.add('editor-grid-empty-state');
+                gridContainer.appendChild(emptyCard);
+            };
+            if (animateFilter && existingCards.size) {
+                window.setTimeout(renderEmptyState, 190);
+            } else {
+                renderEmptyState();
+            }
             this.syncAuthorNoteFilterUi();
             return;
         }

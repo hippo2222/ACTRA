@@ -295,11 +295,13 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
       ];
 
       dashboard.showAuthorNoteTasks = true;
+      const createTaskCard = document.querySelector('[data-role="create-task-card"]');
       dashboard.renderGrid();
 
       const grid = document.querySelector("main .grid");
       expect(grid.querySelectorAll(".task-card").length).toBe(0);
       expect(grid.textContent).toContain("Нет заданий с заметками автора");
+      expect(grid.contains(createTaskCard)).toBe(false);
     });
   });
 
@@ -397,7 +399,7 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
       expect(Array.from(nav.children)).toEqual(before);
     });
 
-    it("hides the create-task card in an empty author-note result", () => {
+    it("waits for cards to leave before showing an empty author-note result", async () => {
       dashboard.catalog = [
         {
           id: "m1",
@@ -405,11 +407,17 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
           topics: [{ id: "top1", name: "Topic 1", tasks: [{ id: "t1", name: "Clean task", type: "test" }] }],
         },
       ];
-      dashboard.showAuthorNoteTasks = true;
       dashboard.renderGrid();
+      const grid = document.querySelector("main .grid");
+      const createTaskCard = document.querySelector('[data-role="create-task-card"]');
 
-      expect(document.querySelector('[data-role="create-task-card"]').hidden).toBe(true);
-      expect(document.querySelector(".editor-grid-empty-state")).not.toBeNull();
+      document.getElementById("editor-author-note-filter").click();
+
+      expect(grid.querySelector(".editor-grid-empty-state")).toBeNull();
+      expect(grid.contains(createTaskCard)).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 210));
+      expect(grid.querySelector(".editor-grid-empty-state")).not.toBeNull();
+      expect(grid.querySelectorAll(".task-card")).toHaveLength(0);
     });
 
     it("reorders cards without replacing their DOM nodes", () => {
