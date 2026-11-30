@@ -217,11 +217,11 @@ describe('Dashboard Task Duplication UI', () => {
         );
     });
 
-    it('cancelSelection and toggleSelectionMode refresh current view instead of forcing renderGrid', () => {
+    it('cancelSelection and toggleSelectionMode update selection in-place without re-render', () => {
         const dashboardJs = loadScript('frontend/Editor/dashboard.js');
         const mSelection = dashboardJs.slice(
             dashboardJs.indexOf('toggleSelectionMode() {'),
-            dashboardJs.indexOf('handleTaskSelection(uniqueId, isSelected, isShiftClick) {')
+            dashboardJs.indexOf('_selectRange(startId, endId, select) {')
         );
         dom.window.eval(`
             class TestDashboard {
@@ -239,17 +239,21 @@ describe('Dashboard Task Duplication UI', () => {
 
         inst.selectionMode = true;
         inst.toggleSelectionMode();
-        expect(inst.refreshCurrentView).toHaveBeenCalled();
-        expect(inst.renderGrid).not.toHaveBeenCalled();
-
-        inst.refreshCurrentView.mockClear();
-        inst.cancelSelection();
-        expect(inst.refreshCurrentView).toHaveBeenCalled();
-        expect(inst.renderGrid).not.toHaveBeenCalled();
-
-        inst.refreshCurrentView.mockClear();
-        inst.cancelSelection({ rerender: false });
+        expect(inst.selectionMode).toBe(false);
         expect(inst.refreshCurrentView).not.toHaveBeenCalled();
+        expect(inst.renderGrid).not.toHaveBeenCalled();
+
+        inst.selectionMode = false;
+        inst.toggleSelectionMode();
+        expect(inst.selectionMode).toBe(true);
+        expect(inst.refreshCurrentView).not.toHaveBeenCalled();
+        expect(inst.renderGrid).not.toHaveBeenCalled();
+
+        inst.cancelSelection();
+        expect(inst.selectionMode).toBe(false);
+        expect(inst.selectedTasks.size).toBe(0);
+        expect(inst.refreshCurrentView).not.toHaveBeenCalled();
+        expect(inst.renderGrid).not.toHaveBeenCalled();
     });
 
     it('duplicateSelectedTasks preserves activeModuleId and activeTopicId without intermediate render', async () => {
@@ -286,7 +290,7 @@ describe('Dashboard Task Duplication UI', () => {
 
         await inst.duplicateSelectedTasks();
 
-        expect(inst.cancelSelection).toHaveBeenCalledWith({ rerender: false });
+        expect(inst.cancelSelection).toHaveBeenCalledWith();
         expect(inst.activeModuleId).toBe('mod_xray');
         expect(inst.activeTopicId).toBe('top_chest');
         expect(inst.renderSidebar).toHaveBeenCalled();

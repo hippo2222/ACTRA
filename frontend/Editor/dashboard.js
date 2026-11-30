@@ -29,6 +29,7 @@ class EditorDashboard {
         this.currentSort = 'date';
         this.showPremiumArchiveTasks = false;
         this.showAuthorNoteTasks = false;
+        this.previewBannerSignature = null;
         this.sortMenuOpen = false;
         this.boundSortOutsideHandler = null;
 
@@ -1350,10 +1351,6 @@ class EditorDashboard {
         const observer = new MutationObserver((mutations) => {
             mutations.forEach((mutation) => {
                 if (mutation.attributeName === 'data-theme') {
-                    // Re-render grid to update badge contrast
-                    // We only re-render if we are currently viewing the grid
-                    this.renderGrid(this.currentTasks); // Optimization: keep current tasks if possible, but renderGrid usually takes all tasks or filtered. 
-                    // Since we don't store "currentTasks" explicitly for re-render in that way, we can call refreshCurrentView
                     this.refreshCurrentView();
                 }
             });
@@ -5825,6 +5822,11 @@ class EditorDashboard {
         }
         const tasksToRender = this.sortTasks(archiveFilteredTasks);
         const taskDraftIds = this.collectTaskDraftIds();
+        // Animate only cards new to the screen; re-rendering existing ones must not flicker.
+        const renderedTaskIds = new Set(
+            Array.from(gridContainer.querySelectorAll('article.editor-task-card[data-task-id]'))
+                .map((card) => card.dataset.taskId)
+        );
 
         gridContainer.innerHTML = '';
         if (addBtn) {
@@ -5850,6 +5852,7 @@ class EditorDashboard {
             const uniqueId = this.makeTaskUniqueId(task.moduleId, task.topicId, task.id);
             const card = this.createTaskCard(task, {
                 hasDraft: taskDraftIds.has(uniqueId),
+                animateEntrance: !renderedTaskIds.has(uniqueId),
             });
             if (index < 2) {
                 card.setAttribute('data-onboarding-target', 'editor-existing-task-card');
@@ -6379,10 +6382,10 @@ class EditorDashboard {
         }
 
         this.updateActionBar();
-        this.refreshCurrentView(); // Re-render current view to update UI state
+        this.syncSelectionVisibility();
     }
 
-    cancelSelection({ rerender = true } = {}) {
+    cancelSelection() {
         this.selectionMode = false;
         this.selectedTasks.clear();
         this.lastSelectedTaskId = null;
@@ -6394,27 +6397,7 @@ class EditorDashboard {
             btn.classList.remove('text-primary', 'bg-primary-lighter');
         }
 
-        // Update cards in-place without wiping DOM
-        const grid = document.querySelector('main .grid') || document.getElementById('editor-grid');
-        if (grid) {
-            grid.querySelectorAll('.task-card').forEach(card => {
-                const cb = card.querySelector('input[type="checkbox"]');
-                if (cb) cb.checked = false;
-                const wrap = cb?.parentElement;
-                if (wrap) {
-                    wrap.className = 'hidden group-hover:block';
-                }
-                card.classList.remove('border-primary', 'ring-2', 'ring-primary', 'bg-bg-hover');
-                const isPremiumArchived = card.dataset.premiumArchived === '1';
-                if (!isPremiumArchived) {
-                    card.classList.add('bg-surface-2', 'border-border-subtle', 'hover:border-primary');
-                }
-            });
-        }
-
-        if (rerender) {
-            this.refreshCurrentView();
-        }
+        this.syncSelectionVisibility();
     }
 
     handleTaskSelection(uniqueId, isSelected, isShiftClick) {
@@ -6439,14 +6422,22 @@ class EditorDashboard {
         }
 
         this.updateActionBar();
+        this.syncSelectionVisibility();
+    }
 
-        // Visual update without full re-render for performance
-        const card = document.querySelector(`article[data-task-id="${uniqueId}"]`);
-        if (card) {
-            this._updateCardVisualState(card, this.selectedTasks.has(uniqueId));
+    syncSelectionVisibility() {
+        const grid = document.querySelector('main .grid');
+        if (!grid) return;
+        grid.querySelectorAll('article.editor-task-card').forEach((card) => {
+            const isSelected = this.selectedTasks.has(card.dataset.taskId);
+            const selection = card.querySelector('.editor-task-card-selection');
+            if (selection) {
+                selection.classList.toggle('editor-task-card-selection--visible', isSelected || this.selectionMode);
+            }
             const cb = card.querySelector('input[type="checkbox"]');
-            if (cb) cb.checked = this.selectedTasks.has(uniqueId);
-        }
+            if (cb) cb.checked = isSelected;
+            this._updateCardVisualState(card, isSelected);
+        });
     }
 
     _updateCardVisualState(card, isSelected) {
@@ -6741,25 +6732,44 @@ class EditorDashboard {
         const container = document.getElementById('editor-preview-banner-container');
         if (!container) return;
 
+        const clearBanner = () => {
+            this.activePreviewSession = null;
+            this.previewBannerSignature = null;
+            if (container.firstChild) container.innerHTML = '';
+        };
+
         try {
             const response = await fetch('/api/editor/preview-session/active');
             if (!response.ok) {
-                container.innerHTML = '';
-                this.activePreviewSession = null;
+                clearBanner();
                 return;
             }
             const data = await response.json();
             if (data.ok && data.active_session) {
-                this.activePreviewSession = data.active_session;
-                this.renderPreviewBanner(data.active_session);
+                const session = data.active_session;
+                this.activePreviewSession = session;
+                const signature = JSON.stringify([
+                    session.session_id || null,
+                    session.current_task?.id || null,
+                    session.current_task?.name || null,
+                    Number(session.display_index || 1),
+                    Number(session.total_tasks || 1),
+                    Boolean(session.task_modified),
+                    session.source_context?.moduleId || this.activeModuleId || null,
+                    session.source_context?.topicId || this.activeTopicId || null,
+                ]);
+                // Rebuild only on real change: this check runs on every view refresh.
+                if (signature !== this.previewBannerSignature
+                    || !container.querySelector('[data-role="preview-session-banner"]')) {
+                    this.previewBannerSignature = signature;
+                    this.renderPreviewBanner(session);
+                }
             } else {
-                this.activePreviewSession = null;
-                container.innerHTML = '';
+                clearBanner();
             }
         } catch (err) {
             console.warn('[Dashboard] checkActivePreviewSession error:', err);
-            container.innerHTML = '';
-            this.activePreviewSession = null;
+            clearBanner();
         }
     }
 
@@ -6872,6 +6882,7 @@ class EditorDashboard {
                     const data = await res.json();
                     if (data.ok) {
                         this.activePreviewSession = null;
+                        this.previewBannerSignature = null;
                         container.innerHTML = '';
                         this.showVoiceToast({
                             severity: 'info',
@@ -7056,7 +7067,7 @@ class EditorDashboard {
                 const currentTopicId = this.activeTopicId;
 
                 this.selectedTasks.clear();
-                this.cancelSelection({ rerender: false });
+                this.cancelSelection();
 
                 await this.loadCatalog();
 
@@ -7228,9 +7239,7 @@ class EditorDashboard {
         const childrenContainer = document.createElement('div');
         // Check if expanded
         const isExpanded = this.expandedState.modules.includes(module.id);
-        const expandedClass = isExpanded
-            ? (this.onboardingDemoActive ? '' : 'animate-slide-up')
-            : 'hidden';
+        const expandedClass = isExpanded ? '' : 'hidden';
 
         childrenContainer.className = `flex flex-col ml-3 pl-3 border-l border-border-subtle mt-1 gap-1 ${expandedClass}`;
         childrenContainer.dataset.moduleChildren = module.id;
@@ -7367,9 +7376,7 @@ class EditorDashboard {
         }
 
         const tasksContainer = document.createElement('div');
-        const expandedClass = isExpanded
-            ? (this.onboardingDemoActive ? '' : 'animate-slide-up')
-            : 'hidden';
+        const expandedClass = isExpanded ? '' : 'hidden';
         tasksContainer.className = `flex flex-col ml-3 pl-3 border-l border-border-subtle my-1 gap-1 ${expandedClass}`;
         tasksContainer.dataset.topicTasks = topicKey;
 
@@ -8457,7 +8464,7 @@ class EditorDashboard {
             const currentTopicId = this.activeTopicId;
 
             this.selectedTasks.clear();
-            this.cancelSelection({ rerender: false });
+            this.cancelSelection();
 
             if (currentModuleId) this.activeModuleId = currentModuleId;
             if (currentTopicId) this.activeTopicId = currentTopicId;
@@ -8489,7 +8496,7 @@ class EditorDashboard {
                 const currentTopicId = this.activeTopicId;
 
                 this.selectedTasks.clear();
-                this.cancelSelection({ rerender: false });
+                this.cancelSelection();
 
                 await this.loadCatalog();
 

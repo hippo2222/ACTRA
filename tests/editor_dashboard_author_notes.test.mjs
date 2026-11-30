@@ -17,6 +17,7 @@ function setupDomSkeleton() {
     <div id="sidebar-delete-modal"></div>
 
     <main>
+      <div id="editor-preview-banner-container"></div>
       <div class="grid"></div>
     </main>
 
@@ -295,6 +296,153 @@ describe("EditorDashboard Author Notes (Phase 3)", () => {
       const grid = document.querySelector("main .grid");
       expect(grid.querySelectorAll(".task-card").length).toBe(0);
       expect(grid.textContent).toContain("Нет заданий с заметками автора");
+    });
+  });
+
+  describe("Re-render without flicker", () => {
+    const buildCatalog = () => [
+      {
+        id: "m1",
+        name: "Module 1",
+        topics: [
+          {
+            id: "top1",
+            name: "Topic 1",
+            tasks: [
+              {
+                id: "t1",
+                name: "Task One (with note)",
+                type: "test",
+                created_at: "2026-11-09T10:00:00Z",
+                author_note: { text: "Note on t1", status: "open" },
+              },
+              {
+                id: "t2",
+                name: "Task Two (clean)",
+                type: "test",
+                created_at: "2026-11-09T10:00:00Z",
+                author_note: null,
+              },
+              {
+                id: "t3",
+                name: "Task Three (with note)",
+                type: "click",
+                created_at: "2026-11-09T10:00:00Z",
+                author_note: { text: "Note on t3", status: "open" },
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    it("does not replay entrance animation for cards already on screen", () => {
+      dashboard.catalog = buildCatalog();
+      dashboard.renderGrid();
+      const grid = document.querySelector("main .grid");
+      expect(grid.querySelectorAll(".task-card.animate-slide-up").length).toBe(3);
+
+      dashboard.renderGrid();
+      expect(grid.querySelectorAll(".task-card").length).toBe(3);
+      expect(grid.querySelectorAll(".task-card.animate-slide-up").length).toBe(0);
+    });
+
+    it("author note filter toggle keeps surviving cards static and animates only reappearing ones", () => {
+      dashboard.catalog = buildCatalog();
+      dashboard.renderGrid();
+      const grid = document.querySelector("main .grid");
+      const filterBtn = document.getElementById("editor-author-note-filter");
+
+      filterBtn.click();
+      const surviving = Array.from(grid.querySelectorAll(".task-card"));
+      expect(surviving.length).toBe(2);
+      surviving.forEach((card) => {
+        expect(card.classList.contains("animate-slide-up")).toBe(false);
+      });
+
+      filterBtn.click();
+      const byId = Object.fromEntries(
+        Array.from(grid.querySelectorAll(".task-card")).map((card) => [card.dataset.taskId, card])
+      );
+      expect(byId["m1:top1:t2"].classList.contains("animate-slide-up")).toBe(true);
+      expect(byId["m1:top1:t1"].classList.contains("animate-slide-up")).toBe(false);
+      expect(byId["m1:top1:t3"].classList.contains("animate-slide-up")).toBe(false);
+    });
+
+    it("toggleSelectionMode reveals checkboxes in-place without re-render", () => {
+      dashboard.catalog = buildCatalog();
+      dashboard.renderGrid();
+      const refreshSpy = vi.spyOn(dashboard, "refreshCurrentView");
+      const gridSpy = vi.spyOn(dashboard, "renderGrid");
+
+      dashboard.toggleSelectionMode();
+      expect(refreshSpy).not.toHaveBeenCalled();
+      expect(gridSpy).not.toHaveBeenCalled();
+      const wrappers = Array.from(document.querySelectorAll(".editor-task-card-selection"));
+      expect(wrappers.length).toBe(3);
+      wrappers.forEach((wrap) => {
+        expect(wrap.classList.contains("editor-task-card-selection--visible")).toBe(true);
+      });
+
+      dashboard.toggleSelectionMode();
+      expect(refreshSpy).not.toHaveBeenCalled();
+      expect(gridSpy).not.toHaveBeenCalled();
+      wrappers.forEach((wrap) => {
+        expect(wrap.classList.contains("editor-task-card-selection--visible")).toBe(false);
+      });
+    });
+
+    it("theme change triggers a single view refresh", async () => {
+      dashboard.catalog = buildCatalog();
+      dashboard.renderGrid();
+      const refreshSpy = vi.spyOn(dashboard, "refreshCurrentView");
+      const gridSpy = vi.spyOn(dashboard, "renderGrid");
+
+      document.documentElement.setAttribute("data-theme", "dark");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(refreshSpy).toHaveBeenCalledTimes(1);
+      expect(gridSpy).toHaveBeenCalledTimes(1);
+
+      document.documentElement.removeAttribute("data-theme");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    it("preview banner is rebuilt only when session state changes", async () => {
+      const session = {
+        session_id: "s1",
+        current_task: { id: "t1", name: "Task One" },
+        display_index: 1,
+        total_tasks: 2,
+        task_modified: false,
+        source_context: { moduleId: "m1", topicId: "top1" },
+      };
+      let active = session;
+      global.fetch = vi.fn((url) => {
+        if (String(url).includes("/api/editor/preview-session/active")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ ok: true, active_session: active }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+      });
+      const renderSpy = vi.spyOn(dashboard, "renderPreviewBanner");
+
+      await dashboard.checkActivePreviewSession();
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+
+      await dashboard.checkActivePreviewSession();
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+
+      active = { ...session, display_index: 2 };
+      await dashboard.checkActivePreviewSession();
+      expect(renderSpy).toHaveBeenCalledTimes(2);
+
+      active = null;
+      await dashboard.checkActivePreviewSession();
+      const container = document.getElementById("editor-preview-banner-container");
+      expect(container.innerHTML).toBe("");
+      expect(dashboard.previewBannerSignature).toBe(null);
     });
   });
 });

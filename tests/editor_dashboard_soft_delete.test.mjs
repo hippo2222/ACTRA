@@ -227,7 +227,7 @@ describe("EditorDashboard Optimistic Soft-Delete and In-Place Updates", () => {
     card.classList.add("ring-2", "border-primary");
 
     // Cancel selection
-    dashboard.cancelSelection({ rerender: false });
+    dashboard.cancelSelection();
 
     expect(cb.checked).toBe(false);
     expect(card.classList.contains("border-primary")).toBe(false);
