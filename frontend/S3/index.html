@@ -14,6 +14,7 @@
   <link href="/assets/lightB-components.css" rel="stylesheet" />
   <link href="/assets/animations.css" rel="stylesheet" />
   <link href="/assets/s3-results.css" rel="stylesheet" />
+  <link href="/assets/onboarding-tour.css?v=ltm-onboarding-1" rel="stylesheet" />
 </head>
 
 <body class="s3-body">
@@ -64,6 +65,10 @@
             <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
             <span class="s3-btn-label" data-i18n="s3.btn_to_theory">К теории</span>
           </button>
+
+          <button id="s3-help-tour-btn" type="button" class="btn-secondary s3-btn" data-onboarding-help-button data-onboarding-help-tour="complex-results-s3" title="Справка по экрану" data-i18n-title="s3.help_tour_title" aria-label="Справка по экрану" data-i18n-aria="s3.help_tour_title">
+            <span class="material-symbols-outlined" aria-hidden="true">help</span>
+          </button>
         </nav>
 
       </header>
@@ -72,9 +77,9 @@
       <main class="s3-main">
 
         <!-- Summary hero -->
-        <section class="s3-hero card-elevated" id="s3-hero-section" aria-label="Итоги сессии" data-i18n-aria="s3.hero_aria">
+        <section class="s3-hero card-elevated" id="s3-hero-section" data-onboarding-target="s3-hero" aria-label="Итоги сессии" data-i18n-aria="s3.hero_aria">
 
-          <div id="ltm-s3-award-layer" class="ltm-s3-award-layer" hidden></div>
+          <div id="ltm-s3-award-layer" class="ltm-s3-award-layer" data-onboarding-target="s3-award-layer" hidden></div>
 
           <div class="s3-hero-head" id="s3-legacy-hero-head">
             <div class="s3-hero-copy">
@@ -83,7 +88,7 @@
             </div>
           </div>
 
-          <div class="s3-stat-grid">
+          <div class="s3-stat-grid" data-onboarding-target="s3-stats">
 
             <div class="s3-stat-card s3-stat" aria-label="Количество проходов" data-i18n-aria="s3.stat_iterations_aria">
               <div class="s3-stat-label-row">
@@ -149,7 +154,7 @@
           </section>
 
           <!-- Problem tasks panel -->
-          <section class="s3-panel card-elevated" id="problem-card" aria-label="Проблемные задания" data-i18n-aria="s3.problems_panel_aria">
+          <section class="s3-panel card-elevated" id="problem-card" data-onboarding-target="s3-problems" aria-label="Проблемные задания" data-i18n-aria="s3.problems_panel_aria">
 
             <header class="s3-panel-head">
               <div class="s3-panel-copy">
@@ -2326,6 +2331,98 @@
       resolveReviewImageUrl,
     };
 
+    function buildS3OnboardingDemoPayload(variant) {
+      const isCheckpoint = variant === "checkpoint";
+      return {
+        complex_id: "demo-complex",
+        complex_name: wt("complexes.card_demo_title", "Анатомия: нервная система"),
+        total_iterations: 1,
+        total_unique_tasks: 15,
+        total_attempts: 17,
+        completed_tasks: 13,
+        success_rate: 87,
+        total_time_seconds: 860,
+        iterations: [
+          {
+            iteration: 1,
+            total_tasks: 15,
+            completed_tasks: 13,
+            success_rate: 87,
+            duration_seconds: 860,
+          },
+        ],
+        problem_tasks: [
+          {
+            task_key: "demo_t1",
+            task_name: wt("complexes.card_demo_task_1", "Черепные нервы: пары I–VI"),
+            errors: 1,
+            error_count: 1,
+            attempts: 2,
+          },
+          {
+            task_key: "demo_t2",
+            task_name: wt("complexes.card_demo_task_2", "Доли коры больших полушарий"),
+            errors: 1,
+            error_count: 1,
+            attempts: 2,
+          },
+        ],
+        ltm_stage_summary: isCheckpoint
+          ? {
+              complex_id: "demo-complex",
+              session_mode: "stage",
+              target_stage: 1,
+              is_checkpoint: true,
+              stage_completed: false,
+              sprint_index: 1,
+              sprint_total: 3,
+              next_part: 2,
+              remaining_parts: 2,
+              stage_completed_items: 15,
+              stage_total_items: 45,
+              unlocked_tier: 0,
+              flawless_gold: false,
+            }
+          : {
+              complex_id: "demo-complex",
+              session_mode: "stage",
+              target_stage: 1,
+              is_checkpoint: false,
+              stage_completed: true,
+              sprint_index: 3,
+              sprint_total: 3,
+              stage_completed_items: 45,
+              stage_total_items: 45,
+              unlocked_tier: 1,
+              next_stage: 2,
+              next_stage_unlocked: true,
+              stars: 4,
+              flawless_gold: false,
+            },
+      };
+    }
+
+    function initS3OnboardingPreviewMode() {
+      const params = new URLSearchParams(window.location.search);
+      let currentVariant = Number(params.get("onboarding_step") || 0) === 0 ? "checkpoint" : "stage_unlocked";
+      const renderDemo = (variant) => {
+        currentVariant = variant;
+        renderSessionResultsModern(buildS3OnboardingDemoPayload(variant));
+      };
+      renderDemo(currentVariant);
+
+      const observer = new MutationObserver(() => {
+        const stepId = document.body.getAttribute("data-onboarding-step-id") || "";
+        if (stepId === "s3-checkpoint-break" && currentVariant !== "checkpoint") {
+          renderDemo("checkpoint");
+        } else if ((stepId === "s3-stage-unlocked" || stepId === "s3-errors-review") && currentVariant !== "stage_unlocked") {
+          renderDemo("stage_unlocked");
+        }
+      });
+      observer.observe(document.body, { attributes: true, attributeFilter: ["data-onboarding-step-id"] });
+      window.addEventListener("i18n:changed", () => renderDemo(currentVariant));
+    }
+
     /* ─── INIT ───────────────────────────────────────────────── */
     window.addEventListener("DOMContentLoaded", () => {
       normalizeStaticLayout();
@@ -2364,7 +2461,16 @@
         if (e.key === "Escape" && state.problemReviewOpen) closeProblemReviewDialog();
       });
 
-      loadSessionResults();
+      const params = new URLSearchParams(window.location.search);
+      const isPreview =
+        params.get("onboarding_preview") === "complex-results-s3" ||
+        params.get("onboarding_tour") === "complex-results-s3" ||
+        getSessionFromLocation() === "preview";
+      if (isPreview) {
+        initS3OnboardingPreviewMode();
+      } else {
+        loadSessionResults();
+      }
     });
 
     window.addEventListener('i18n:changed', function () {
@@ -2375,6 +2481,8 @@
 
   </script>
 
+  <script src="/assets/onboarding_tours.js?v=ltm-onboarding-1"></script>
+  <script src="/assets/OnboardingTour.js?v=ltm-onboarding-1"></script>
   <script src="/assets/celebration-effects.js"></script>
   <script src="/assets/NotificationUI.js"></script>
   <script src="/assets/ThemeSwitcherUI.js"></script>

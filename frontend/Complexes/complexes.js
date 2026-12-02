@@ -2725,22 +2725,24 @@ function wt(key, fallback) {
 
             return `
               <div id="cx-detail-${safeComplexId}" class="detail-panel" data-detail-for="${safeComplexId}">
-                <div class="cx-detail-panel__inner">
-                  ${descHtml}
-                  <div class="ltm-detail-header">
-                    <div class="ltm-detail-tabs" role="tablist" aria-label="${escapeHtml(wt('complexes.ltm_detail_tabs_aria', 'Разделы подробностей комплекса'))}">
-                      <button class="ltm-detail-tab" type="button" role="tab" data-detail-tab="stages" aria-selected="true" aria-controls="cx-pane-stages-${safeComplexId}">${escapeHtml(wt('complexes.ltm_tab_stages', 'Ступени'))}</button>
-                      <button class="ltm-detail-tab" type="button" role="tab" data-detail-tab="tasks" aria-selected="false" aria-controls="cx-pane-tasks-${safeComplexId}">${escapeHtml(wt('complexes.tasks_eyebrow', 'Задания'))} (${tasksCount})</button>
+                <div class="cx-detail-panel__clip">
+                  <div class="cx-detail-panel__inner">
+                    ${descHtml}
+                    <div class="ltm-detail-header">
+                      <div class="ltm-detail-tabs" role="tablist" aria-label="${escapeHtml(wt('complexes.ltm_detail_tabs_aria', 'Разделы подробностей комплекса'))}">
+                        <button class="ltm-detail-tab" type="button" role="tab" data-detail-tab="stages" aria-selected="true" aria-controls="cx-pane-stages-${safeComplexId}">${escapeHtml(wt('complexes.ltm_tab_stages', 'Ступени'))}</button>
+                        <button class="ltm-detail-tab" type="button" role="tab" data-detail-tab="tasks" aria-selected="false" aria-controls="cx-pane-tasks-${safeComplexId}">${escapeHtml(wt('complexes.tasks_eyebrow', 'Задания'))} (${tasksCount})</button>
+                      </div>
+                      <span class="ltm-detail-source">${escapeHtml(`${sourceText}${partsMeta}`)}</span>
                     </div>
-                    <span class="ltm-detail-source">${escapeHtml(`${sourceText}${partsMeta}`)}</span>
-                  </div>
-                  <div id="cx-pane-stages-${safeComplexId}" class="ltm-detail-pane" data-detail-pane="stages" role="tabpanel">
-                    <div class="ltm-stage-track" aria-label="${escapeHtml(wt('complexes.ltm_stage_track_aria', 'Обзор прогресса по ступеням'))}">
-                      ${stagesHtml}
+                    <div id="cx-pane-stages-${safeComplexId}" class="ltm-detail-pane" data-detail-pane="stages" role="tabpanel">
+                      <div class="ltm-stage-track" aria-label="${escapeHtml(wt('complexes.ltm_stage_track_aria', 'Обзор прогресса по ступеням'))}">
+                        ${stagesHtml}
+                      </div>
                     </div>
-                  </div>
-                  <div id="cx-pane-tasks-${safeComplexId}" class="ltm-detail-pane" data-detail-pane="tasks" role="tabpanel" hidden data-linked-detail-body>
-                    ${tasksPaneHtml}
+                    <div id="cx-pane-tasks-${safeComplexId}" class="ltm-detail-pane" data-detail-pane="tasks" role="tabpanel" hidden data-linked-detail-body>
+                      ${tasksPaneHtml}
+                    </div>
                   </div>
                 </div>
               </div>`;
@@ -4595,13 +4597,22 @@ function wt(key, fallback) {
             });
 
             // LTM-2B Part-Picker Popover (split tile)
-            const closeAllPartPickers = () => {
-              document.querySelectorAll(".ltm-split-group.is-menu-open").forEach((grp) => {
-                grp.classList.remove("is-menu-open");
-                const tgl = grp.querySelector(".ltm-action-split__toggle");
-                if (tgl) tgl.setAttribute("aria-expanded", "false");
-              });
+            const closePartPickerGroup = (grp) => {
+              if (!grp || !grp.classList.contains("is-menu-open")) return;
+              grp.classList.remove("is-menu-open");
+              grp.classList.add("is-menu-closing");
+              const tgl = grp.querySelector(".ltm-action-split__toggle");
+              if (tgl) tgl.setAttribute("aria-expanded", "false");
+              if (grp._ltmCloseTimer) clearTimeout(grp._ltmCloseTimer);
+              grp._ltmCloseTimer = setTimeout(() => {
+                grp.classList.remove("is-menu-closing");
+                grp._ltmCloseTimer = null;
+              }, 160);
             };
+            const closeAllPartPickers = () => {
+              document.querySelectorAll(".ltm-split-group.is-menu-open").forEach(closePartPickerGroup);
+            };
+            window._closeAllLtmPartPickers = closeAllPartPickers;
 
             document.querySelectorAll(".ltm-action-split__toggle").forEach((toggleBtn) => {
               toggleBtn.addEventListener("click", (event) => {
@@ -4613,6 +4624,11 @@ function wt(key, fallback) {
                 closeAllCardMenus();
                 closeAllPartPickers();
                 if (!wasOpen) {
+                  if (group._ltmCloseTimer) {
+                    clearTimeout(group._ltmCloseTimer);
+                    group._ltmCloseTimer = null;
+                  }
+                  group.classList.remove("is-menu-closing");
                   group.classList.add("is-menu-open");
                   toggleBtn.setAttribute("aria-expanded", "true");
                 }
@@ -4694,19 +4710,13 @@ function wt(key, fallback) {
 
             if (!window._ltmPartPickerDocBound) {
               document.addEventListener("click", () => {
-                document.querySelectorAll(".ltm-split-group.is-menu-open").forEach((grp) => {
-                  grp.classList.remove("is-menu-open");
-                  const tgl = grp.querySelector(".ltm-action-split__toggle");
-                  if (tgl) tgl.setAttribute("aria-expanded", "false");
-                });
+                if (typeof window._closeAllLtmPartPickers === "function") {
+                  window._closeAllLtmPartPickers();
+                }
               });
               document.addEventListener("keydown", (event) => {
-                if (event.key === "Escape") {
-                  document.querySelectorAll(".ltm-split-group.is-menu-open").forEach((grp) => {
-                    grp.classList.remove("is-menu-open");
-                    const tgl = grp.querySelector(".ltm-action-split__toggle");
-                    if (tgl) tgl.setAttribute("aria-expanded", "false");
-                  });
+                if (event.key === "Escape" && typeof window._closeAllLtmPartPickers === "function") {
+                  window._closeAllLtmPartPickers();
                 }
               });
               window._ltmPartPickerDocBound = true;

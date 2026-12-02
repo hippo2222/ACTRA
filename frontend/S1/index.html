@@ -7,6 +7,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title data-i18n="s1.page_title">Комплексная сессия – S1</title>
+  <link href="/assets/onboarding-tour.css?v=ltm-onboarding-1" rel="stylesheet" />
   <style>
     :root {
       --color-page-s1-progress-cluster-bg: color-mix(in srgb, var(--color-surface-1) 82%, var(--color-bg-secondary));
@@ -926,7 +927,7 @@
               </button>
               <div class="s1-toolbar-title">
                 <div class="s1-toolbar-heading-row">
-                  <div class="ltm-tooltip-anchor ltm-tooltip-anchor--inline" id="s1-mode-tooltip-anchor" hidden>
+                  <div class="ltm-tooltip-anchor ltm-tooltip-anchor--inline" id="s1-mode-tooltip-anchor" data-onboarding-target="s1-mode-chip" hidden>
                     <button type="button" id="s1-mode-chip" class="ltm-s1-mode-chip ltm-s1-mode-chip--bronze" aria-describedby="s1-mode-popover">
                       <span class="material-symbols-outlined" aria-hidden="true" id="s1-mode-icon">star</span>
                       <span id="s1-mode-chip-text"></span>
@@ -958,7 +959,7 @@
               </div>
             </div>
             <div class="s1-toolbar-actions">
-              <div class="s1-progress-cluster flex flex-col">
+              <div class="s1-progress-cluster flex flex-col" data-onboarding-target="s1-progress">
                 <div class="flex items-center justify-between gap-3 min-w-0">
                   <p id="progress-label" class="text-xs font-medium leading-normal text-text-secondary whitespace-nowrap shrink-0" data-i18n="s1.progress_label_prefix">
                     Задание –
@@ -972,7 +973,7 @@
                     style="width: 0%"></div>
                 </div>
               </div>
-              <div class="s1-toolbar-primary flex items-center gap-2">
+              <div class="s1-toolbar-primary flex items-center gap-2" data-onboarding-target="s1-controls">
                 <button id="s1-theory-btn"
                   class="hidden flex h-9 items-center gap-1.5 cursor-pointer overflow-hidden whitespace-nowrap rounded-lg border border-border-strong bg-surface-2 hover:bg-surface-3 active:scale-[0.98] px-3.5 text-sm font-semibold leading-normal tracking-[0.015em] text-text-main transition-all s1-btn"
                   type="button"
@@ -987,6 +988,17 @@
                   class="flex h-9 min-w-0 max-w-[480px] cursor-pointer items-center justify-center overflow-hidden whitespace-nowrap rounded-lg border border-border-strong bg-surface-1 hover:border-error/60 hover:bg-error/5 hover:text-error active:scale-[0.98] px-3.5 text-sm font-semibold leading-normal tracking-[0.015em] text-text-secondary transition-all disabled:cursor-default disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
                   type="button">
                   <span class="truncate" data-i18n="s1.finish_btn">Завершить комплекс</span>
+                </button>
+                <button id="s1-help-tour-btn"
+                  type="button"
+                  class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border-strong bg-surface-1 text-text-secondary hover:bg-surface-2 hover:text-text-main transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
+                  data-onboarding-help-button
+                  data-onboarding-help-tour="complex-session-s1"
+                  title="Справка по экрану"
+                  data-i18n-title="s1.help_tour_title"
+                  aria-label="Справка по экрану"
+                  data-i18n-aria="s1.help_tour_title">
+                  <span class="material-symbols-outlined text-[19px]" aria-hidden="true">help</span>
                 </button>
               </div>
             </div>
@@ -1187,7 +1199,7 @@
                 </div>
               </div>
               <!-- Placeholder for task-specific UI (TestUI grid with question card + sidebar) -->
-              <div id="task-content" class="flex min-w-0 flex-col gap-3">
+              <div id="task-content" class="flex min-w-0 flex-col gap-3" data-onboarding-target="s1-workspace">
                 <!-- Task type-specific UI will be injected here -->
               </div>
               <div id="s1-action-bar"
@@ -1202,7 +1214,7 @@
                   <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">replay</span>
                   <span class="retry-cue-text truncate"></span>
                 </div>
-                <div class="s1-action-bar-primary pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2 rounded-xl bg-surface-1">
+                <div class="s1-action-bar-primary pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2 rounded-xl bg-surface-1" data-onboarding-target="s1-action-bar">
                   <button id="check-answer-btn"
                     class="flex h-9 min-w-[116px] max-w-[480px] cursor-pointer items-center justify-center overflow-hidden whitespace-nowrap rounded-lg bg-primary hover:bg-primary/90 active:scale-[0.98] shadow-sm px-3.5 text-sm font-semibold leading-normal text-primary-fg disabled:cursor-default disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
                     type="button">
@@ -1256,7 +1268,72 @@
         if (window.i18n) window.i18n.updateDOM();
       }
       window.addEventListener('i18n:changed', _applyS1I18n);
+      function _renderS1OnboardingDemo() {
+        const anchor = document.getElementById("s1-mode-tooltip-anchor");
+        const chipText = document.getElementById("s1-mode-chip-text");
+        const popover = document.getElementById("s1-mode-popover");
+        const titleEl = document.getElementById("current-task-title");
+        const progressLabel = document.getElementById("progress-label");
+        const progressBar = document.getElementById("progress-bar");
+        const theoryBtn = document.getElementById("s1-theory-btn");
+        const taskContent = document.getElementById("task-content");
+        const actionBar = document.getElementById("s1-action-bar");
+
+        if (anchor) anchor.hidden = false;
+        if (chipText) chipText.textContent = wt('s1.demo_mode_chip', 'Бронза · Часть 1 из 3');
+        if (popover) popover.textContent = wt('s1.demo_mode_popover', 'Базовый проход ступени Бронза. Ошибки вернутся в конце части для закрепления.');
+        if (titleEl) titleEl.textContent = wt('s1.demo_task_title', 'Черепные нервы: пары I–VI');
+        if (progressLabel) progressLabel.textContent = wt('s1.demo_progress_label', 'Задание 4 / 15');
+        if (progressBar) progressBar.style.width = '27%';
+        if (theoryBtn) theoryBtn.classList.remove('hidden');
+        if (actionBar) {
+          actionBar.classList.remove('hidden');
+          actionBar.setAttribute('aria-hidden', 'false');
+        }
+        if (taskContent) {
+          const demoQ = wt('s1.demo_question', 'Какая пара черепных нервов отвечает за проведение зрительного сигнала от сетчатки?');
+          const opt1 = wt('s1.demo_opt_1', 'I пара — обонятельный нерв (n. olfactorius)');
+          const opt2 = wt('s1.demo_opt_2', 'II пара — зрительный нерв (n. opticus)');
+          const opt3 = wt('s1.demo_opt_3', 'III пара — глазодвигательный нерв (n. oculomotorius)');
+          const opt4 = wt('s1.demo_opt_4', 'IV пара — блоковый нерв (n. trochlearis)');
+          taskContent.innerHTML = `
+            <div class="rounded-2xl border border-border-strong bg-surface-1 p-6 shadow-sm flex flex-col gap-4">
+              <div class="text-base font-semibold text-text-main leading-relaxed">${demoQ}</div>
+              <div class="flex flex-col gap-2.5">
+                <div class="flex items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-3 text-sm text-text-main">
+                  <span class="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-strong text-xs text-text-secondary">A</span>
+                  <span>${opt1}</span>
+                </div>
+                <div class="flex items-center gap-3 rounded-xl border-2 border-primary bg-primary/5 px-4 py-3 text-sm font-semibold text-text-main">
+                  <span class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-fg">B</span>
+                  <span>${opt2}</span>
+                </div>
+                <div class="flex items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-3 text-sm text-text-main">
+                  <span class="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-strong text-xs text-text-secondary">C</span>
+                  <span>${opt3}</span>
+                </div>
+                <div class="flex items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-3 text-sm text-text-main">
+                  <span class="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-strong text-xs text-text-secondary">D</span>
+                  <span>${opt4}</span>
+                </div>
+              </div>
+            </div>`;
+        }
+      }
+
       window.addEventListener("DOMContentLoaded", () => {
+        const params = new URLSearchParams(window.location.search);
+        const isOnboardingPreview =
+          params.get("onboarding_preview") === "complex-session-s1" ||
+          params.get("onboarding_tour") === "complex-session-s1";
+        const hasSessionPath = /^\/session\/[^/]+/.test(window.location.pathname) || params.has("session_id");
+
+        if (isOnboardingPreview && !hasSessionPath) {
+          _renderS1OnboardingDemo();
+          window.addEventListener("i18n:changed", _renderS1OnboardingDemo);
+          return;
+        }
+
         if (typeof Main !== 'undefined') {
           Main.init();
           window.loadInitialTask = Main.loadInitialTask;
@@ -1272,6 +1349,8 @@
     </script>
 
     <script src="/assets/i18n.js"></script>
+    <script src="/assets/onboarding_tours.js?v=ltm-onboarding-1"></script>
+    <script src="/assets/OnboardingTour.js?v=ltm-onboarding-1"></script>
     <script src="/assets/NotificationUI.js"></script>
     <script src="/assets/ConnectionMonitor.js"></script>
 </body>

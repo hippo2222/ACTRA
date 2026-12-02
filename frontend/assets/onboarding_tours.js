@@ -141,14 +141,14 @@
             tourId: 'complexes-library-navigation',
             version: 1,
             referenceCategory: 'practice',
-            referenceTags: ["комплексы","поиск","фильтры","библиотека"],
+            referenceTags: ["комплексы","поиск","фильтры","библиотека","ступени","бронза","серебро","золото","части","предпросмотр"],
             referenceOrder: 20,
             route: ['/complexes'],
             autoStart: true,
             autoStartDelay: 900,
-            totalStates: 3,
-            title: wt('tours.complexes_library_navigation.title', 'Комплексы: поиск и фильтрация'),
-            summary: wt('tours.complexes_library_navigation.summary', 'Первое знакомство с библиотекой комплексов: поиск, фильтры, сортировка и текущая сводка.'),
+            totalStates: 5,
+            title: wt('tours.complexes_library_navigation.title', 'Комплексы: библиотека и ступени'),
+            summary: wt('tours.complexes_library_navigation.summary', 'Поиск и фильтры, ступени Бронза/Серебро/Золото, выбор объёма сессии по частям и предпросмотр заданий.'),
             steps: [
                 {
                     id: 'search-and-filters',
@@ -165,7 +165,7 @@
                             offsetY: -18,
                             gap: 22,
                             title: wt('tours.complexes_library_navigation.search_and_filters.c0_title', 'Поиск по библиотеке'),
-                            body: wt('tours.complexes_library_navigation.search_and_filters.c0_body', 'Поиск помогает быстро найти комплекс по названию, описанию или конкретному заданию внутри него.')
+                            body: wt('tours.complexes_library_navigation.search_and_filters.c0_body', 'Поиск находит комплекс по названию, описанию или отдельному заданию внутри него.')
                         },
                         {
                             target: '[data-onboarding-target="complexes-filter-row"]',
@@ -173,12 +173,12 @@
                             offsetX: 0,
                             offsetY: 18,
                             title: wt('tours.complexes_library_navigation.search_and_filters.c1_title', 'Фильтры и сортировка'),
-                            body: wt('tours.complexes_library_navigation.search_and_filters.c1_body', 'Оставьте нужные комплексы: авторские, из каталога, на паузе или для повтора. Рядом сортировка и сводка результата.')
+                            body: wt('tours.complexes_library_navigation.search_and_filters.c1_body', 'Отфильтруйте нужные комплексы: свои, из каталога, на паузе или готовые к повторению.')
                         }
                     ]
                 },
                 {
-                    id: 'complex-card-actions',
+                    id: 'complex-card-overview',
                     targets: [
                         '[data-onboarding-target="complexes-card"]'
                     ],
@@ -187,43 +187,111 @@
                     scrollBlock: 'center',
                     scrollBehavior: 'smooth',
                     scrollWaitMs: 420,
-                    scrollOffsetY: 20,
+                    scrollOffsetY: 16,
                     forceAutoScroll: true,
-                    kicker: wt('tours.complexes_library_navigation.complex_card_actions.kicker', 'Карточка комплекса'),
-                    calloutGap: 70,
+                    kicker: wt('tours.complexes_library_navigation.complex_card_overview.kicker', 'Ступени и свежесть памяти'),
                     callouts: [
                         {
-                            target: '[data-onboarding-target="complexes-card"]',
-                            placement: 'top',
-                            offsetX: -240,
+                            target: '[data-onboarding-target="complexes-medallions"]',
+                            placement: 'top-start',
+                            offsetX: 0,
+                            offsetY: -18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complexes_library_navigation.complex_card_overview.c0_title', 'Бронза, Серебро и Золото'),
+                            body: wt('tours.complexes_library_navigation.complex_card_overview.c0_body', 'Комплекс осваивается в три ступени сложности: от базовых подсказок на Бронзе до полного воспроизведения на Золоте.')
+                        },
+                        {
+                            target: '[data-onboarding-target="complexes-memory-meter"]',
+                            placement: 'bottom-start',
+                            offsetX: 0,
+                            offsetY: 22,
+                            gap: 22,
+                            keepPlacement: true,
+                            title: wt('tours.complexes_library_navigation.complex_card_overview.c1_title', 'Свежесть памяти'),
+                            body: wt('tours.complexes_library_navigation.complex_card_overview.c1_body', 'Показывает, насколько уверенно материал держится в памяти. Когда процент проседает, кнопка «Повтор» быстро освежит забытые задания.')
+                        },
+                        {
+                            target: '[data-onboarding-target="complexes-actions-tiles"]',
+                            placement: 'bottom-end',
+                            offsetX: 0,
+                            offsetY: 22,
+                            gap: 22,
+                            keepPlacement: true,
+                            title: wt('tours.complexes_library_navigation.complex_card_overview.c2_title', 'Теория и повтор'),
+                            body: wt('tours.complexes_library_navigation.complex_card_overview.c2_body', 'Справа собраны основные действия: открыть прикреплённую теорию, быстро повторить слабые места или запустить текущую ступень.')
+                        }
+                    ]
+                },
+                {
+                    id: 'complex-card-parts',
+                    targets: [
+                        '[data-onboarding-target="complexes-card"]'
+                    ],
+                    placement: 'left',
+                    scrollTarget: '[data-onboarding-target="complexes-card"]',
+                    scrollBlock: 'center',
+                    scrollBehavior: 'smooth',
+                    scrollWaitMs: 360,
+                    scrollOffsetY: 0,
+                    forceAutoScroll: true,
+                    kicker: wt('tours.complexes_library_navigation.complex_card_parts.kicker', 'Прохождение по частям'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="complexes-start-action"]',
+                            placement: 'top-end',
+                            offsetX: 0,
+                            offsetY: -18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complexes_library_navigation.complex_card_parts.c0_title', 'Кнопка запуска части'),
+                            body: wt('tours.complexes_library_navigation.complex_card_parts.c0_body', 'Крупные комплексы автоматически делятся на части по 15–20 минут. Нажмите кнопку, чтобы сразу начать следующую часть.')
+                        },
+                        {
+                            target: '[data-onboarding-target="complexes-parts-picker"]',
+                            placement: 'left',
+                            offsetX: -22,
                             offsetY: 0,
                             gap: 24,
                             keepPlacement: true,
-                            skipOverlapPush: true,
-                            title: wt('tours.complexes_library_navigation.complex_card_actions.c0_title', 'Учебный сценарий'),
-                            body: wt('tours.complexes_library_navigation.complex_card_actions.c0_body', 'Карточка показывает, что это за комплекс: описание, количество заданий, статус обучения, пауза и связь с теорией.')
-                        },
+                            title: wt('tours.complexes_library_navigation.complex_card_parts.c1_title', 'Выбор объёма сессии'),
+                            body: wt('tours.complexes_library_navigation.complex_card_parts.c1_body', 'Через стрелку рядом с кнопкой можно выбрать, сколько частей пройти за один присест — от одной до финала ступени.')
+                        }
+                    ]
+                },
+                {
+                    id: 'complex-card-details',
+                    targets: [
+                        '[data-onboarding-target="complexes-card"]'
+                    ],
+                    placement: 'bottom',
+                    scrollTarget: '[data-onboarding-target="complexes-detail-panel"]',
+                    scrollBlock: 'center',
+                    scrollBehavior: 'smooth',
+                    scrollWaitMs: 360,
+                    scrollOffsetY: 0,
+                    forceAutoScroll: true,
+                    kicker: wt('tours.complexes_library_navigation.complex_card_details.kicker', 'Панель «Подробнее»'),
+                    callouts: [
                         {
-                            target: '[data-onboarding-target="complexes-start-action"]',
+                            target: '[data-onboarding-target="complexes-detail-panel"]',
                             placement: 'bottom-start',
                             offsetX: 0,
                             offsetY: 18,
-                            gap: 22,
+                            gap: 20,
                             keepPlacement: true,
-                            skipOverlapPush: true,
-                            title: wt('tours.complexes_library_navigation.complex_card_actions.c1_title', 'Запуск или продолжение'),
-                            body: wt('tours.complexes_library_navigation.complex_card_actions.c1_body', 'Главная кнопка запускает новый прогон. Если комплекс уже на паузе, она возвращает пользователя в сохранённую сессию.')
+                            title: wt('tours.complexes_library_navigation.complex_card_details.c0_title', 'Ступени и список заданий'),
+                            body: wt('tours.complexes_library_navigation.complex_card_details.c0_body', 'Внутри «Подробнее» есть описание, раскладка по трём ступеням и полный список заданий с фильтром по типу и сортировкой «Сначала слабые».')
                         },
                         {
-                            target: '[data-onboarding-target="complexes-card-secondary-actions"]',
+                            target: '[data-onboarding-target="complexes-detail-preview-btn"]',
                             placement: 'bottom-end',
                             offsetX: 0,
-                            offsetY: 18,
+                            offsetY: 56,
                             gap: 22,
                             keepPlacement: true,
-                            skipOverlapPush: true,
-                            title: wt('tours.complexes_library_navigation.complex_card_actions.c2_title', 'Рабочие действия'),
-                            body: wt('tours.complexes_library_navigation.complex_card_actions.c2_body', 'Здесь комплекс можно закрепить в быстром доступе, экспортировать, открыть для редактирования или удалить из библиотеки.')
+                            title: wt('tours.complexes_library_navigation.complex_card_details.c1_title', 'Предпросмотр задания'),
+                            body: wt('tours.complexes_library_navigation.complex_card_details.c1_body', 'Иконка глаза открывает задание в режиме предпросмотра: можно посмотреть условие, переключить сложность и свериться с эталоном.')
                         }
                     ]
                 },
@@ -241,7 +309,7 @@
                             offsetX: 48,
                             offsetY: 18,
                             title: wt('tours.complexes_library_navigation.complex_library_actions.c0_title', 'Создать комплекс'),
-                            body: wt('tours.complexes_library_navigation.complex_library_actions.c0_body', 'Создание открывает редактор комплексов, где задания собираются в учебный маршрут с теорией, порядком прохождения и публикацией.')
+                            body: wt('tours.complexes_library_navigation.complex_library_actions.c0_body', 'Открывает редактор комплексов, где задания собираются в учебный маршрут с теорией, порядком прохождения и публикацией.')
                         },
                         {
                             target: '[data-onboarding-target="complexes-add-by-code"]',
@@ -249,7 +317,184 @@
                             offsetX: -320,
                             offsetY: 56,
                             title: wt('tours.complexes_library_navigation.complex_library_actions.c1_title', 'Импорт и код доступа'),
-                            body: wt('tours.complexes_library_navigation.complex_library_actions.c1_body', 'Импорт переносит комплекс из файла. Код доступа добавляет закрытую публикацию из каталога прямо в библиотеку.')
+                            body: wt('tours.complexes_library_navigation.complex_library_actions.c1_body', 'Импорт переносит комплекс из файла, а код доступа добавляет закрытую публикацию из каталога прямо в библиотеку.')
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            tourId: 'complex-session-s1',
+            version: 1,
+            referenceCategory: 'practice',
+            referenceTags: wt('tours.complex_session_s1.tags', 'комплекс,сессия,тренажер,s1,разминка,ступень,прогресс,пауза').split(','),
+            referenceOrder: 22,
+            route: ['/S1/index.html'],
+            autoStart: false,
+            autoStartDelay: 600,
+            totalStates: 3,
+            title: wt('tours.complex_session_s1.title', 'Прохождение комплекса: тренажёр (S1)'),
+            summary: wt('tours.complex_session_s1.summary', 'Как устроена сессия: плашка режима, прогресс текущей части, проверка ответа и сохранение паузы.'),
+            steps: [
+                {
+                    id: 's1-mode-and-progress',
+                    targets: [
+                        '[data-onboarding-target="s1-mode-chip"]',
+                        '[data-onboarding-target="s1-progress"]'
+                    ],
+                    placement: 'bottom',
+                    kicker: wt('tours.complex_session_s1.s1_mode_and_progress.kicker', 'Режим и прогресс части'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="s1-mode-chip"]',
+                            placement: 'bottom-start',
+                            offsetX: 0,
+                            offsetY: 18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complex_session_s1.s1_mode_and_progress.c0_title', 'Режим текущего захода'),
+                            body: wt('tours.complex_session_s1.s1_mode_and_progress.c0_body', 'Плашка показывает ступень и номер части («Бронза · Часть 1 из 3»), «Разминку памяти» после перерыва или «Повторение». Наведите на неё для подсказки.')
+                        },
+                        {
+                            target: '[data-onboarding-target="s1-progress"]',
+                            placement: 'bottom',
+                            offsetX: 40,
+                            offsetY: 18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complex_session_s1.s1_mode_and_progress.c1_title', 'Шкала текущей части'),
+                            body: wt('tours.complex_session_s1.s1_mode_and_progress.c1_body', 'Показывает, сколько заданий осталось до конца текущего захода. Ошибки автоматически вернутся ближе к концу части для закрепления.')
+                        }
+                    ]
+                },
+                {
+                    id: 's1-task-workspace',
+                    targets: [
+                        '[data-onboarding-target="s1-workspace"]',
+                        '[data-onboarding-target="s1-action-bar"]'
+                    ],
+                    placement: 'bottom',
+                    kicker: wt('tours.complex_session_s1.s1_task_workspace.kicker', 'Выполнение задания'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="s1-workspace"]',
+                            placement: 'bottom-start',
+                            offsetX: 0,
+                            offsetY: 18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complex_session_s1.s1_task_workspace.c0_title', 'Рабочая зона задания'),
+                            body: wt('tours.complex_session_s1.s1_task_workspace.c0_body', 'Здесь отображается текущее задание выбранной ступени. В текстовых ответах система учитывает мелкие опечатки, падежи и случайную раскладку.')
+                        },
+                        {
+                            target: '[data-onboarding-target="s1-action-bar"]',
+                            placement: 'bottom-end',
+                            offsetX: 0,
+                            offsetY: 16,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complex_session_s1.s1_task_workspace.c1_title', 'Проверка и переход'),
+                            body: wt('tours.complex_session_s1.s1_task_workspace.c1_body', 'Нажмите «Проверить», чтобы сразу увидеть разбор ответа, а затем «Следующее» для перехода к новому шагу.')
+                        }
+                    ]
+                },
+                {
+                    id: 's1-session-controls',
+                    targets: [
+                        '[data-onboarding-target="s1-controls"]'
+                    ],
+                    placement: 'bottom-end',
+                    kicker: wt('tours.complex_session_s1.s1_session_controls.kicker', 'Теория и сохранение паузы'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="s1-controls"]',
+                            placement: 'bottom-end',
+                            offsetX: 0,
+                            offsetY: 18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complex_session_s1.s1_session_controls.c0_title', 'Теория, завершение и справка'),
+                            body: wt('tours.complex_session_s1.s1_session_controls.c0_body', 'Отсюда можно заглянуть в теорию комплекса, поставить сессию на паузу или в любой момент повторно открыть эту справку через кнопку «?».')
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            tourId: 'complex-results-s3',
+            version: 1,
+            referenceCategory: 'practice',
+            referenceTags: wt('tours.complex_results_s3.tags', 'комплекс,итоги,привал,s3,бронза,серебро,золото,ошибки').split(','),
+            referenceOrder: 23,
+            route: ['/session/preview/results'],
+            autoStart: false,
+            autoStartDelay: 600,
+            totalStates: 3,
+            title: wt('tours.complex_results_s3.title', 'Итоги комплекса и Привал (S3)'),
+            summary: wt('tours.complex_results_s3.summary', 'Чекпоинт «Привал» между частями, получение медальона ступени (Бронза/Серебро/Золото) и разбор ошибок.'),
+            steps: [
+                {
+                    id: 's3-checkpoint-break',
+                    targets: [
+                        '[data-onboarding-target="s3-hero"]'
+                    ],
+                    placement: 'bottom',
+                    kicker: wt('tours.complex_results_s3.s3_checkpoint_break.kicker', 'Чекпоинт «Привал»'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="s3-hero"]',
+                            placement: 'bottom',
+                            offsetX: 0,
+                            offsetY: 18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complex_results_s3.s3_checkpoint_break.c0_title', 'Прогресс части сохранён'),
+                            body: wt('tours.complex_results_s3.s3_checkpoint_break.c0_body', 'После завершения части крупного комплекса открывается «Привал». Можно сразу перейти к следующей части, выбрать несколько частей подряд или спокойно выйти — пройденное уже зафиксировано.')
+                        }
+                    ]
+                },
+                {
+                    id: 's3-stage-unlocked',
+                    targets: [
+                        '[data-onboarding-target="s3-hero"]'
+                    ],
+                    placement: 'bottom',
+                    kicker: wt('tours.complex_results_s3.s3_stage_unlocked.kicker', 'Взятие ступени'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="s3-hero"]',
+                            placement: 'bottom',
+                            offsetX: 0,
+                            offsetY: 18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complex_results_s3.s3_stage_unlocked.c0_title', 'Медальон и следующая ступень'),
+                            body: wt('tours.complex_results_s3.s3_stage_unlocked.c0_body', 'Когда все части ступени закрыты, комплекс получает медальон Бронзы, Серебра или Золота и открывает следующую ступень. Проход потолка без ошибок с первой попытки даёт Золото с бликом.')
+                        }
+                    ]
+                },
+                {
+                    id: 's3-errors-review',
+                    targets: [
+                        '[data-onboarding-target="s3-problems"]'
+                    ],
+                    placement: 'top',
+                    scrollTarget: '[data-onboarding-target="s3-problems"]',
+                    scrollBlock: 'center',
+                    scrollBehavior: 'smooth',
+                    scrollWaitMs: 360,
+                    forceAutoScroll: true,
+                    kicker: wt('tours.complex_results_s3.s3_errors_review.kicker', 'Разбор ошибок'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="s3-problems"]',
+                            placement: 'top',
+                            offsetX: 0,
+                            offsetY: -18,
+                            gap: 20,
+                            keepPlacement: true,
+                            title: wt('tours.complex_results_s3.s3_errors_review.c0_title', 'Проблемные задания'),
+                            body: wt('tours.complex_results_s3.s3_errors_review.c0_body', 'Здесь собраны задания, где возникли ошибки. Кнопка «Разобрать ошибки» сравнивает ваш ответ с эталоном, а сами задания попадут в слабые места для повторения.')
                         }
                     ]
                 }

@@ -217,46 +217,130 @@
           </div>
           <div class="px-4">
             <div class="p-4 @container cx-card cx-onboarding-demo-card" data-onboarding-target="complexes-card" aria-hidden="true">
-              <div data-complex-card-shell class="cx-card-shell card-elevated relative flex flex-col items-stretch justify-start rounded-lg border border-primary-light cx-card-inner">
-                <div class="cx-card-body flex w-full min-w-0 grow flex-col items-stretch justify-center gap-3 p-4">
-                  <div class="cx-card-top">
-                    <div class="cx-card-heading">
-                      <div class="cx-card-title-row">
-                        <p class="cx-card-title text-text-main text-lg font-bold leading-tight tracking-[-0.015em]" data-i18n="complexes.card_demo_title">Демо-комплекс: активное обучение</p>
+              <div data-complex-card-shell class="cx-card-shell ltm-card-shell card-elevated relative flex flex-col items-stretch justify-start rounded-lg border border-border-subtle cx-card-inner">
+                <div class="cx-card-body flex w-full min-w-0 grow flex-col items-stretch justify-center">
+                  <div class="cx-card-body-row">
+                    <div class="ltm-emblem-unit" data-onboarding-target="complexes-medallions">
+                      <div class="ltm-medallion-well ltm-medallion-well--inprogress-silver">
+                        <svg class="ltm-medallion-svg" viewBox="0 0 52 52" aria-hidden="true">
+                          <circle cx="26" cy="26" r="21" fill="none" stroke="var(--ltm-divider-hairline)" stroke-width="3.2" />
+                          <circle cx="26" cy="26" r="21" fill="none" stroke="var(--ltm-tier-silver-accent)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="44 132" transform="rotate(-90 26 26)" />
+                          <circle cx="26" cy="26" r="14.5" fill="url(#ltmBronzeGrad)" stroke="#FED7AA" stroke-width="1.5" />
+                          <polygon points="26,18 28.5,23.2 34.2,24 30.1,28 31.1,33.6 26,30.9 20.9,33.6 21.9,28 17.8,24 23.5,23.2" fill="#FFF7ED" fill-opacity="0.95" />
+                        </svg>
                       </div>
-                      <div class="cx-card-badges">
-                        <span class="cx-card-badge pill pill-sm pill-warning"><span class="material-symbols-outlined text-sm">pause</span> <span data-i18n="complexes.status_paused">На паузе</span></span>
-                        <span class="cx-card-badge pill pill-sm pill-success"><span class="material-symbols-outlined text-sm">play_arrow</span> <span data-i18n="complexes.filter_active">В работе</span></span>
-                        <span class="cx-card-badge pill pill-sm pill-info"><span class="material-symbols-outlined text-sm">menu_book</span> <span data-i18n="complexes.btn_theory">Теория</span></span>
-                        <span class="cx-card-badge pill pill-sm pill-neutral"><span class="material-symbols-outlined text-sm">travel_explore</span> <span data-i18n="complexes.badge_from_catalog">Из каталога</span></span>
-                        <span class="cx-card-badge pill pill-sm pill-info"><span class="material-symbols-outlined text-sm">priority_high</span> <span data-i18n="complexes.filter_review">Нужно повторить</span></span>
+                      <span class="ltm-emblem-caption ltm-emblem-caption--silver" data-i18n="complexes.card_demo_emblem_caption">1/3 до Серебра</span>
+                    </div>
+                    <div class="cx-card-top">
+                      <div class="cx-card-heading">
+                        <div class="cx-card-title-row">
+                          <h2 class="cx-card-title" data-i18n="complexes.card_demo_title">Анатомия: нервная система</h2>
+                        </div>
+                        <div class="cx-card-badges">
+                          <span class="ltm-tasks-plain-meta" data-i18n="complexes.card_demo_tasks_count">18 заданий</span>
+                          <span class="ltm-memory-meter ltm-memory-meter--mid" data-onboarding-target="complexes-memory-meter">
+                            <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
+                            <span class="ltm-memory-value">78%</span>
+                          </span>
+                          <button type="button" class="detail-toggle-btn ltm-detail-trigger" data-onboarding-target="complexes-detail-trigger" tabindex="-1">
+                            <span class="truncate" data-i18n="complexes.ltm_btn_details_short">Подробнее</span>
+                            <span class="material-symbols-outlined cx-toggle-chevron" aria-hidden="true">expand_more</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
-                    <p class="cx-card-description text-[15px] font-normal" data-i18n="complexes.card_demo_desc">Учебная карточка показывает основные состояния комплекса: сохранённая сессия, прогресс, связанная теория, источник и действия.</p>
-                    <div class="cx-card-meta-stack">
-                      <div class="cx-card-inline-meta">
-                        <span><span data-i18n="complexes.paused_at_label">Пауза</span>: <span data-i18n="complexes.demo_paused_time">сегодня, 18:40</span></span>
-                        <span class="inline-flex items-center gap-2 whitespace-nowrap">
-                          <span><span data-i18n="complexes.progress_label">Прогресс</span> 4/12</span>
-                          <span class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-bg-secondary">
-                            <span class="block h-1.5 rounded-full bg-warning transition-all" style="width: 33%"></span>
-                          </span>
-                        </span>
+                    <div class="cx-card-actions cx-card-actions--tiles" data-onboarding-target="complexes-actions-tiles">
+                      <button type="button" class="ltm-action-tile ltm-action-tile--theory" data-onboarding-target="complexes-theory-action" tabindex="-1">
+                        <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
+                        <span class="ltm-action-tile__label" data-i18n="complexes.btn_theory">Теория</span>
+                      </button>
+                      <button type="button" class="ltm-action-tile ltm-action-tile--secondary" data-onboarding-target="complexes-review-action" tabindex="-1">
+                        <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+                        <span class="ltm-action-tile__label" data-i18n="complexes.ltm_btn_review_short">Повтор</span>
+                        <span class="ltm-action-tile__meta" data-i18n="complexes.card_demo_review_meta">2 · ~3 мин</span>
+                      </button>
+                      <div class="ltm-split-group" data-onboarding-target="complexes-start-action">
+                        <div class="ltm-action-split ltm-action-split--silver">
+                          <button type="button" class="ltm-action-tile ltm-action-tile--primary ltm-action-tile--silver" tabindex="-1">
+                            <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                            <span class="ltm-action-tile__label" data-i18n="complexes.card_demo_part_btn">Часть 2</span>
+                            <span class="ltm-action-tile__meta" data-i18n="complexes.card_demo_part_meta">~15 мин</span>
+                          </button>
+                          <button type="button" class="ltm-action-split__toggle" tabindex="-1" aria-expanded="false">
+                            <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+                          </button>
+                        </div>
+                        <div class="ltm-split-menu ltm-split-menu--picker" data-onboarding-target="complexes-parts-picker">
+                          <div class="ltm-part-picker-head">
+                            <span class="ltm-part-picker-title" data-i18n="complexes.ltm_picker_title">Сколько пройти сейчас</span>
+                            <span class="ltm-part-picker-right">
+                              <span class="ltm-part-picker-summary" data-i18n="complexes.card_demo_part_meta">~15 мин</span>
+                            </span>
+                          </div>
+                          <div class="ltm-part-bar">
+                            <button type="button" class="ltm-part-seg is-done" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">check</span>1</button>
+                            <button type="button" class="ltm-part-seg is-selected" tabindex="-1">2</button>
+                            <button type="button" class="ltm-part-seg" tabindex="-1">3</button>
+                          </div>
+                          <button type="button" class="ltm-part-picker-go" tabindex="-1">
+                            <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                            <span data-i18n="complexes.card_demo_picker_go">Начать: Часть 2 · 15 заданий</span>
+                          </button>
+                        </div>
                       </div>
-                      <p class="cx-card-inline-meta"><span><span data-i18n="complexes.total_tasks">Всего заданий</span>: <strong>12</strong></span><span class="cx-meta-divider">•</span><span><span data-i18n="complexes.adaptive_label">Адаптивность</span>: <strong data-i18n="complexes.adaptive_on">Вкл</strong></span></p>
                     </div>
                   </div>
-                  <div class="cx-card-actions">
-                    <div class="cx-card-actions-primary" data-onboarding-target="complexes-card-primary-actions">
-                      <button class="start-btn cx-btn cx-card-action-btn cx-card-action-btn--primary btn-primary inline-flex items-center justify-center text-sm font-bold" data-onboarding-target="complexes-start-action" type="button"><span class="material-symbols-outlined text-lg">play_arrow</span><span class="truncate" data-i18n="complexes.btn_continue">Продолжить</span></button>
-                      <button type="button" class="restart-session-btn cx-card-action-btn cx-card-action-btn--session btn-secondary inline-flex items-center justify-center gap-1.5 text-sm font-medium border-warning-light bg-warning-lighter text-warning-text"><span class="material-symbols-outlined text-lg">restart_alt</span><span class="truncate" data-i18n="complexes.btn_restart">Заново</span></button>
-                      <button class="theory-btn cx-card-action-btn cx-card-action-btn--theory btn-secondary inline-flex items-center justify-center gap-1.5 text-sm font-medium border-primary-light bg-primary-lighter text-primary" type="button"><span class="material-symbols-outlined text-lg">menu_book</span><span class="truncate" data-i18n="complexes.btn_theory">Теория</span></button>
-                      <button class="detail-toggle-btn cx-card-action-btn cx-card-action-btn--toggle btn-secondary inline-flex items-center justify-center gap-1 text-sm font-medium" data-onboarding-target="complexes-detail-action" type="button"><span class="truncate" data-i18n="complexes.btn_details">Подробнее</span><span class="material-symbols-outlined text-lg cx-toggle-chevron">expand_more</span></button>
-                    </div>
-                    <div class="cx-card-actions-secondary" data-onboarding-target="complexes-card-secondary-actions">
-                      <button class="pin-btn cx-card-action-btn--icon border-primary-light bg-primary-lighter text-primary" type="button" title="Закреплён в быстром доступе" data-i18n-title="complexes.pin_already"><span class="material-symbols-outlined text-lg">push_pin</span></button>
-                      <div class="cx-card-menu-wrapper relative">
-                        <button type="button" class="cx-card-menu-btn cx-card-action-btn--icon" title="Другие действия" data-i18n-title="complexes.more_actions"><span class="material-symbols-outlined text-lg">more_vert</span></button>
+                </div>
+                <div class="detail-panel cx-onboarding-demo-detail" data-onboarding-target="complexes-detail-panel">
+                  <div class="cx-detail-panel__clip">
+                    <div class="cx-detail-panel__inner">
+                      <p class="ltm-detail-full-desc" data-i18n="complexes.card_demo_desc">Отделы мозга, проводящие пути и черепные нервы — пошаговое закрепление на 3 ступенях.</p>
+                      <div class="ltm-detail-header">
+                        <div class="ltm-detail-tabs" data-onboarding-target="complexes-detail-tabs">
+                          <button class="ltm-detail-tab" type="button" aria-selected="false" tabindex="-1" data-i18n="complexes.ltm_tab_stages">Ступени</button>
+                          <button class="ltm-detail-tab" type="button" aria-selected="true" tabindex="-1" data-i18n="complexes.card_demo_tasks_tab">Задания (18)</button>
+                        </div>
+                        <span class="ltm-detail-source" data-i18n="complexes.card_demo_source">3 части · ~45 мин</span>
+                      </div>
+                      <div class="ltm-detail-pane">
+                        <div class="ltm-tasks-toolbar">
+                          <div class="ltm-tasks-filters" data-onboarding-target="complexes-detail-filters">
+                            <button type="button" class="ltm-tasks-filter-chip" aria-pressed="true" tabindex="-1" data-i18n="complexes.ltm_filter_all">Все</button>
+                            <button type="button" class="ltm-tasks-filter-chip" aria-pressed="false" tabindex="-1" data-i18n="complexes.card_demo_type_test">Тест</button>
+                            <button type="button" class="ltm-tasks-filter-chip" aria-pressed="false" tabindex="-1" data-i18n="complexes.card_demo_type_click">Клик</button>
+                          </div>
+                          <span class="ltm-tasks-sort-wrap">
+                            <span class="material-symbols-outlined" aria-hidden="true">sort</span>
+                            <span class="ltm-tasks-sort-select" data-i18n="complexes.ltm_sort_weak">Сначала слабые</span>
+                          </span>
+                        </div>
+                        <div class="ltm-tasks-list">
+                          <div class="ltm-task-row">
+                            <div class="ltm-task-row-lead">
+                              <span class="ltm-task-num">1</span>
+                              <p class="ltm-task-title" data-i18n="complexes.card_demo_task_1">Черепные нервы: пары I–VI</p>
+                            </div>
+                            <div class="ltm-task-row-trail">
+                              <span class="ltm-task-status ltm-task-status--weak" data-i18n="complexes.ltm_task_weak_badge">Ослабло</span>
+                              <span class="ltm-task-meta" data-i18n="complexes.card_demo_type_test">Тест</span>
+                              <button type="button" class="ltm-task-preview-btn" data-onboarding-target="complexes-detail-preview-btn" tabindex="-1">
+                                <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
+                              </button>
+                            </div>
+                          </div>
+                          <div class="ltm-task-row">
+                            <div class="ltm-task-row-lead">
+                              <span class="ltm-task-num">2</span>
+                              <p class="ltm-task-title" data-i18n="complexes.card_demo_task_2">Доли коры больших полушарий</p>
+                            </div>
+                            <div class="ltm-task-row-trail">
+                              <span class="ltm-task-meta" data-i18n="complexes.card_demo_type_click">Клик</span>
+                              <button type="button" class="ltm-task-preview-btn" tabindex="-1">
+                                <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>

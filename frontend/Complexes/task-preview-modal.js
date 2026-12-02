@@ -679,6 +679,9 @@
       bodyEl.innerHTML = `<p class="ltm-tasks-empty" style="color:var(--ltm-urgent-fg)">${escapeHtml(state.error)}</p>`;
     } else if (payload) {
       bodyEl.innerHTML = renderTaskBody(payload, state.mode, state.activeTestQ);
+      bodyEl.classList.remove("is-entering");
+      void bodyEl.offsetWidth;
+      bodyEl.classList.add("is-entering");
     }
 
     const numLabel = `${t("complexes.task_fallback", "Задание")} ${state.taskIndex + 1} / ${Math.max(1, state.taskTotal)}`;
@@ -732,22 +735,36 @@
     }
   }
 
+  let closeTimer = null;
+
   function open({ complexId, complexName = "", taskIndex = 0, taskTotal = 1, difficulty = 1 } = {}) {
     if (!complexId) return;
     const el = ensureModalDom();
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
     state.isOpen = true;
     state.complexId = String(complexId);
     state.complexName = String(complexName || "");
     state.taskTotal = Math.max(1, Number(taskTotal) || 1);
     state.mode = "task";
+    el.classList.remove("is-closing");
     el.classList.add("is-open");
     loadTask(Math.max(0, Number(taskIndex) || 0), Number(difficulty) || 1);
   }
 
   function close() {
+    if (!state.isOpen) return;
     state.isOpen = false;
     if (backdropEl) {
       backdropEl.classList.remove("is-open");
+      backdropEl.classList.add("is-closing");
+      if (closeTimer) clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
+        if (backdropEl) backdropEl.classList.remove("is-closing");
+        closeTimer = null;
+      }, 160);
     }
   }
 
