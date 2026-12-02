@@ -2008,11 +2008,24 @@ class TaskEvaluatorService:
         safe_correct = str(correct_text or '').strip()
         if not safe_user or not safe_correct:
             return None
-        return compare_words_with_tolerance_info(
-            safe_user,
-            safe_correct,
-            self._get_tolerance_config_for_labels()
-        )
+        cfg = self._get_tolerance_config_for_labels()
+        info = compare_words_with_tolerance_info(safe_user, safe_correct, cfg)
+        if info:
+            return info
+        u_words = safe_user.split()
+        c_words = safe_correct.split()
+        if len(u_words) > 1 and len(u_words) == len(c_words):
+            word_infos = [compare_words_with_tolerance_info(uw, cw, cfg) for uw, cw in zip(u_words, c_words)]
+            if all(wi is not None for wi in word_infos):
+                total_typos = sum(int(wi.get("distance") or 0) for wi in word_infos if wi.get("type") == "typo")
+                if total_typos <= 2:
+                    return {
+                        "type": "ending",
+                        "user_answer": safe_user,
+                        "correct_answer": safe_correct,
+                        "word_matches": word_infos,
+                    }
+        return None
 
     def _tokenize_label_text(self, text: str) -> List[str]:
         safe_text = str(text or '').strip().lower()
@@ -5824,7 +5837,8 @@ class TaskEvaluatorService:
                     best = solve_dp(r_idx + 1, mask)
                     r_id = r_ids[r_idx]
                     r_lvl = str(ref_nodes[r_id].get("level_id") or "")
-                    r_col_title = str(ref_nodes[r_id].get("column_title") or "").strip().lower()
+                    r_col_title_raw = str(ref_nodes[r_id].get("column_title") or "").strip()
+                    r_col_title = r_col_title_raw.lower()
 
                     for u_idx in range(k_len):
                         if mask & (1 << u_idx):
@@ -5833,11 +5847,14 @@ class TaskEvaluatorService:
                         u_lvl = str(user_nodes_map[u_id].get("level_id") or "")
                         if r_lvl and u_lvl and r_lvl != u_lvl:
                             continue
-                        u_col_title = str(user_nodes_map[u_id].get("column_title") or "").strip().lower()
+                        u_col_title_raw = str(user_nodes_map[u_id].get("column_title") or "").strip()
+                        u_col_title = u_col_title_raw.lower()
                         if r_col_title:
                             if u_col_title:
                                 if u_col_title != r_col_title:
-                                    continue
+                                    col_match = self._compare_named_text(u_col_title_raw, r_col_title_raw)
+                                    if not col_match:
+                                        continue
                             else:
                                 if r_id != u_id:
                                     continue
@@ -5864,16 +5881,20 @@ class TaskEvaluatorService:
             candidates = []
             for r_id in r_ids:
                 r_lvl = str(ref_nodes[r_id].get("level_id") or "")
-                r_col_title = str(ref_nodes[r_id].get("column_title") or "").strip().lower()
+                r_col_title_raw = str(ref_nodes[r_id].get("column_title") or "").strip()
+                r_col_title = r_col_title_raw.lower()
                 for u_id in u_ids:
                     u_lvl = str(user_nodes_map[u_id].get("level_id") or "")
                     if r_lvl and u_lvl and r_lvl != u_lvl:
                         continue
-                    u_col_title = str(user_nodes_map[u_id].get("column_title") or "").strip().lower()
+                    u_col_title_raw = str(user_nodes_map[u_id].get("column_title") or "").strip()
+                    u_col_title = u_col_title_raw.lower()
                     if r_col_title:
                         if u_col_title:
                             if u_col_title != r_col_title:
-                                continue
+                                col_match = self._compare_named_text(u_col_title_raw, r_col_title_raw)
+                                if not col_match:
+                                    continue
                         else:
                             if r_id != u_id:
                                 continue
@@ -6036,11 +6057,17 @@ class TaskEvaluatorService:
                     and len(own_unmatched_names) == 0
                 )
 
-            r_col_title = str(r_node.get("column_title") or "").strip().lower()
-            u_col_title = str(u_node.get("column_title") or "").strip().lower()
+            r_col_title_raw = str(r_node.get("column_title") or "").strip()
+            u_col_title_raw = str(u_node.get("column_title") or "").strip()
+            r_col_title = r_col_title_raw.lower()
+            u_col_title = u_col_title_raw.lower()
             if r_col_title:
                 if u_col_title:
-                    col_title_ok = (u_col_title == r_col_title)
+                    if u_col_title == r_col_title:
+                        col_title_ok = True
+                    else:
+                        col_match = self._compare_named_text(u_col_title_raw, r_col_title_raw)
+                        col_title_ok = bool(col_match)
                 else:
                     col_title_ok = (r_id == u_id)
             elif u_col_title:
@@ -7704,6 +7731,19 @@ class TaskEvaluatorService:
                             correct_texts.append(text)
                     return "; ".join(correct_texts)
 
+                _AUTO_KEYWORD_STOPWORDS = frozenset({
+                    # Русские предлоги, союзы, частицы
+                    "при", "для", "или", "под", "над", "из", "на", "по", "от", "до",
+                    "за", "во", "со", "об", "обо", "без", "про", "через", "между",
+                    "перед", "после", "как", "что", "это", "его", "ее", "их", "но",
+                    "же", "ли", "бы", "то", "не", "ни", "да", "ну", "изза", "изпод",
+                    # Украинские предлоги и союзы
+                    "та", "чи", "або", "вид", "пид", "миж", "про", "без", "до", "на",
+                    # Английские служебные слова
+                    "the", "and", "for", "with", "from", "into", "onto", "over",
+                    "under", "or", "of", "in", "on", "at", "to", "by", "is", "are", "an",
+                })
+
                 def _extract_keywords_from_question(question: Dict[str, Any]) -> List[str]:
                     kw: List[str] = list(question.get("keywords") or [])
                     answers_list = _extract_answer_options(question)
@@ -7717,12 +7757,17 @@ class TaskEvaluatorService:
                         or question.get("content", {}).get("reference_answer", "")
                     )
                     texts = correct_texts + ([ref] if ref else [])
+                    filtered_words: List[str] = []
+                    fallback_words: List[str] = []
                     for t in texts:
                         norm = self._normalize_text_for_comparison(t)
                         if norm:
                             for w in extract_words_from_text(norm):
                                 if len(w) > 1:
-                                    kw.append(w)
+                                    fallback_words.append(w)
+                                    if w not in _AUTO_KEYWORD_STOPWORDS:
+                                        filtered_words.append(w)
+                    kw.extend(filtered_words if filtered_words else fallback_words)
                     seen = set()
                     uniq: List[str] = []
                     for w in kw:

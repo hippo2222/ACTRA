@@ -394,16 +394,41 @@ class ComplexSessionController:
             ):
                 evaluation_result.message = "✅ Правильно!"
 
-    def start_session(self, complex_id: str, user_id: str, start_iteration: int = 1) -> bool:
+    def start_session(
+        self,
+        complex_id: str,
+        user_id: str,
+        start_iteration: int = 1,
+        *,
+        session_mode: str = "legacy",
+        target_stage: Optional[int] = None,
+        progress_snapshot: Any = None,
+        parts_count: Optional[Any] = None,
+    ) -> bool:
         """Start a new complex session."""
         logger.info(
-            "[ComplexSessionController.start_session] start_session complex_id=%s user_id=%s start_iteration=%s",
+            "[ComplexSessionController.start_session] start_session complex_id=%s user_id=%s start_iteration=%s mode=%s stage=%s parts_count=%s",
             complex_id,
             user_id,
             start_iteration,
+            session_mode,
+            target_stage,
+            parts_count,
         )
         try:
-            session = self.session_manager.start_session(complex_id, user_id, start_iteration)
+            norm_mode = str(session_mode or "legacy").strip().lower()
+            if norm_mode == "legacy" and target_stage is None and progress_snapshot is None and parts_count is None:
+                session = self.session_manager.start_session(complex_id, user_id, start_iteration)
+            else:
+                session = self.session_manager.start_session(
+                    complex_id,
+                    user_id,
+                    start_iteration,
+                    session_mode=norm_mode,
+                    target_stage=target_stage,
+                    progress_snapshot=progress_snapshot,
+                    parts_count=parts_count,
+                )
             self.current_session_id = session.id
 
             logger.info(

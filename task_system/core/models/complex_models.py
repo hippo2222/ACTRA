@@ -90,6 +90,8 @@ class QueuedTask(BaseModel):
     display_mode: Optional[str] = None
     source_task_ref: Optional[str] = None
     test_question_index: Optional[int] = None
+    is_warmup: bool = False
+    estimated_minutes: Optional[float] = None
 
 
 class ChainDefinition(BaseModel):
@@ -286,6 +288,20 @@ class ComplexSession(BaseModel):
         default=None,
         description="Состояние UI: на каком экране находится пользователь (task, task_results, iteration_results)"
     )
+    session_mode: str = Field(
+        default="legacy",
+        description="Режим прохождения сессии: legacy | stage | review"
+    )
+    target_stage: int = Field(default=1, description="Целевая ступень 1..3 для stage-сессии")
+    sprint_index: int = Field(default=1, description="Номер текущего Захода внутри ступени (1-based)")
+    sprint_total: int = Field(default=1, description="Плановое число Заходов внутри ступени")
+    stage_total_items: int = Field(default=0, description="Всего элементов в текущей ступени")
+    stage_completed_before_sprint: int = Field(default=0, description="Сколько элементов ступени уже закрыто до этого Захода")
+    warmup_count: int = Field(default=0, description="Количество разминочных заданий в начале Захода")
+    max_iterations: Optional[int] = Field(default=None, description="Максимум итераций для текущей сессии")
+    stage_ordered_item_keys: List[str] = Field(default_factory=list)
+    sprint_item_keys: List[str] = Field(default_factory=list)
+    tier_profile: Optional[Dict[str, Any]] = Field(default=None)
     
     class Config:
         extra = "allow"

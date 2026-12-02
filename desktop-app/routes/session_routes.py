@@ -149,6 +149,7 @@ def _serialize_active_session_item(session: Any, session_api: Any = None) -> Dic
         "is_preview": bool(getattr(session, "is_preview", False) or getattr(session, "complex_id", None) == "task_preview"),
         "task_modified": bool(getattr(session, "task_modified", False)),
         "source_context": getattr(session, "source_context", None),
+        "session_mode": str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower(),
     }
     try:
         if session_api is not None and hasattr(session_api, "get_resume_target"):
@@ -212,14 +213,16 @@ def _list_active_session_items(session_api: Any, user_id: str) -> List[Dict[str,
         ),
         reverse=True,
     )
-    seen_complexes = set()
+    seen_lanes = set()
     deduped_items = []
     for item in sorted_items:
         complex_id = item.get("complex_id")
         if complex_id:
-            if complex_id in seen_complexes:
+            lane = "review" if item.get("session_mode") == "review" else "main"
+            lane_key = (complex_id, lane)
+            if lane_key in seen_lanes:
                 continue
-            seen_complexes.add(complex_id)
+            seen_lanes.add(lane_key)
         deduped_items.append(item)
     return deduped_items
 
@@ -454,6 +457,10 @@ def _extract_current_queue_telemetry(
         "question_index": question_index,
         "stage": stage,
         "is_retry": is_retry,
+        "is_warmup": bool(getattr(queued_item, "is_warmup", False)),
+        "session_mode": str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower()
+        if session is not None
+        else "legacy",
     }
 
 
@@ -496,6 +503,8 @@ def _record_calendar_submit_attempt(
             is_retry=bool(telemetry.get("is_retry", False)),
             session_id=session_id,
             stage=telemetry.get("stage"),
+            is_warmup=bool(telemetry.get("is_warmup", False)),
+            session_mode=telemetry.get("session_mode", "legacy"),
         )
         logger.debug(
             "[HTTP] Calendar updated for task %s in complex %s",
@@ -1052,15 +1061,30 @@ def next_task(session_id: str) -> Any:
                             for r in (getattr(session_after, "completed_tasks", None) or [])
                             if getattr(r, "iteration_index", None) == completed_iter
                         ]
+                        warmup_keys = set()
+                        for q_item in (getattr(session_after, "queue", None) or []):
+                            if getattr(q_item, "is_warmup", False):
+                                w_ref = str(
+                                    getattr(q_item, "source_task_ref", None)
+                                    or getattr(q_item, "task_ref", None)
+                                    or ""
+                                ).strip()
+                                w_q = getattr(q_item, "test_question_index", None)
+                                try:
+                                    w_q = int(w_q) if w_q is not None else None
+                                except (TypeError, ValueError):
+                                    w_q = None
+                                warmup_keys.add((w_ref, w_q))
+
                         first_attempt_results = []
                         seen_keys = set()
                         for r in iter_results:
                             r_details = getattr(r, "details", None) or {}
-                            r_ref = (
+                            r_ref = str((
                                 r_details.get("source_task_ref")
                                 if isinstance(r_details, dict)
                                 else None
-                            ) or getattr(r, "task_ref", None) or ""
+                            ) or getattr(r, "task_ref", None) or "").strip()
                             r_q = (
                                 r_details.get("test_question_index")
                                 if isinstance(r_details, dict)
@@ -1068,29 +1092,60 @@ def next_task(session_id: str) -> Any:
                             )
                             if r_q is None and isinstance(r_details, dict):
                                 r_q = r_details.get("question_index")
-                            key = (r_ref, r_q)
+                            try:
+                                r_q_norm = int(r_q) if r_q is not None else None
+                            except (TypeError, ValueError):
+                                r_q_norm = None
+                            key = (r_ref, r_q_norm)
                             if key not in seen_keys:
                                 seen_keys.add(key)
                                 r_ok = bool(getattr(r, "success", False))
                                 first_attempt_results.append(
                                     {
                                         "task_ref": r_ref,
-                                        "question_index": r_q,
+                                        "question_index": r_q_norm,
                                         "success": r_ok,
                                         "user_grading": 1 if r_ok else 0,
+                                        "is_warmup": key in warmup_keys,
                                     }
                                 )
                         active_time_seconds = sum(
                             max(0, int(getattr(r, "time_spent", 0) or 0))
                             for r in iter_results
                         )
-                        calendar_service.record_session_stage_completion(
-                            complex_id=complex_id,
-                            session_id=session_id,
-                            stage=completed_iter,
-                            first_attempt_results=first_attempt_results,
-                            active_time_seconds=active_time_seconds,
-                        )
+                        sess_mode = str(getattr(session_after, "session_mode", "legacy") or "legacy").strip().lower()
+                        if sess_mode == "stage":
+                            stage_res = calendar_service.record_sprint_completion(
+                                complex_id=complex_id,
+                                session_id=session_id,
+                                stage=int(getattr(session_after, "target_stage", None) or completed_iter),
+                                sprint_item_keys=list(getattr(session_after, "sprint_item_keys", None) or []),
+                                first_attempt_results=first_attempt_results,
+                                tier_profile=getattr(session_after, "tier_profile", None),
+                                ordered_stage_item_keys=list(getattr(session_after, "stage_ordered_item_keys", None) or []),
+                                sprint_index=int(getattr(session_after, "sprint_index", 1) or 1),
+                                sprint_total=int(getattr(session_after, "sprint_total", 1) or 1),
+                                active_time_seconds=active_time_seconds,
+                            )
+                            if isinstance(stage_res, dict):
+                                data["stage_result"] = stage_res
+                        elif sess_mode == "review":
+                            review_res = calendar_service.record_review_session_completion(
+                                complex_id=complex_id,
+                                session_id=session_id,
+                                first_attempt_results=first_attempt_results,
+                                active_time_seconds=active_time_seconds,
+                            )
+                            if isinstance(review_res, dict):
+                                data["review_summary"] = review_res
+                        else:
+                            calendar_service.record_session_stage_completion(
+                                complex_id=complex_id,
+                                session_id=session_id,
+                                stage=completed_iter,
+                                first_attempt_results=first_attempt_results,
+                                active_time_seconds=active_time_seconds,
+                            )
                 except Exception as stage_exc:
                     logger.warning(
                         "[HTTP] Failed to record session stage completion: %s",
@@ -1350,6 +1405,22 @@ def get_final_results(session_id: str) -> Any:
         raise
     if data is None:
         return jsonify({"ok": False, "error": "final_results_not_found"}), 404
+    try:
+        ltm_summary = data.get("ltm_stage_summary") if isinstance(data, dict) else None
+        cal_svc = get_extra("calendar_service")
+        if isinstance(ltm_summary, dict) and cal_svc is not None and ltm_summary.get("complex_id"):
+            progress_obj = cal_svc.get_complex_progress(str(ltm_summary["complex_id"]))
+            if progress_obj is not None:
+                unlocked = int(getattr(progress_obj, "unlocked_tier", 0) or 0)
+                flawless = bool(getattr(progress_obj, "flawless_gold", False))
+                eff_unlocked = max(unlocked, int(ltm_summary.get("unlocked_tier") or 0))
+                ltm_summary["unlocked_tier"] = eff_unlocked
+                ltm_summary["flawless_gold"] = flawless
+                if ltm_summary.get("stage_completed") and eff_unlocked >= 3:
+                    ltm_summary["target_stage"] = 3
+                    ltm_summary["next_stage"] = None
+    except Exception:
+        pass
     return jsonify({"ok": True, "results": data})
 
 

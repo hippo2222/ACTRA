@@ -540,70 +540,295 @@ class AdaptiveSessionManager:
 
         return self._normalize_level_for_available(absolute_level, normalized_levels)
         
-    def start_session(self, complex_id: str, user_id: str, start_iteration: int = 1) -> ComplexSession:
-        """
-        Начинает новую сессию выполнения комплекса.
-        
-        Args:
-            complex_id: ID комплекса
-            user_id: ID пользователя
-            start_iteration: Начальная итерация (по умолчанию 1)
-        
-        Fail Fast при критических ошибках (парсинг комплекса, БД) -> выбросить исключение,
-        не создавать файл сессии.
-        
-        Если все задания битые: сессия создается, но завершается при первом get_next_task()
-        (очередь пуста).
-        """
-        complex_obj = self.complex_service.get_complex(complex_id)
-        if not complex_obj:
-            raise ValueError(f"Complex not found: {complex_id}")
-        
-        # Очищаем предыдущие активные/паузированные сессии для этого комплекса и пользователя
+    @staticmethod
+    def _queued_task_item_key(queued_task: QueuedTask) -> str:
+        base = str(getattr(queued_task, "source_task_ref", None) or queued_task.task_ref).strip()
+        q_idx = getattr(queued_task, "test_question_index", None)
+        if q_idx is not None:
+            try:
+                return f"{base}#q:{int(q_idx)}"
+            except (TypeError, ValueError):
+                pass
+        return base
+
+    def get_complex_tier_profile(self, complex_obj: Complex) -> Dict[str, Any]:
+        """Определить профиль рангов комплекса ([1], [1,2], [1,2,3]/error_detection) и число элементов."""
+        max_task_level = 1
+        has_error_detection = False
+        valid_task_count = 0
+        total_unique_items = 0
+
+        for task_ref in (getattr(complex_obj, "tasks", None) or []):
+            if not self._check_task_file_exists(task_ref):
+                continue
+            valid_task_count += 1
+            meta = self._load_task_metadata(task_ref)
+            if self._is_error_detection_metadata(meta):
+                has_error_detection = True
+            task_type = self._get_task_type(task_ref)
+            levels = self._normalize_iteration_level_list(
+                self.difficulty_manager.get_available_levels(task_type, task_ref)
+            )
+            if levels:
+                max_task_level = max(max_task_level, max(levels))
+
+            if task_type == "test" and self._get_test_question_display_mode(complex_obj, task_ref) == "scattered":
+                q_count = self._get_test_question_count(task_ref)
+                total_unique_items += max(1, q_count)
+            else:
+                total_unique_items += 1
+
+        settings = getattr(complex_obj, "settings", None)
+        raw_max_iter = getattr(settings, "max_iterations", None) if settings is not None else None
         try:
-            if hasattr(self.session_repository, "delete_session"):
+            cfg_cap = int(raw_max_iter) if raw_max_iter is not None and int(raw_max_iter) >= 1 else 3
+        except (TypeError, ValueError):
+            cfg_cap = 3
+        cfg_cap = max(1, min(3, cfg_cap))
+
+        natural_max = 3 if (max_task_level >= 3 or has_error_detection) else max(1, min(3, max_task_level))
+        max_stage = min(cfg_cap, natural_max)
+
+        if max_stage <= 1:
+            tier_kind = "single_level"
+        elif max_stage == 2:
+            tier_kind = "two_level"
+        else:
+            tier_kind = "three_level"
+
+        return {
+            "tier_kind": tier_kind,
+            "max_stage": max_stage,
+            "has_l2": max_stage >= 2,
+            "has_l3": max_stage >= 3,
+            "has_error_detection": has_error_detection,
+            "valid_task_count": valid_task_count,
+            "total_unique_items": total_unique_items,
+        }
+
+    def _estimate_queued_task_minutes(self, queued_task: QueuedTask) -> float:
+        display_mode = str(getattr(queued_task, "display_mode", "") or "").strip().lower()
+        if display_mode == "scattered":
+            return 0.8
+        task_type = self._get_task_type(queued_task.task_ref)
+        if task_type == "test":
+            q_count = max(1, int(self._get_test_question_count(queued_task.task_ref) or 1))
+            return round(min(8.0, 0.6 + 0.65 * q_count), 2)
+        if task_type == "open_answer":
+            q_count = int(self._get_test_question_count(queued_task.task_ref) or 0)
+            if q_count <= 1:
+                return 2.5
+            return round(min(10.0, 1.5 + 1.2 * q_count), 2)
+        if task_type in ("sequence_assembly", "draw"):
+            return 1.5 if int(getattr(queued_task, "difficulty", 1) or 1) <= 1 else 1.8
+        return 1.2
+
+    def _cleanup_prior_sessions_for_lane(
+        self,
+        complex_id: str,
+        user_id: str,
+        *,
+        lane: str,
+        legacy_cleanup: bool = False,
+    ) -> None:
+        try:
+            if legacy_cleanup:
+                if hasattr(self.session_repository, "delete_session"):
+                    self.session_repository.delete_session(complex_id, user_id)
+                to_remove = [
+                    sid for sid, s in self._active_sessions.items()
+                    if getattr(s, "complex_id", None) == complex_id
+                    and (getattr(s, "user_id", None) or user_id) == user_id
+                ]
+                for sid in to_remove:
+                    self._active_sessions.pop(sid, None)
+                return
+
+            def _matches_lane(sess_obj: Any) -> bool:
+                s_mode = str(getattr(sess_obj, "session_mode", "legacy") or "legacy").strip().lower()
+                s_lane = "review" if s_mode == "review" else "main"
+                return s_lane == lane
+
+            if hasattr(self.session_repository, "load_all_sessions") and hasattr(
+                self.session_repository, "delete_session_by_session_id"
+            ):
+                for existing in (self.session_repository.load_all_sessions(user_id) or []):
+                    if getattr(existing, "complex_id", None) != complex_id:
+                        continue
+                    if _matches_lane(existing):
+                        self.session_repository.delete_session_by_session_id(existing.id, user_id)
+            elif lane == "main" and hasattr(self.session_repository, "delete_session"):
                 self.session_repository.delete_session(complex_id, user_id)
+
             to_remove = [
                 sid for sid, s in self._active_sessions.items()
-                if getattr(s, "complex_id", None) == complex_id and (getattr(s, "user_id", None) or user_id) == user_id
+                if getattr(s, "complex_id", None) == complex_id
+                and (getattr(s, "user_id", None) or user_id) == user_id
+                and _matches_lane(s)
             ]
             for sid in to_remove:
                 self._active_sessions.pop(sid, None)
         except Exception:
             logger.warning(
-                f"[start_session] Failed to clean up prior sessions for complex_id={complex_id}, user_id={user_id}",
+                f"[start_session] Failed to clean up prior {lane} sessions for complex_id={complex_id}, user_id={user_id}",
                 exc_info=True,
             )
 
-        # Создаем новую сессию
-        session_id = f"session_{user_id}_{datetime.utcnow().timestamp()}"
+    def start_session(
+        self,
+        complex_id: str,
+        user_id: str,
+        start_iteration: int = 1,
+        *,
+        session_mode: str = "legacy",
+        target_stage: Optional[int] = None,
+        progress_snapshot: Any = None,
+        parts_count: Optional[Any] = None,
+        now: Optional[datetime] = None,
+    ) -> ComplexSession:
+        """
+        Начинает новую сессию выполнения комплекса.
+
+        Поддерживает режимы:
+        - "legacy": классический много-итерационный цикл 1 -> 2 -> 3 (обратная совместимость)
+        - "stage": 1 запуск = 1 Ступень (или 1 сбалансированный Заход >= 15 мин для больших комплексов)
+        - "review": самостоятельное интервальное повторение забытых/слабых элементов без сброса ступени
+        """
+        mode = str(session_mode or "legacy").strip().lower()
+        if mode not in ("legacy", "stage", "review"):
+            raise ValueError(f"Unsupported session_mode: {session_mode}")
+
+        complex_obj = self.complex_service.get_complex(complex_id)
+        if not complex_obj:
+            raise ValueError(f"Complex not found: {complex_id}")
+
+        lane = "review" if mode == "review" else "main"
+        self._cleanup_prior_sessions_for_lane(
+            complex_id,
+            user_id,
+            lane=lane,
+            legacy_cleanup=(mode == "legacy"),
+        )
+
+        ref_now = now or datetime.utcnow()
+        session_id = f"session_{user_id}_{ref_now.timestamp()}"
+
+        if mode == "legacy":
+            session = ComplexSession(
+                id=session_id,
+                complex_id=complex_id,
+                user_id=user_id,
+                start_time=ref_now,
+                version=1,
+                iteration=start_iteration,
+            )
+            session.iteration_timestamps[start_iteration] = {
+                "start": ref_now,
+                "end": None,
+            }
+            logger.info(
+                f"[start_session] Создана сессия: session_id={session_id}, user_id={user_id}, "
+                f"complex_id={complex_id}, start_iteration={start_iteration}"
+            )
+            self._generate_initial_queue(session, complex_obj, start_iteration)
+            self.session_repository.save_session(session, user_id)
+            self._active_sessions[session_id] = session
+            logger.info(
+                f"Started session {session_id} for complex {complex_id} at iteration {start_iteration}"
+            )
+            return session
+
+        tier_profile = self.get_complex_tier_profile(complex_obj)
+        max_stage = int(tier_profile["max_stage"])
+
+        if mode == "stage":
+            if target_stage is not None:
+                eff_stage = max(1, min(max_stage, int(target_stage)))
+            elif progress_snapshot is not None:
+                snap_stage = (
+                    progress_snapshot.get("current_stage", 1)
+                    if isinstance(progress_snapshot, dict)
+                    else getattr(progress_snapshot, "current_stage", 1)
+                )
+                eff_stage = max(1, min(max_stage, int(snap_stage or 1)))
+            else:
+                eff_stage = max(1, min(max_stage, int(start_iteration or 1)))
+
+            session = ComplexSession(
+                id=session_id,
+                complex_id=complex_id,
+                user_id=user_id,
+                start_time=ref_now,
+                version=1,
+                iteration=eff_stage,
+                session_mode="stage",
+                target_stage=eff_stage,
+                max_iterations=eff_stage,
+                tier_profile=tier_profile,
+            )
+            session.iteration_timestamps[eff_stage] = {
+                "start": ref_now,
+                "end": None,
+            }
+            self._populate_stage_session_queue(
+                session,
+                complex_obj,
+                stage=eff_stage,
+                tier_profile=tier_profile,
+                progress_snapshot=progress_snapshot,
+                parts_count=parts_count,
+                now=ref_now,
+            )
+            self.session_repository.save_session(session, user_id)
+            self._active_sessions[session_id] = session
+            logger.info(
+                f"Started STAGE session {session_id} for complex {complex_id} stage={eff_stage} "
+                f"sprint={session.sprint_index}/{session.sprint_total} queue={len(session.queue)}"
+            )
+            return session
+
+        # mode == "review"
+        unlocked = 0
+        if progress_snapshot is not None:
+            unlocked = int(
+                (
+                    progress_snapshot.get("unlocked_tier", 0)
+                    if isinstance(progress_snapshot, dict)
+                    else getattr(progress_snapshot, "unlocked_tier", 0)
+                )
+                or 0
+            )
+        review_stage = max(1, min(max_stage, unlocked or 1))
         session = ComplexSession(
             id=session_id,
             complex_id=complex_id,
             user_id=user_id,
-            start_time=datetime.utcnow(),
+            start_time=ref_now,
             version=1,
-            iteration=start_iteration
+            iteration=review_stage,
+            session_mode="review",
+            target_stage=review_stage,
+            max_iterations=review_stage,
+            sprint_index=1,
+            sprint_total=1,
+            tier_profile=tier_profile,
         )
-        
-        # Инициализируем timestamps для начальной итерации
-        session.iteration_timestamps[start_iteration] = {
-            'start': datetime.utcnow(),
-            'end': None
+        session.iteration_timestamps[review_stage] = {
+            "start": ref_now,
+            "end": None,
         }
-        
-        logger.info(f"[start_session] Создана сессия: session_id={session_id}, user_id={user_id}, "
-                   f"complex_id={complex_id}, start_iteration={start_iteration}")
-        
-        # Генерируем начальную очередь
-        self._generate_initial_queue(session, complex_obj, start_iteration)
-        
-        # Сохраняем сессию через SessionRepository
+        self._populate_review_session_queue(
+            session,
+            complex_obj,
+            review_stage=review_stage,
+            progress_snapshot=progress_snapshot,
+            now=ref_now,
+        )
         self.session_repository.save_session(session, user_id)
-        logger.info(f"[start_session] Сессия сохранена: session_id={session_id}, user_id={user_id}")
-        
         self._active_sessions[session_id] = session
-        logger.info(f"Started session {session_id} for complex {complex_id} at iteration {start_iteration}")
+        logger.info(
+            f"Started REVIEW session {session_id} for complex {complex_id} queue={len(session.queue)}"
+        )
         return session
     
     def restore_session(self, session: ComplexSession) -> None:
@@ -978,12 +1203,18 @@ class AdaptiveSessionManager:
         if not session or not session.is_active:
             return None
         
-        # Если очередь закончилась, генерируем следующую итерацию
+        # Если очередь закончилась, проверяем режим сессии
         if session.current_task_index >= len(session.queue):
-            # Сохраняем номер завершенной итерации для показа результатов
             completed_iteration = session.iteration
-            
-            # Генерируем следующую итерацию
+
+            if getattr(session, "session_mode", "legacy") in ("stage", "review"):
+                session.is_completed = True
+                session._completed_iteration_before_end = completed_iteration
+                final_summary = self.end_session(session_id)
+                if final_summary:
+                    session._final_summary = final_summary
+                return None
+
             complex_obj = self.complex_service.get_complex(session.complex_id)
             if not complex_obj:
                 logger.error(f"Complex {session.complex_id} not found")
@@ -1655,7 +1886,11 @@ class AdaptiveSessionManager:
                 question_indices=scattered_retry_indices or None,
             )
 
-        control_position_type = "next_iteration" if task_type == "test" else "end_of_phase"
+        sess_mode = str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower()
+        if sess_mode in ("stage", "review"):
+            control_position_type = "end_of_phase"
+        else:
+            control_position_type = "next_iteration" if task_type == "test" else "end_of_phase"
         tasks_to_add = []
 
         if single_retry_copy:
@@ -2232,26 +2467,17 @@ class AdaptiveSessionManager:
 
         return chunks
 
-    def _balance_chunks_by_type(
+    def _balance_chunks_by_type_as_chunks(
         self,
         chunks: List[List[QueuedTask]],
         seed_base: Optional[str],
         phase_id: int,
         max_run: int = 3,
-    ) -> List[QueuedTask]:
-        """
-        Балансирует типы заданий внутри фазы используя round-robin распределение.
-
-        Использует _chunk_variety_key вместо голого task_type, чтобы:
-        - связки (chain) не сливались в серию одного типа;
-        - scattered-вопросы не поглощали весь бюджет типа ``test``.
-
-        После round-robin применяет _break_monotony_runs (anti-run защита).
-        """
+    ) -> List[List[QueuedTask]]:
+        """Балансирует chunks внутри фазы и возвращает упорядоченный список атомарных chunks."""
         if not chunks:
             return []
 
-        # Группируем chunks по variety_key
         by_type: Dict[str, List[List[QueuedTask]]] = {}
         for chunk in chunks:
             if not chunk:
@@ -2259,27 +2485,17 @@ class AdaptiveSessionManager:
             vkey = self._chunk_variety_key(chunk)
             by_type.setdefault(vkey, []).append(chunk)
 
-        # Изолированное перемешивание внутри каждой группы variety_key
-        # Это гарантирует, что scattered-вопросы одного задания (и вообще задания одного типа)
-        # будут изначально в случайном порядке, а не сгруппированы.
         for vkey, group_chunks in by_type.items():
             if seed_base:
                 seed_material = f"{seed_base}:vkey:{vkey}:{phase_id}".encode("utf-8", errors="ignore")
                 seed_int = int.from_bytes(hashlib.sha256(seed_material).digest()[:8], "big", signed=False)
-                # Local RNG: deterministic per seed without reseeding the process-
-                # global random state (which would race across concurrent sessions).
                 random.Random(seed_int).shuffle(group_chunks)
             else:
                 random.shuffle(group_chunks)
 
-        # Если только один variety_key — просто возвращаем группу (она уже перемешана)
         if len(by_type) <= 1:
-            result = []
-            for chunk in (list(by_type.values())[0] if by_type else []):
-                result.extend(chunk)
-            return result
+            return list(list(by_type.values())[0]) if by_type else []
 
-        # Round-robin распределение по variety_key
         max_len = max(len(v) for v in by_type.values())
         sorted_types = sorted(by_type.keys())
 
@@ -2289,7 +2505,6 @@ class AdaptiveSessionManager:
                 if i < len(by_type[vkey]):
                     distributed.append(by_type[vkey][i])
 
-        # Лёгкий shuffle в окнах для непредсказуемости
         window_size = 3
         if seed_base:
             seed_material = f"{seed_base}:phase:{phase_id}:window".encode("utf-8", errors="ignore")
@@ -2305,41 +2520,34 @@ class AdaptiveSessionManager:
                 random.shuffle(window)
                 distributed[i:i + window_size] = window
 
-        # Anti-run: гарантируем не более max_run одного variety_key подряд
         if max_run > 0:
             distributed = self._break_monotony_runs(distributed, max_run)
 
-        # Flatten chunks в плоский список
-        result = []
+        return distributed
+
+    def _balance_chunks_by_type(
+        self,
+        chunks: List[List[QueuedTask]],
+        seed_base: Optional[str],
+        phase_id: int,
+        max_run: int = 3,
+    ) -> List[QueuedTask]:
+        """Балансирует типы заданий внутри фазы используя round-robin и anti-run защиту."""
+        distributed = self._balance_chunks_by_type_as_chunks(
+            chunks, seed_base, phase_id, max_run=max_run
+        )
+        result: List[QueuedTask] = []
         for chunk in distributed:
             result.extend(chunk)
-
-        logger.info(
-            "[_balance_chunks_by_type] Phase %s: %s tasks, variety_keys: %s",
-            phase_id,
-            len(result),
-            sorted_types,
-        )
-        if len(result) > 0:
-            logger.info(f"[_balance_chunks_by_type] First 10 task types: {[self._chunk_variety_key([t]) for t in result[:10]]}")
-            
         return result
 
-    def _sort_chunks_by_phase(
+    def _order_chunks_by_phase(
         self,
         chunks: List[List[QueuedTask]],
         seed_base: Optional[str] = None,
         max_same_type_run: int = 3,
-    ) -> List[QueuedTask]:
-        """
-        Сортирует блоки по фазам (0 -> 1 -> 2).
-        Внутри фазы блоки балансируются по variety_key с anti-run защитой.
-
-        Args:
-            chunks: Список блоков заданий
-            seed_base: Seed для детерминированности
-            max_same_type_run: Максимум подряд идущих chunks одного variety_key
-        """
+    ) -> List[List[QueuedTask]]:
+        """Сортирует атомарные блоки по фазам (0 -> 1 -> 2) без разрыва связок."""
         phase_groups: Dict[int, List[List[QueuedTask]]] = {0: [], 1: [], 2: []}
 
         for chunk in chunks:
@@ -2352,17 +2560,438 @@ class AdaptiveSessionManager:
                 phase = 1
             phase_groups[phase].append(chunk)
 
-        final_queue: List[QueuedTask] = []
+        ordered_chunks: List[List[QueuedTask]] = []
         for phase_id in sorted(phase_groups.keys()):
-            balanced = self._balance_chunks_by_type(
-                phase_groups[phase_id],
-                seed_base,
-                phase_id,
-                max_run=max_same_type_run,
+            ordered_chunks.extend(
+                self._balance_chunks_by_type_as_chunks(
+                    phase_groups[phase_id],
+                    seed_base,
+                    phase_id,
+                    max_run=max_same_type_run,
+                )
             )
-            final_queue.extend(balanced)
+        return ordered_chunks
 
+    def _sort_chunks_by_phase(
+        self,
+        chunks: List[List[QueuedTask]],
+        seed_base: Optional[str] = None,
+        max_same_type_run: int = 3,
+    ) -> List[QueuedTask]:
+        """Сортирует блоки по фазам (0 -> 1 -> 2) и разворачивает в плоскую очередь."""
+        final_queue: List[QueuedTask] = []
+        for chunk in self._order_chunks_by_phase(
+            chunks,
+            seed_base=seed_base,
+            max_same_type_run=max_same_type_run,
+        ):
+            final_queue.extend(chunk)
         return final_queue
+
+    # =========================================================================
+    # STAGED PROGRESSION / SPRINTS / WARM-UP / INDEPENDENT REVIEW (LTM-2A)
+    # =========================================================================
+
+    def _build_stage_chunks(
+        self,
+        session: ComplexSession,
+        complex_obj: Complex,
+        stage: int,
+        tier_profile: Dict[str, Any],
+    ) -> List[List[QueuedTask]]:
+        """Собрать упорядоченный список атомарных блоков для одной Ступени (1..3) с защитой связок."""
+        valid_tasks: List[str] = []
+        error_detection_only = True
+        for task_ref in (complex_obj.tasks or []):
+            if task_ref in session.broken_tasks:
+                continue
+            if not self._check_task_file_exists(task_ref):
+                session.broken_tasks.append(task_ref)
+                continue
+            valid_tasks.append(task_ref)
+            if not self._is_error_detection_metadata(self._load_task_metadata(task_ref)):
+                error_detection_only = False
+
+        if not valid_tasks:
+            if complex_obj.tasks and all(t in session.broken_tasks for t in complex_obj.tasks):
+                raise ValueError(
+                    f"Невозможно запустить комплекс '{complex_obj.name}': все задания недоступны."
+                )
+            if not complex_obj.tasks:
+                raise ValueError(f"Комплекс '{complex_obj.name}' не содержит заданий.")
+            return []
+
+        raw_chains = getattr(complex_obj, "chains", None) or []
+        chain_members: List[set] = []
+        ref_to_chain_idx: Dict[str, int] = {}
+        for ch in raw_chains:
+            refs = (
+                list(ch.tasks)
+                if isinstance(ch, ChainDefinition)
+                else (list(ch.get("tasks") or []) if isinstance(ch, dict) else (list(ch) if isinstance(ch, list) else []))
+            )
+            valid_refs = [r for r in refs if r in valid_tasks]
+            if len(valid_refs) >= 2:
+                idx = len(chain_members)
+                chain_members.append(set(valid_refs))
+                for r in valid_refs:
+                    ref_to_chain_idx[r] = idx
+
+        max_stage = int(tier_profile.get("max_stage") or 3)
+        natural_participates: Dict[str, Optional[int]] = {}
+        task_max_levels: Dict[str, int] = {}
+        is_ed_map: Dict[str, bool] = {}
+
+        for task_ref in valid_tasks:
+            meta = self._load_task_metadata(task_ref)
+            is_ed = self._is_error_detection_metadata(meta)
+            is_ed_map[task_ref] = is_ed
+            task_type = self._get_task_type(task_ref)
+            levels = self._normalize_iteration_level_list(
+                self.difficulty_manager.get_available_levels(task_type, task_ref)
+            )
+            t_max = max(levels) if levels else 1
+            task_max_levels[task_ref] = t_max
+            if is_ed:
+                if error_detection_only or stage >= max_stage:
+                    natural_participates[task_ref] = t_max
+                else:
+                    natural_participates[task_ref] = None
+            else:
+                if levels and stage in levels:
+                    natural_participates[task_ref] = stage
+                elif not levels and stage == 1:
+                    natural_participates[task_ref] = 1
+                else:
+                    natural_participates[task_ref] = None
+
+        active_chain_indices = {
+            ref_to_chain_idx[r]
+            for r, diff in natural_participates.items()
+            if diff is not None and r in ref_to_chain_idx
+        }
+
+        queue: List[QueuedTask] = []
+        for task_ref in valid_tasks:
+            difficulty = natural_participates.get(task_ref)
+            if difficulty is None and ref_to_chain_idx.get(task_ref) in active_chain_indices:
+                # Chain-sibling preservation: связка остаётся неделимой даже на L3
+                difficulty = task_max_levels[task_ref]
+            if difficulty is None:
+                continue
+
+            built = self._build_queued_tasks_for_complex_task(
+                complex_obj,
+                task_ref,
+                difficulty,
+                is_retry=False,
+                origin_iteration=None,
+            )
+            for qt in built:
+                qt.estimated_minutes = self._estimate_queued_task_minutes(qt)
+            queue.extend(built)
+
+        if not queue:
+            return []
+
+        max_run = int(getattr(getattr(complex_obj, "settings", None), "max_same_type_run", 3) or 3)
+        seed_base = f"{complex_obj.id}:stage:{stage}"
+        chunks = self._group_tasks_into_chunks(
+            queue,
+            raw_chains,
+            iteration=stage,
+            seed_base=seed_base,
+            allow_shuffle=True,
+        )
+        return self._order_chunks_by_phase(
+            chunks,
+            seed_base=seed_base,
+            max_same_type_run=max_run,
+        )
+
+    def _slice_next_sprint_chunks(
+        self,
+        remaining_chunks: List[List[QueuedTask]],
+        *,
+        parts_count: Optional[Any] = None,
+    ) -> Tuple[List[List[QueuedTask]], int]:
+        """Разделить крупные комплексы (>= 30 мин) на сбалансированные Части >= 15 мин.
+
+        Если передан ``parts_count``:
+        - ``None`` / ``1``: вернуть 1 следующую часть (по умолчанию).
+        - ``int >= 2``: объединить до ``parts_count`` ближайших частей подряд.
+        - ``"all"``: вернуть весь остаток ступени целиком без привалов.
+        """
+        if not remaining_chunks:
+            return [], 1
+
+        # Нормализация parts_count
+        take_all = False
+        requested_parts = 1
+        if isinstance(parts_count, str) and parts_count.strip().lower() == "all":
+            take_all = True
+        elif parts_count is not None and not isinstance(parts_count, bool):
+            try:
+                requested_parts = max(1, int(parts_count))
+            except (TypeError, ValueError):
+                requested_parts = 1
+
+        if take_all:
+            return list(remaining_chunks), 1
+
+        chunk_mins = [
+            sum(float(getattr(t, "estimated_minutes", None) or self._estimate_queued_task_minutes(t)) for t in ch)
+            for ch in remaining_chunks
+        ]
+
+        def _take_first_slice(start_idx: int) -> Tuple[int, float]:
+            rem_total = sum(chunk_mins[start_idx:])
+            rem_count = len(chunk_mins) - start_idx
+            if rem_total < 30.0 or rem_count <= 1:
+                return len(chunk_mins), rem_total
+
+            k = max(1, int(rem_total // 15.0))
+            if k <= 1:
+                return len(chunk_mins), rem_total
+
+            target = rem_total / k
+            acc = chunk_mins[start_idx]
+            idx = start_idx + 1
+            while idx < len(chunk_mins):
+                after_acc = acc + chunk_mins[idx]
+                tail_after = rem_total - after_acc
+                if tail_after < 15.0:
+                    if acc >= 15.0:
+                        break
+                    # Невозможен сплит с хвостом >= 15 мин — объединяем остаток целиком
+                    return len(chunk_mins), rem_total
+                if acc >= target:
+                    break
+                if acc >= 15.0 and abs(after_acc - target) > abs(acc - target):
+                    break
+                acc = after_acc
+                idx += 1
+            return idx, acc
+
+        # Выбираем requested_parts последовательных частей
+        cursor = 0
+        taken_parts = 0
+        while cursor < len(remaining_chunks) and taken_parts < requested_parts:
+            next_end, _ = _take_first_slice(cursor)
+            taken_parts += 1
+            if next_end <= cursor:
+                cursor = len(remaining_chunks)
+                break
+            cursor = next_end
+
+        sprint_chunks = list(remaining_chunks[:cursor])
+
+        # Считаем, сколько запусков осталось всего (текущий объединённый запуск + оставшиеся части)
+        total_sprints_rem = 1
+        tail_cursor = cursor
+        while tail_cursor < len(remaining_chunks):
+            next_end, _ = _take_first_slice(tail_cursor)
+            total_sprints_rem += 1
+            if next_end <= tail_cursor:
+                break
+            tail_cursor = next_end
+
+        return sprint_chunks, total_sprints_rem
+
+    def _select_warmup_tasks(
+        self,
+        all_stage_chunks: List[List[QueuedTask]],
+        completed_keys: set,
+        progress_snapshot: Any,
+        now: datetime,
+    ) -> List[QueuedTask]:
+        """Подобрать 2-4 наиболее забытых элемента для разминки после паузы >= 24ч."""
+        if not completed_keys or progress_snapshot is None:
+            return []
+
+        if isinstance(progress_snapshot, dict):
+            active_plan = progress_snapshot.get("active_stage_plan")
+            item_states = progress_snapshot.get("item_states") or {}
+        else:
+            active_plan = getattr(progress_snapshot, "active_stage_plan", None)
+            item_states = getattr(progress_snapshot, "item_states", None) or {}
+
+        if not isinstance(active_plan, dict):
+            return []
+
+        from services.calendar.health_score_service import HealthScoreService
+
+        anchor_dt = HealthScoreService._parse_iso_dt(
+            active_plan.get("last_sprint_at") or active_plan.get("started_at")
+        )
+        if anchor_dt is None:
+            return []
+        ref_now = HealthScoreService._parse_iso_dt(now) or datetime.utcnow()
+        if (ref_now - anchor_dt).total_seconds() < 86400.0:
+            return []
+
+        health_svc = HealthScoreService()
+        candidates: List[Tuple[float, int, str, QueuedTask]] = []
+        seen_keys = set()
+
+        for ch in all_stage_chunks:
+            # Стараемся не тащить в короткую разминку длинные связки (> 3 заданий)
+            is_long_chain = len(ch) > 3
+            for qt in ch:
+                key = self._queued_task_item_key(qt)
+                if key not in completed_keys or key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                st = item_states.get(key) if isinstance(item_states, dict) else None
+                retrievability = health_svc.calculate_item_retrievability(st, now=ref_now)
+                if retrievability >= 0.55:
+                    continue
+                lapses = int((st or {}).get("lapses") or 0) if isinstance(st, dict) else 0
+                candidates.append((retrievability if not is_long_chain else retrievability + 0.25, -lapses, key, qt))
+
+        if not candidates:
+            return []
+
+        candidates.sort(key=lambda row: (row[0], row[1], row[2]))
+        selected: List[QueuedTask] = []
+        acc_minutes = 0.0
+        for _, _, _, qt in candidates:
+            est = float(getattr(qt, "estimated_minutes", None) or self._estimate_queued_task_minutes(qt))
+            if len(selected) >= 4:
+                break
+            if len(selected) >= 2 and (acc_minutes + est) > 4.5:
+                break
+            warmup_copy = qt.model_copy(update={"is_warmup": True, "is_retry": False}) if hasattr(qt, "model_copy") else qt.copy(update={"is_warmup": True, "is_retry": False})
+            selected.append(warmup_copy)
+            acc_minutes += est
+
+        return selected
+
+    def _populate_stage_session_queue(
+        self,
+        session: ComplexSession,
+        complex_obj: Complex,
+        *,
+        stage: int,
+        tier_profile: Dict[str, Any],
+        progress_snapshot: Any,
+        parts_count: Optional[Any] = None,
+        now: datetime,
+    ) -> None:
+        all_stage_chunks = self._build_stage_chunks(session, complex_obj, stage, tier_profile)
+        all_item_keys = [
+            self._queued_task_item_key(t)
+            for ch in all_stage_chunks
+            for t in ch
+        ]
+
+        active_plan = None
+        if progress_snapshot is not None:
+            active_plan = (
+                progress_snapshot.get("active_stage_plan")
+                if isinstance(progress_snapshot, dict)
+                else getattr(progress_snapshot, "active_stage_plan", None)
+            )
+
+        completed_keys: set = set()
+        remaining_chunks = list(all_stage_chunks)
+        warmup_tasks: List[QueuedTask] = []
+        sprints_done = 0
+
+        if isinstance(active_plan, dict) and int(active_plan.get("stage") or 0) == stage:
+            raw_done = set(str(k) for k in (active_plan.get("completed_item_keys") or []) if k)
+            filtered_chunks: List[List[QueuedTask]] = []
+            for ch in all_stage_chunks:
+                uncompleted = [t for t in ch if self._queued_task_item_key(t) not in raw_done]
+                if uncompleted:
+                    filtered_chunks.append(uncompleted)
+            if filtered_chunks:
+                completed_keys = raw_done
+                remaining_chunks = filtered_chunks
+                sprints_done = max(0, int(active_plan.get("sprints_completed") or 0))
+                warmup_tasks = self._select_warmup_tasks(
+                    all_stage_chunks, completed_keys, progress_snapshot, now
+                )
+
+        sprint_chunks, rem_sprint_count = self._slice_next_sprint_chunks(
+            remaining_chunks,
+            parts_count=parts_count,
+        )
+        sprint_tasks = [t for ch in sprint_chunks for t in ch]
+
+        session.queue = list(warmup_tasks) + list(sprint_tasks)
+        session.warmup_count = len(warmup_tasks)
+        session.sprint_index = sprints_done + 1
+        session.sprint_total = sprints_done + max(1, rem_sprint_count)
+        session.stage_total_items = len(all_item_keys)
+        session.stage_completed_before_sprint = len(completed_keys & set(all_item_keys))
+        session.stage_ordered_item_keys = all_item_keys
+        session.sprint_item_keys = [self._queued_task_item_key(t) for t in sprint_tasks]
+        session.current_task_index = 0
+
+    def _populate_review_session_queue(
+        self,
+        session: ComplexSession,
+        complex_obj: Complex,
+        *,
+        review_stage: int,
+        progress_snapshot: Any,
+        now: datetime,
+    ) -> None:
+        from services.calendar.health_score_service import HealthScoreService
+
+        health_svc = HealthScoreService()
+        ref_now = HealthScoreService._parse_iso_dt(now) or datetime.utcnow()
+        item_states = (
+            (progress_snapshot.get("item_states") if isinstance(progress_snapshot, dict) else getattr(progress_snapshot, "item_states", None))
+            or {}
+        )
+        weak_items = (
+            (progress_snapshot.get("weak_items") if isinstance(progress_snapshot, dict) else getattr(progress_snapshot, "weak_items", None))
+            or {}
+        )
+
+        candidates: List[Tuple[bool, float, float, QueuedTask]] = []
+        for task_ref in (complex_obj.tasks or []):
+            if task_ref in session.broken_tasks or not self._check_task_file_exists(task_ref):
+                continue
+            task_type = self._get_task_type(task_ref)
+            max_lvl = self._get_task_max_level(task_type, task_ref)
+            diff = min(review_stage, max_lvl)
+            built = self._build_queued_tasks_for_complex_task(
+                complex_obj, task_ref, diff, is_retry=False, origin_iteration=None
+            )
+            for qt in built:
+                qt.estimated_minutes = self._estimate_queued_task_minutes(qt)
+                key = self._queued_task_item_key(qt)
+                st = item_states.get(key) if isinstance(item_states, dict) else None
+                is_weak = key in weak_items
+                r_val = health_svc.calculate_item_retrievability(st, now=ref_now) if isinstance(st, dict) else 0.0
+                needs_review = is_weak or (isinstance(st, dict) and r_val < 0.70)
+                urgency = (1.0 - r_val) + (0.25 if is_weak else 0.0)
+                candidates.append((needs_review, urgency, -float(qt.estimated_minutes or 1.2), qt))
+
+        due_items = [row for row in candidates if row[0]]
+        pool = due_items if due_items else candidates
+        pool.sort(key=lambda row: row[1], reverse=True)
+
+        selected: List[QueuedTask] = []
+        total_min = 0.0
+        for _, _, _, qt in pool:
+            est = float(qt.estimated_minutes or 1.2)
+            if selected and (total_min + est) > 18.0:
+                continue
+            selected.append(qt)
+            total_min += est
+            if total_min >= 18.0:
+                break
+
+        session.queue = selected
+        session.warmup_count = 0
+        session.sprint_item_keys = [self._queued_task_item_key(t) for t in selected]
+        session.stage_ordered_item_keys = list(session.sprint_item_keys)
+        session.stage_total_items = len(selected)
+        session.current_task_index = 0
     
     def _generate_initial_queue(
         self,

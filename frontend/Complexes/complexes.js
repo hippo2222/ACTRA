@@ -155,6 +155,7 @@ function wt(key, fallback) {
           let currentComplexesUserId = "";
           let currentComplexesUserIdPromise = null;
           let complexTaskNameCache = {};
+          let complexTaskTypeCache = {};
           let workspaceLimitsSummary = null;
           let workspacePlanName = "";
           const linkedComplexDetailCache = new Map();
@@ -2209,6 +2210,542 @@ function wt(key, fallback) {
             }).join("");
           }
 
+          function getLtmCanonicalTaskTypeLabel(rawType) {
+            const key = String(rawType || "").trim().toLowerCase();
+            const map = {
+              test: wt('complexes.task_type_test', 'Тест'),
+              click: wt('complexes.task_type_click', 'Клик'),
+              draw: wt('complexes.task_type_draw', 'Рисование'),
+              sequence_assembly: wt('complexes.task_type_sequence', 'Последовательность'),
+              image_labeling: wt('complexes.task_type_image_labeling', 'Подписи на рисунке'),
+              open_answer: wt('complexes.task_type_open', 'Открытый ответ'),
+            };
+            return map[key] || key;
+          }
+
+          function getLtmTierMeta(stageNum) {
+            const s = Number(stageNum) || 1;
+            if (s >= 3) {
+              return { key: "gold", name: wt('complexes.ltm_tier_gold', 'Золото'), genitive: wt('complexes.ltm_tier_gold_gen', 'Золота'), icon: "military_tech" };
+            }
+            if (s === 2) {
+              return { key: "silver", name: wt('complexes.ltm_tier_silver', 'Серебро'), genitive: wt('complexes.ltm_tier_silver_gen', 'Серебра'), icon: "workspace_premium" };
+            }
+            return { key: "bronze", name: wt('complexes.ltm_tier_bronze', 'Бронза'), genitive: wt('complexes.ltm_tier_bronze_gen', 'Бронзы'), icon: "star" };
+          }
+
+          function formatLtmTasksCountLabel(count) {
+            const n = Math.max(0, Number(count) || 0);
+            return wt('complexes.ltm_tasks_count_short', '{count} зад.').replace('{count}', String(n));
+          }
+
+          function formatLtmMinutesEstimate(taskCount) {
+            const mins = Math.max(2, Math.round((Number(taskCount) || 1) * 1.15));
+            return wt('complexes.ltm_approx_min', '~{min} мин').replace('{min}', String(mins));
+          }
+
+          function buildLtmMedallionHtml(healthEntry) {
+            const unlockedTier = Number(healthEntry?.unlocked_tier || 0);
+            const flawlessGold = Boolean(healthEntry?.flawless_gold);
+            const plan = healthEntry?.active_stage_plan && typeof healthEntry.active_stage_plan === "object"
+              ? healthEntry.active_stage_plan
+              : null;
+
+            if (unlockedTier >= 3) {
+              const wellCls = flawlessGold ? "ltm-medallion-well--gold-flawless" : "ltm-medallion-well--gold";
+              return `
+                <div class="ltm-emblem-unit" aria-label="${escapeHtml(wt('complexes.ltm_emblem_gold_aria', 'Ранг комплекса: Золото получено'))}">
+                  <div class="ltm-medallion-well ${wellCls}">
+                    <svg class="ltm-medallion-svg" viewBox="0 0 52 52" aria-hidden="true">
+                      <circle cx="26" cy="26" r="19" fill="url(#ltmGoldGrad)" stroke="#FEF9C3" stroke-width="2" />
+                      <polygon points="26,12 30,20 39,21 32,27 34,36 26,31 18,36 20,27 13,21 22,20" fill="#FFFBEB" fill-opacity="0.96" />
+                    </svg>
+                  </div>
+                  <span class="ltm-emblem-caption ltm-emblem-caption--gold">${escapeHtml(wt('complexes.ltm_tier_gold', 'Золото'))}</span>
+                </div>`;
+            }
+
+            if (plan && Number(plan.sprint_total_estimate || 0) > 1 && Number(plan.sprints_completed || 0) > 0) {
+              const planStage = Number(plan.stage || 1);
+              const doneParts = Math.min(Number(plan.sprints_completed || 0), Number(plan.sprint_total_estimate || 1));
+              const totalParts = Math.max(1, Number(plan.sprint_total_estimate || 1));
+              const tier = getLtmTierMeta(planStage);
+              const dashFilled = Math.round((doneParts / totalParts) * 132);
+              const wellCls = planStage === 2 ? "ltm-medallion-well--inprogress-silver" : planStage >= 3 ? "ltm-medallion-well--inprogress-gold" : "ltm-medallion-well--inprogress";
+              const accentVar = planStage === 2 ? "var(--ltm-tier-silver-accent)" : planStage >= 3 ? "var(--ltm-tier-gold-accent)" : "var(--ltm-tier-bronze-accent)";
+              const fgVar = planStage === 2 ? "var(--ltm-tier-silver-fg)" : planStage >= 3 ? "var(--ltm-tier-gold-fg)" : "var(--ltm-tier-bronze-fg)";
+              const caption = wt('complexes.ltm_parts_to_tier', '{done}/{total} до {tier}')
+                .replace('{done}', String(doneParts))
+                .replace('{total}', String(totalParts))
+                .replace('{tier}', tier.genitive);
+              return `
+                <div class="ltm-emblem-unit" aria-label="${escapeHtml(caption)}">
+                  <div class="ltm-medallion-well ${wellCls}">
+                    <svg class="ltm-medallion-svg" viewBox="0 0 52 52" aria-hidden="true">
+                      <circle cx="26" cy="26" r="21" fill="none" stroke="color-mix(in srgb, ${accentVar} 28%, transparent)" stroke-width="4" />
+                      <circle cx="26" cy="26" r="21" fill="none" stroke="${accentVar}" stroke-width="4" stroke-dasharray="${dashFilled} 132" transform="rotate(-90 26 26)" stroke-linecap="round" />
+                      <polygon points="26,13 29.5,20.5 37.5,21.5 31.5,27 33,35 26,31 19,35 20.5,27 14.5,21.5 22.5,20.5" fill="none" stroke="${fgVar}" stroke-width="2" stroke-linejoin="round" />
+                    </svg>
+                  </div>
+                  <span class="ltm-emblem-caption ltm-emblem-caption--inprogress">${escapeHtml(caption)}</span>
+                </div>`;
+            }
+
+            if (unlockedTier === 2) {
+              return `
+                <div class="ltm-emblem-unit" aria-label="${escapeHtml(wt('complexes.ltm_emblem_silver_aria', 'Ранг комплекса: Серебро получено'))}">
+                  <div class="ltm-medallion-well ltm-medallion-well--silver">
+                    <svg class="ltm-medallion-svg" viewBox="0 0 52 52" aria-hidden="true">
+                      <circle cx="26" cy="26" r="19" fill="url(#ltmSilverGrad)" stroke="#F8FAFC" stroke-width="2" />
+                      <polygon points="26,12 30,20 39,21 32,27 34,36 26,31 18,36 20,27 13,21 22,20" fill="#FFFFFF" fill-opacity="0.95" />
+                    </svg>
+                  </div>
+                  <span class="ltm-emblem-caption ltm-emblem-caption--silver">${escapeHtml(wt('complexes.ltm_tier_silver', 'Серебро'))}</span>
+                </div>`;
+            }
+
+            if (unlockedTier === 1) {
+              return `
+                <div class="ltm-emblem-unit" aria-label="${escapeHtml(wt('complexes.ltm_emblem_bronze_aria', 'Ранг комплекса: Бронза получена'))}">
+                  <div class="ltm-medallion-well ltm-medallion-well--bronze">
+                    <svg class="ltm-medallion-svg" viewBox="0 0 52 52" aria-hidden="true">
+                      <circle cx="26" cy="26" r="19" fill="url(#ltmBronzeGrad)" stroke="#FFEDD5" stroke-width="2" />
+                      <polygon points="26,12 30,20 39,21 32,27 34,36 26,31 18,36 20,27 13,21 22,20" fill="#FFF7ED" fill-opacity="0.95" />
+                    </svg>
+                  </div>
+                  <span class="ltm-emblem-caption ltm-emblem-caption--bronze">${escapeHtml(wt('complexes.ltm_tier_bronze', 'Бронза'))}</span>
+                </div>`;
+            }
+
+            return `
+              <div class="ltm-emblem-unit" aria-label="${escapeHtml(wt('complexes.ltm_emblem_new_aria', 'Новый комплекс'))}">
+                <div class="ltm-medallion-well ltm-medallion-well--idle">
+                  <span class="material-symbols-outlined" aria-hidden="true">school</span>
+                </div>
+                <span class="ltm-emblem-caption ltm-emblem-caption--idle">${escapeHtml(wt('complexes.ltm_emblem_new', 'Новый'))}</span>
+              </div>`;
+          }
+
+          function buildLtmMemoryMeterHtml(healthEntry) {
+            if (!healthEntry || typeof healthEntry.health_percent !== "number") return "";
+            const pct = Math.max(0, Math.min(100, Math.round(healthEntry.health_percent)));
+            const levelCls = pct >= 80 ? "ltm-memory-meter--high" : pct >= 55 ? "ltm-memory-meter--mid" : "ltm-memory-meter--low";
+            const ariaLabel = wt('complexes.ltm_memory_aria', 'Уровень памяти {percent} процентов').replace('{percent}', String(pct));
+            return `
+              <div class="ltm-memory-meter ${levelCls}" aria-label="${escapeHtml(ariaLabel)}">
+                <span class="material-symbols-outlined" aria-hidden="true">neurology</span>
+                <span>${escapeHtml(wt('complexes.ltm_memory_label', 'Память'))}</span>
+                <span class="ltm-memory-track" aria-hidden="true"><span class="ltm-memory-fill" style="width: ${pct}%"></span></span>
+                <span class="ltm-memory-value">${pct}%</span>
+              </div>`;
+          }
+
+          function buildLtmPartPickerHtml({ safeComplexId, stageNum, doneParts, totalParts, tasksCount }) {
+            const safeTotal = Math.max(2, Math.min(8, Number(totalParts) || 2));
+            const safeDone = Math.max(0, Math.min(safeTotal - 1, Number(doneParts) || 0));
+            const nextPart = safeDone + 1;
+            const remainingParts = safeTotal - safeDone;
+            const perPartTasks = Math.max(1, Math.round((Number(tasksCount) || safeTotal * 10) / safeTotal));
+            const tier = getLtmTierMeta(stageNum);
+
+            const segmentsHtml = [];
+            for (let p = 1; p <= safeTotal; p += 1) {
+              if (p <= safeDone) {
+                segmentsHtml.push(`
+                  <button type="button" class="ltm-part-seg is-done" disabled aria-label="${escapeHtml(wt('complexes.ltm_part_done_aria', 'Часть {n} пройдена').replace('{n}', String(p)))}">
+                    <span class="material-symbols-outlined" aria-hidden="true">check</span>
+                    <span>${p}</span>
+                  </button>`);
+              } else {
+                const isSelected = p === nextPart;
+                segmentsHtml.push(`
+                  <button type="button" class="ltm-part-seg${isSelected ? " is-selected" : ""}" data-part="${p}" aria-pressed="${isSelected ? "true" : "false"}">${escapeHtml(wt('complexes.ltm_part_n', 'Часть {n}').replace('{n}', String(p)))}</button>`);
+              }
+            }
+
+            const firstEst = formatLtmMinutesEstimate(perPartTasks);
+            const goLabel = wt('complexes.ltm_picker_go_one', 'Начать: Часть {n} · {tasks}')
+              .replace('{n}', String(nextPart))
+              .replace('{tasks}', formatLtmTasksCountLabel(perPartTasks));
+
+            return `
+              <div class="ltm-split-menu ltm-split-menu--picker" role="menu" aria-label="${escapeHtml(wt('complexes.ltm_picker_aria', 'Выбор объёма сессии'))}"
+                data-picker-complex-id="${safeComplexId}"
+                data-picker-stage="${stageNum}"
+                data-picker-done="${safeDone}"
+                data-picker-total="${safeTotal}"
+                data-picker-per-part="${perPartTasks}"
+                data-picker-remaining="${remainingParts}"
+                data-picker-selected-count="1">
+                <div class="ltm-part-picker-head">
+                  <span class="ltm-part-picker-title">${escapeHtml(wt('complexes.ltm_picker_title', 'Объём сессии'))}</span>
+                  <span class="ltm-part-picker-right">
+                    <span class="ltm-part-ignite-pill" data-picker-ignite hidden>
+                      <span class="material-symbols-outlined" aria-hidden="true">local_fire_department</span>
+                      <span>${escapeHtml(wt('complexes.ltm_picker_all_badge', 'Весь уровень'))}</span>
+                    </span>
+                    <span class="ltm-part-picker-summary" data-picker-summary>${escapeHtml(firstEst)}</span>
+                  </span>
+                </div>
+                <div class="ltm-part-bar" role="group" aria-label="${escapeHtml(wt('complexes.ltm_picker_parts_aria', 'Части ступени {tier}').replace('{tier}', tier.name))}">
+                  ${segmentsHtml.join("")}
+                </div>
+                <button type="button" class="ltm-part-picker-go" data-picker-go>
+                  <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                  <span data-picker-go-label>${escapeHtml(goLabel)}</span>
+                </button>
+              </div>`;
+          }
+
+          function buildLtmActionTilesHtml({
+            safeComplexId,
+            safeComplexName,
+            healthEntry,
+            isPaused,
+            safePausedSessionId,
+            safeResumeUrl,
+            theoryId,
+            compositeTheoryIds,
+            theoryActionLabel,
+            blockedActionAttr,
+            tasksCount,
+            needsReview,
+          }) {
+            const tiles = [];
+
+            // 1. Theory tile FIRST (leftmost)
+            if (theoryId) {
+              tiles.push(`
+                <button type="button" class="theory-btn ltm-action-tile ltm-action-tile--theory" title="${escapeHtml(theoryActionLabel)}" data-theory-id="${escapeHtml(theoryId)}" data-complex-id="${safeComplexId}" data-complex-name="${safeComplexName}" aria-label="${escapeHtml(theoryActionLabel)}">
+                  <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.btn_theory', 'Теория'))}</span>
+                </button>`);
+            } else if (compositeTheoryIds.length > 0) {
+              tiles.push(`
+                <button type="button" class="composite-theory-btn ltm-action-tile ltm-action-tile--theory" title="${escapeHtml(wt('complexes.open_all_theories_title', 'Открыть все теории комплекса ({count})').replace('{count}', String(compositeTheoryIds.length)))}" data-composite-ids="${escapeHtml(compositeTheoryIds.join(","))}" data-complex-id="${safeComplexId}" data-complex-name="${safeComplexName}">
+                  <span class="material-symbols-outlined" aria-hidden="true">layers</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.btn_theories_n', 'Теории ({n})').replace('{n}', String(compositeTheoryIds.length)))}</span>
+                </button>`);
+            }
+
+            // Paused session: Restart (secondary) + Continue (primary rightmost)
+            if (isPaused) {
+              tiles.push(`
+                <button type="button" class="restart-session-btn ltm-action-tile ltm-action-tile--secondary" data-complex-id="${safeComplexId}" data-session-id="${safePausedSessionId}" ${blockedActionAttr} title="${escapeHtml(wt('complexes.btn_restart_title', 'Сбросить текущую попытку и начать заново'))}">
+                  <span class="material-symbols-outlined" aria-hidden="true">restart_alt</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.btn_restart', 'Заново'))}</span>
+                </button>`);
+              tiles.push(`
+                <button type="button" class="start-btn ltm-action-tile ltm-action-tile--primary" data-complex-id="${safeComplexId}" data-session-id="${safePausedSessionId}" data-resume-url="${safeResumeUrl}" ${blockedActionAttr}>
+                  <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.btn_continue', 'Продолжить'))}</span>
+                </button>`);
+              return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
+            }
+
+            const unlockedTier = Number(healthEntry?.unlocked_tier || 0);
+            const weakCount = Number(healthEntry?.weak_items_count || 0);
+            const plan = healthEntry?.active_stage_plan && typeof healthEntry.active_stage_plan === "object"
+              ? healthEntry.active_stage_plan
+              : null;
+            const nextStageNum = Math.min(3, unlockedTier + 1);
+            const nextTier = getLtmTierMeta(nextStageNum);
+
+            // Urgent review state: Next tier (secondary/metallic) + Urgent Review (primary rightmost)
+            if (needsReview && unlockedTier >= 1) {
+              if (unlockedTier < 3) {
+                tiles.push(`
+                  <button type="button" class="start-btn ltm-action-tile ltm-action-tile--${nextTier.key}" data-complex-id="${safeComplexId}" data-start-mode="stage" data-start-stage="${nextStageNum}" ${blockedActionAttr}>
+                    <span class="material-symbols-outlined" aria-hidden="true">${nextTier.icon}</span>
+                    <span class="ltm-action-tile__label">${escapeHtml(nextTier.name)}</span>
+                    <span class="ltm-action-tile__meta">${escapeHtml(formatLtmMinutesEstimate(tasksCount))}</span>
+                  </button>`);
+              }
+              const reviewMeta = weakCount > 0
+                ? `${weakCount} · ${formatLtmMinutesEstimate(weakCount)}`
+                : formatLtmMinutesEstimate(Math.min(10, Math.max(3, tasksCount)));
+              tiles.push(`
+                <button type="button" class="start-btn ltm-action-tile ltm-action-tile--primary" data-complex-id="${safeComplexId}" data-start-mode="review" ${blockedActionAttr}>
+                  <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.ltm_btn_review', 'Повторить'))}</span>
+                  <span class="ltm-action-tile__meta">${escapeHtml(reviewMeta)}</span>
+                </button>`);
+              return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
+            }
+
+            // Active multi-part stage in progress: optional Review + Split Part tile colored in active tier (rightmost)
+            if (plan && Number(plan.sprint_total_estimate || 0) > 1) {
+              const planStage = Number(plan.stage || nextStageNum);
+              const planTier = getLtmTierMeta(planStage);
+              const doneParts = Number(plan.sprints_completed || 0);
+              const totalParts = Number(plan.sprint_total_estimate || 2);
+              const nextPartNum = Math.min(totalParts, doneParts + 1);
+              const perPartTasks = Math.max(1, Math.round((Number(tasksCount) || totalParts * 10) / totalParts));
+
+              if (weakCount > 0) {
+                tiles.push(`
+                  <button type="button" class="start-btn ltm-action-tile ltm-action-tile--secondary" data-complex-id="${safeComplexId}" data-start-mode="review" ${blockedActionAttr}>
+                    <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+                    <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.ltm_btn_review', 'Повторить'))}</span>
+                    <span class="ltm-action-tile__meta">${escapeHtml(`${weakCount} · ${formatLtmMinutesEstimate(weakCount)}`)}</span>
+                  </button>`);
+              }
+
+              const pickerHtml = buildLtmPartPickerHtml({
+                safeComplexId,
+                stageNum: planStage,
+                doneParts,
+                totalParts,
+                tasksCount,
+              });
+              tiles.push(`
+                <div class="ltm-split-group">
+                  <div class="ltm-action-split ltm-action-split--${planTier.key}">
+                    <button type="button" class="start-btn ltm-action-tile ltm-action-tile--${planTier.key}" data-complex-id="${safeComplexId}" data-start-mode="stage" data-start-stage="${planStage}" data-start-parts="1" ${blockedActionAttr}>
+                      <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                      <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.ltm_part_n', 'Часть {n}').replace('{n}', String(nextPartNum)))}</span>
+                      <span class="ltm-action-tile__meta">${escapeHtml(formatLtmMinutesEstimate(perPartTasks))}</span>
+                    </button>
+                    <button type="button" class="ltm-action-split__toggle" ${blockedActionAttr} aria-label="${escapeHtml(wt('complexes.ltm_choose_parts_aria', 'Выбрать количество частей'))}" title="${escapeHtml(wt('complexes.ltm_choose_parts_aria', 'Выбрать количество частей'))}" aria-haspopup="menu" aria-expanded="false">
+                      <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                    </button>
+                  </div>
+                  ${pickerHtml}
+                </div>`);
+              return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
+            }
+
+            // Gold completed: Review / Refresh (rightmost)
+            if (unlockedTier >= 3) {
+              tiles.push(`
+                <button type="button" class="start-btn ltm-action-tile ltm-action-tile--gold" data-complex-id="${safeComplexId}" data-start-mode="stage" data-start-stage="3" ${blockedActionAttr}>
+                  <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.ltm_btn_refresh', 'Освежить'))}</span>
+                  <span class="ltm-action-tile__meta">${escapeHtml(formatLtmMinutesEstimate(Math.min(12, Math.max(3, tasksCount))))}</span>
+                </button>`);
+              return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
+            }
+
+            // Default: Start Bronze / Silver / Gold (with split part-picker if tasksCount > 15)
+            const estimatedParts = tasksCount > 15 ? Math.ceil(tasksCount / 15) : 1;
+            if (estimatedParts > 1 && !blockedActionAttr) {
+              const pickerHtml = buildLtmPartPickerHtml({
+                safeComplexId,
+                stageNum: nextStageNum,
+                doneParts: 0,
+                totalParts: estimatedParts,
+                tasksCount,
+              });
+              tiles.push(`
+                <div class="ltm-split-group">
+                  <div class="ltm-action-split ltm-action-split--${nextTier.key}">
+                    <button type="button" class="start-btn ltm-action-tile ltm-action-tile--${nextTier.key}" data-complex-id="${safeComplexId}" data-start-mode="stage" data-start-stage="${nextStageNum}" data-start-parts="1" ${blockedActionAttr}>
+                      <span class="material-symbols-outlined" aria-hidden="true">${nextTier.icon}</span>
+                      <span class="ltm-action-tile__label">${escapeHtml(nextTier.name)}</span>
+                      <span class="ltm-action-tile__meta">${escapeHtml(formatLtmMinutesEstimate(Math.min(15, tasksCount)))}</span>
+                    </button>
+                    <button type="button" class="ltm-action-split__toggle" ${blockedActionAttr} aria-label="${escapeHtml(wt('complexes.ltm_choose_parts_aria', 'Выбрать количество частей'))}" title="${escapeHtml(wt('complexes.ltm_choose_parts_aria', 'Выбрать количество частей'))}" aria-haspopup="menu" aria-expanded="false">
+                      <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                    </button>
+                  </div>
+                  ${pickerHtml}
+                </div>`);
+            } else {
+              tiles.push(`
+                <button type="button" class="start-btn ltm-action-tile ltm-action-tile--${nextTier.key}" data-complex-id="${safeComplexId}" data-start-mode="stage" data-start-stage="${nextStageNum}" ${blockedActionAttr}>
+                  <span class="material-symbols-outlined" aria-hidden="true">${nextTier.icon}</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(nextTier.name)}</span>
+                  <span class="ltm-action-tile__meta">${escapeHtml(formatLtmMinutesEstimate(tasksCount))}</span>
+                </button>`);
+            }
+
+            return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
+          }
+
+          function buildLtmDetailPanelHtml({
+            complex,
+            safeComplexId,
+            safeComplexName,
+            safeComplexDescription,
+            healthEntry,
+            ownershipContext,
+            tasksList,
+            tasksCount,
+            isLinkedSourceDeleted,
+            linkedAccessState,
+          }) {
+            const unlockedTier = Number(healthEntry?.unlocked_tier || 0);
+            const plan = healthEntry?.active_stage_plan && typeof healthEntry.active_stage_plan === "object"
+              ? healthEntry.active_stage_plan
+              : null;
+            const totalParts = plan ? Math.max(1, Number(plan.sprint_total_estimate || 1)) : (tasksCount > 15 ? Math.ceil(tasksCount / 15) : 1);
+            const perPart = totalParts > 1 ? Math.ceil(tasksCount / totalParts) : tasksCount;
+
+            const sourceText = ownershipContext?.isLinked
+              ? wt('complexes.badge_from_catalog', 'Из каталога')
+              : (ownershipContext?.ownership?.isOwnedByCurrentUser ? wt('complexes.filter_mine', 'Авторский') : wt('complexes.badge_from_catalog', 'Из каталога'));
+            const partsMeta = totalParts > 1
+              ? ` · ${wt('complexes.ltm_parts_summary', '{parts} части по ~{n}').replace('{parts}', String(totalParts)).replace('{n}', String(perPart))}`
+              : "";
+
+            // Build 3 stage cards
+            const stageDefs = [
+              { num: 1, key: "bronze", title: wt('complexes.ltm_stage_1_title', '1. Бронза'), icon: "star", lockAfter: "" },
+              { num: 2, key: "silver", title: wt('complexes.ltm_stage_2_title', '2. Серебро'), icon: "workspace_premium", lockAfter: wt('complexes.ltm_after_bronze', 'После Бронзы') },
+              { num: 3, key: "gold", title: wt('complexes.ltm_stage_3_title', '3. Золото'), icon: "military_tech", lockAfter: wt('complexes.ltm_after_silver', 'После Серебра') },
+            ];
+
+            const stagesHtml = stageDefs.map((st) => {
+              const isDone = unlockedTier >= st.num;
+              const isLocked = unlockedTier + 1 < st.num;
+              const isActivePlan = !isDone && !isLocked && plan && Number(plan.stage || 1) === st.num;
+
+              let stateBadgeHtml = "";
+              let metaLine = wt('complexes.ltm_diff_level_n', 'Уровень сложности {n}').replace('{n}', String(st.num));
+              let segBarHtml = "";
+
+              if (isDone) {
+                stateBadgeHtml = `<span class="ltm-stage-state-badge"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span><span>${escapeHtml(wt('complexes.ltm_stage_done', 'Пройдено'))}</span></span>`;
+              } else if (isLocked) {
+                stateBadgeHtml = `<span class="ltm-stage-state-badge"><span class="material-symbols-outlined" aria-hidden="true">lock</span><span>${escapeHtml(st.lockAfter)}</span></span>`;
+              } else if (isActivePlan && totalParts > 1) {
+                const doneParts = Number(plan.sprints_completed || 0);
+                const compCount = Number(plan.completed_count || 0);
+                const totCount = Number(plan.total_count || tasksCount);
+                stateBadgeHtml = `<span class="ltm-stage-state-badge">${escapeHtml(wt('complexes.ltm_of_total', '{done} из {total}').replace('{done}', String(compCount)).replace('{total}', String(totCount)))}</span>`;
+                metaLine = `${metaLine} · ${wt('complexes.ltm_part_of_total', 'Часть {n} из {total}').replace('{n}', String(Math.min(totalParts, doneParts + 1))).replace('{total}', String(totalParts))}`;
+                const segs = [];
+                for (let i = 0; i < totalParts; i += 1) {
+                  const segCls = i < doneParts ? "is-done" : (i === doneParts ? "is-current" : "");
+                  segs.push(`<span class="ltm-stage-seg ${segCls}"></span>`);
+                }
+                segBarHtml = `<div class="ltm-stage-segments">${segs.join("")}</div>`;
+              } else {
+                stateBadgeHtml = `<span class="ltm-stage-state-badge">${escapeHtml(wt('complexes.ltm_stage_ready', 'Доступно'))}</span>`;
+              }
+
+              return `
+                <div class="ltm-stage-card ltm-stage-card--${st.key}${isLocked ? " is-locked" : ""}">
+                  <div class="ltm-stage-card-head">
+                    <span class="ltm-stage-card-id">
+                      <span class="material-symbols-outlined" aria-hidden="true">${st.icon}</span>
+                      <span class="ltm-stage-tile-title">${escapeHtml(st.title)}</span>
+                    </span>
+                    ${stateBadgeHtml}
+                  </div>
+                  <p class="ltm-stage-tile-meta">${escapeHtml(metaLine)}</p>
+                  ${segBarHtml}
+                </div>`;
+            }).join("");
+
+            // Build Tasks tab content
+            let tasksPaneHtml = "";
+            if (isLinkedSourceDeleted) {
+              tasksPaneHtml = `<p class="ltm-tasks-empty">${escapeHtml(wt('complexes.source_deleted_detail', 'Автор удалил исходный комплекс. Содержимое больше не выдаётся для прохождения; удалите эту карточку, чтобы убрать её из библиотеки.'))}</p>`;
+            } else if (linkedAccessState === "revoked") {
+              tasksPaneHtml = `<p class="ltm-tasks-empty">${escapeHtml(wt('complexes.access_revoked_detail', 'Автор закрыл доступ к публикации. Содержимое недоступно, но запись оставлена как поясняющий след в вашей библиотеке.'))}</p>`;
+            } else if (tasksList.length === 0) {
+              tasksPaneHtml = `<p class="ltm-tasks-empty">${escapeHtml(wt('complexes.no_tasks', 'Нет заданий'))}</p>`;
+            } else {
+              const weakRefSet = new Set(
+                Array.isArray(healthEntry?.weak_task_refs)
+                  ? healthEntry.weak_task_refs.map((r) => String(r || "").split("#")[0].trim())
+                  : []
+              );
+              const typeCounts = new Map();
+              const normalizedRows = tasksList.map((task, idx) => {
+                const { ref, taskName } = resolveComplexTaskDisplayName(task);
+                const rawType = String(task?.type || complexTaskTypeCache[ref] || "").trim().toLowerCase();
+                const typeLabel = getLtmCanonicalTaskTypeLabel(rawType);
+                if (rawType) {
+                  typeCounts.set(rawType, (typeCounts.get(rawType) || 0) + 1);
+                }
+                const partNum = totalParts > 1 ? Math.min(totalParts, Math.floor(idx / Math.max(1, perPart)) + 1) : 1;
+                const isWeak = Boolean(ref && weakRefSet.has(ref));
+                return { idx, taskName: taskName || `${wt('complexes.task_fallback', 'Задание')} ${idx + 1}`, rawType, typeLabel, partNum, isWeak };
+              });
+
+              const filterChipsHtml = [
+                `<button class="ltm-tasks-filter-chip" type="button" data-task-type-filter="all" aria-pressed="true">${escapeHtml(wt('complexes.filter_all', 'Все'))} (${normalizedRows.length})</button>`,
+                ...Array.from(typeCounts.entries()).map(([typeKey, cnt]) =>
+                  `<button class="ltm-tasks-filter-chip" type="button" data-task-type-filter="${escapeHtml(typeKey)}" aria-pressed="false">${escapeHtml(getLtmCanonicalTaskTypeLabel(typeKey))} (${cnt})</button>`
+                ),
+              ].join("");
+
+              const rowsHtml = normalizedRows.map((row) => {
+                const numStr = String(row.idx + 1).padStart(2, "0");
+                const metaParts = [row.typeLabel];
+                if (totalParts > 1) {
+                  metaParts.push(wt('complexes.ltm_part_n', 'Часть {n}').replace('{n}', String(row.partNum)));
+                }
+                const metaText = metaParts.filter(Boolean).join(" · ");
+                return `
+                  <div class="ltm-task-row" data-task-row data-task-order="${row.idx}" data-task-type="${escapeHtml(row.rawType)}" data-task-part="${row.partNum}" data-task-weak="${row.isWeak ? "1" : "0"}">
+                    <div class="ltm-task-row-lead">
+                      <span class="ltm-task-num">${numStr}</span>
+                      <p class="ltm-task-title" title="${escapeHtml(row.taskName)}">${escapeHtml(row.taskName)}</p>
+                    </div>
+                    <div class="ltm-task-row-trail">
+                      ${metaText ? `<span class="ltm-task-meta">${escapeHtml(metaText)}</span>` : ""}
+                      ${row.isWeak ? `<span class="ltm-task-status ltm-task-status--weak">${escapeHtml(wt('complexes.ltm_task_weak_badge', 'Ослабло'))}</span>` : ""}
+                      <button class="ltm-task-preview-btn" type="button"
+                        data-preview-complex-id="${safeComplexId}"
+                        data-preview-complex-name="${safeComplexName}"
+                        data-preview-task-index="${row.idx}"
+                        data-preview-task-total="${normalizedRows.length}"
+                        title="${escapeHtml(wt('complexes.preview_btn_title', 'Предпросмотр задания'))}"
+                        aria-label="${escapeHtml(wt('complexes.preview_btn_aria', 'Предпросмотр задания {n}').replace('{n}', numStr))}">
+                        <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
+                      </button>
+                    </div>
+                  </div>`;
+              }).join("");
+
+              tasksPaneHtml = `
+                <div class="ltm-tasks-toolbar">
+                  <div class="ltm-tasks-filters" role="group" aria-label="${escapeHtml(wt('complexes.ltm_tasks_filter_aria', 'Фильтр по типу заданий'))}">
+                    ${filterChipsHtml}
+                  </div>
+                  <label class="ltm-tasks-sort-wrap">
+                    <span class="material-symbols-outlined" aria-hidden="true">sort</span>
+                    <select class="ltm-tasks-sort-select" data-tasks-sort aria-label="${escapeHtml(wt('complexes.ltm_tasks_sort_aria', 'Сортировка заданий'))}">
+                      <option value="order" selected>${escapeHtml(wt('complexes.ltm_sort_order', 'По порядку'))}</option>
+                      <option value="type">${escapeHtml(wt('complexes.ltm_sort_type', 'По типу задания'))}</option>
+                      ${weakRefSet.size > 0 ? `<option value="weak">${escapeHtml(wt('complexes.ltm_sort_weak', 'Сначала слабые'))}</option>` : ""}
+                      ${totalParts > 1 ? `<option value="part">${escapeHtml(wt('complexes.ltm_sort_part', 'По частям'))}</option>` : ""}
+                    </select>
+                  </label>
+                </div>
+                <div class="ltm-tasks-list" data-tasks-list>${rowsHtml}</div>`;
+            }
+
+            const descHtml = complex.description
+              ? `<p class="ltm-detail-full-desc">${safeComplexDescription}</p>`
+              : "";
+
+            return `
+              <div id="cx-detail-${safeComplexId}" class="detail-panel" data-detail-for="${safeComplexId}">
+                <div class="cx-detail-panel__inner">
+                  ${descHtml}
+                  <div class="ltm-detail-header">
+                    <div class="ltm-detail-tabs" role="tablist" aria-label="${escapeHtml(wt('complexes.ltm_detail_tabs_aria', 'Разделы подробностей комплекса'))}">
+                      <button class="ltm-detail-tab" type="button" role="tab" data-detail-tab="stages" aria-selected="true" aria-controls="cx-pane-stages-${safeComplexId}">${escapeHtml(wt('complexes.ltm_tab_stages', 'Ступени'))}</button>
+                      <button class="ltm-detail-tab" type="button" role="tab" data-detail-tab="tasks" aria-selected="false" aria-controls="cx-pane-tasks-${safeComplexId}">${escapeHtml(wt('complexes.tasks_eyebrow', 'Задания'))} (${tasksCount})</button>
+                    </div>
+                    <span class="ltm-detail-source">${escapeHtml(`${sourceText}${partsMeta}`)}</span>
+                  </div>
+                  <div id="cx-pane-stages-${safeComplexId}" class="ltm-detail-pane" data-detail-pane="stages" role="tabpanel">
+                    <div class="ltm-stage-track" aria-label="${escapeHtml(wt('complexes.ltm_stage_track_aria', 'Обзор прогресса по ступеням'))}">
+                      ${stagesHtml}
+                    </div>
+                  </div>
+                  <div id="cx-pane-tasks-${safeComplexId}" class="ltm-detail-pane" data-detail-pane="tasks" role="tabpanel" hidden data-linked-detail-body>
+                    ${tasksPaneHtml}
+                  </div>
+                </div>
+              </div>`;
+          }
+
           function buildLinkedComplexDetailBody(detail) {
             const libraryEntry = detail?.library_entry && typeof detail.library_entry === "object" ? detail.library_entry : {};
             const snapshot = detail?.snapshot && typeof detail.snapshot === "object" ? detail.snapshot : {};
@@ -2773,6 +3310,10 @@ function wt(key, fallback) {
             selectBoxes.forEach((el) => {
               el.classList.toggle("is-visible", selectionMode);
             });
+            const cardShells = document.querySelectorAll("[data-complex-card-shell]");
+            cardShells.forEach((shell) => {
+              shell.classList.toggle("is-selection-mode", selectionMode);
+            });
           }
 
           function updateComplexCardSelectionState(complexId) {
@@ -3228,6 +3769,7 @@ function wt(key, fallback) {
               }
 
               const taskNameCache = {};
+              const taskTypeCache = {};
               try {
                 const catalogPayload = await catalogResp.json();
                 if (catalogPayload && catalogPayload.ok && Array.isArray(catalogPayload.modules)) {
@@ -3237,8 +3779,11 @@ function wt(key, fallback) {
                       const topicId = topic.id || "";
                       for (const task of (topic.tasks || [])) {
                         const taskId = task.id || "";
-                        if (modId && topicId && taskId && task.name) {
-                          taskNameCache[`${modId}/${topicId}/${taskId}`] = task.name;
+                        if (modId && topicId && taskId) {
+                          const refKey = `${modId}/${topicId}/${taskId}`;
+                          if (task.name) taskNameCache[refKey] = task.name;
+                          const rawTaskType = String(task.type || task.task_type || "").trim().toLowerCase();
+                          if (rawTaskType) taskTypeCache[refKey] = rawTaskType;
                         }
                       }
                     }
@@ -3246,6 +3791,7 @@ function wt(key, fallback) {
                 }
               } catch (_) {}
               complexTaskNameCache = taskNameCache;
+              complexTaskTypeCache = taskTypeCache;
 
               try {
                 const quickAccessPayload = await quickAccessResp.json();
@@ -3285,6 +3831,7 @@ function wt(key, fallback) {
 
               const statusByComplexId = new Map();
               const reviewStateByComplexId = new Map();
+              const healthByComplexId = new Map();
               try {
                 if (healthResp && healthResp.ok) {
                   const healthData = await healthResp.json();
@@ -3296,6 +3843,7 @@ function wt(key, fallback) {
                       if (!id) continue;
                       statusByComplexId.set(id, item.status);
                       reviewStateByComplexId.set(id, !!item.is_critical);
+                      healthByComplexId.set(id, item);
                     }
                   }
                 }
@@ -3481,88 +4029,104 @@ function wt(key, fallback) {
                 card.setAttribute("data-complex-linked", ownershipContext.isLinked ? "true" : "false");
                 card.setAttribute("data-complex-linked-access-state", linkedAccessState);
                 card.setAttribute("data-complex-archived", isPremiumArchived ? "true" : "false");
+                const healthEntry = healthByComplexId.get(complexId) || null;
+                const medallionHtml = buildLtmMedallionHtml(healthEntry);
+                const memoryMeterHtml = buildLtmMemoryMeterHtml(healthEntry);
+                const ltmStatusPill = isPaused
+                  ? pausedBadge
+                  : needsReview
+                    ? `<span class="cx-card-badge pill pill-sm ltm-pill-urgent"><span class="material-symbols-outlined" aria-hidden="true">priority_high</span> ${escapeHtml(wt('complexes.ltm_status_review_due', 'Пора повторить'))}</span>`
+                    : calendarStatus === "frozen"
+                      ? `<span class="cx-card-badge pill pill-sm ltm-pill-idle"><span class="material-symbols-outlined" aria-hidden="true">ac_unit</span> ${escapeHtml(wt('complexes.status_frozen', 'Заморожен'))}</span>`
+                      : calendarStatus === "in_progress"
+                        ? `<span class="cx-card-badge pill pill-sm ltm-pill-active"><span class="material-symbols-outlined" aria-hidden="true">schedule</span> ${escapeHtml(wt('complexes.filter_active', 'В работе'))}</span>`
+                        : calendarStatus === "mastered" || Number(healthEntry?.unlocked_tier || 0) >= 3
+                          ? `<span class="cx-card-badge pill pill-sm ltm-pill-success-flat"><span class="material-symbols-outlined" aria-hidden="true">verified</span> ${escapeHtml(healthEntry?.flawless_gold ? wt('complexes.ltm_status_flawless', 'Пройдено с отличием') : wt('complexes.status_mastered', 'Освоен'))}</span>`
+                          : `<span class="cx-card-badge pill pill-sm ltm-pill-idle"><span class="material-symbols-outlined" aria-hidden="true">radio_button_unchecked</span> ${escapeHtml(wt('complexes.status_new', 'Не начат'))}</span>`;
+                const tasksPlainMeta = `<span class="ltm-meta-plain">${escapeHtml(wt('complexes.ltm_tasks_n', '{n} заданий').replace('{n}', String(tasksCount)))}</span>`;
+                const actionTilesHtml = buildLtmActionTilesHtml({
+                  safeComplexId,
+                  safeComplexName,
+                  healthEntry,
+                  isPaused,
+                  safePausedSessionId,
+                  safeResumeUrl,
+                  theoryId,
+                  compositeTheoryIds,
+                  theoryActionLabel,
+                  blockedActionAttr,
+                  tasksCount,
+                  needsReview,
+                });
+                const detailPanelHtml = buildLtmDetailPanelHtml({
+                  complex,
+                  safeComplexId,
+                  safeComplexName,
+                  safeComplexDescription,
+                  healthEntry,
+                  ownershipContext,
+                  tasksList,
+                  tasksCount,
+                  isLinkedSourceDeleted,
+                  linkedAccessState,
+                });
+                const extraAlertsHtml = `${premiumArchiveInfo}${linkedUnavailableInfo}${pausedInfo}`;
                 card.innerHTML = `
-            <div data-complex-card-shell class="cx-card-shell card-elevated relative flex flex-col items-stretch justify-start rounded-lg border ${isSelected ? "border-primary ring-2 ring-primary-lighter" : (isTheoryFocused ? "border-primary-light ring-1 ring-primary-light" : "border-border-subtle")} ${isPremiumArchived ? "cx-card-shell--premium-archived" : ""} ${isLinkedUnavailable ? "cx-card-shell--linked-unavailable" : ""} cx-card-inner">
-              <div data-complex-select-box class="cx-card-select-box absolute right-3 top-3 z-10 ${selectionMode ? "is-visible" : ""}">
-                <input type="checkbox" class="complex-select-checkbox h-5 w-5 rounded border-border-strong text-primary focus:ring-primary" data-complex-id="${safeComplexId}" ${isSelected ? "checked" : ""} ${isPremiumArchived || isLinkedUnavailable ? "disabled" : ""} aria-label="${wt('complexes.select_complex_aria', 'Выбрать комплекс')}">
-              </div>
-              <div class="cx-card-body flex w-full min-w-0 grow flex-col items-stretch justify-center gap-3 p-4">
-                <div class="cx-card-top">
-                  <div class="cx-card-heading">
-                    <div class="cx-card-title-row">
-                      <h2 id="cx-title-${safeComplexId}" class="cx-card-title text-text-main text-lg font-bold leading-tight tracking-[-0.015em]" title="${safeComplexName}">${safeComplexName}</h2>
-                    </div>
-                    <div class="cx-card-badges">${premiumArchiveBadge}${linkedStatusBadge}${pausedBadge}${statusBadge}${theoryBadge}${theoryModeBadge}${theoryStatusBadge}${ownerBadge}${sourceBadge}</div>
-                  </div>
-                  <p class="cx-card-description text-[15px] font-normal">${safeComplexDescription}</p>
-                  <div class="cx-card-meta-stack">${premiumArchiveInfo}${linkedUnavailableInfo}${pausedInfo}<p class="cx-card-inline-meta"><span>${wt('complexes.total_tasks', 'Всего заданий')}: <strong>${tasksCount}</strong></span><span class="cx-meta-divider">•</span><span>${wt('complexes.adaptive_label', 'Адаптивность')}: <strong>${adaptiveOn ? wt('complexes.on', 'Вкл') : wt('complexes.off', 'Выкл')}</strong></span></p></div>
-                </div>
-                <div class="cx-card-actions">
-                  <div class="cx-card-actions-primary">
-                    <button type="button" class="start-btn cx-btn cx-card-action-btn cx-card-action-btn--primary btn-primary inline-flex items-center justify-center text-sm font-bold" data-complex-id="${safeComplexId}" ${isPaused ? `data-session-id="${safePausedSessionId}" data-resume-url="${safeResumeUrl}"` : ""} ${blockedActionAttr} aria-label="${isPaused ? wt('complexes.btn_continue', 'Продолжить') : wt('complexes.btn_start', 'Запустить')}">
-                      <span class="material-symbols-outlined text-lg">play_arrow</span>
-                      <span class="truncate">${isPaused ? wt('complexes.btn_continue', 'Продолжить') : wt('complexes.btn_start', 'Запустить')}</span>
-                    </button>
-                    ${isPaused ? `
-                      <button type="button" class="restart-session-btn cx-card-action-btn cx-card-action-btn--session btn-secondary inline-flex items-center justify-center gap-1.5 text-sm font-medium border-warning-light bg-warning-lighter text-warning-text hover:border-warning hover:bg-warning-lighter hover:text-warning" data-complex-id="${safeComplexId}" data-session-id="${safePausedSessionId}" ${blockedActionAttr} title="${wt('complexes.btn_restart_title', 'Сбросить текущую попытку и начать заново')}">
-                        <span class="material-symbols-outlined text-lg">restart_alt</span>
-                        <span class="truncate">${wt('complexes.btn_restart', 'Заново')}</span>
+            <div data-complex-card-shell class="cx-card-shell ltm-card-shell card-elevated relative flex flex-col items-stretch justify-start rounded-lg border ${selectionMode ? "is-selection-mode" : ""} ${isSelected ? "border-primary ring-2 ring-primary-lighter" : (isTheoryFocused ? "border-primary-light ring-1 ring-primary-light" : "border-border-subtle")} ${isPremiumArchived ? "cx-card-shell--premium-archived" : ""} ${isLinkedUnavailable ? "cx-card-shell--linked-unavailable" : ""} cx-card-inner">
+              <div class="cx-card-body flex w-full min-w-0 grow flex-col items-stretch justify-center">
+                <button type="button" class="pin-btn ltm-pin-corner-btn ${isPinned ? "is-pinned" : ""}" data-complex-id="${safeComplexId}" title="${isPinned ? wt('complexes.pin_already', 'Уже в быстром доступе') : wt('complexes.pin_title', 'Закрепить в быстром доступе')}" aria-label="${isPinned ? wt('complexes.pin_already', 'Уже в быстром доступе') : wt('complexes.pin_title', 'Закрепить в быстром доступе')}">
+                  <span class="material-symbols-outlined" aria-hidden="true">push_pin</span>
+                </button>
+                <div class="cx-card-menu-wrapper ltm-more-corner-wrap">
+                  <button type="button" class="cx-card-menu-btn ltm-more-corner-btn" data-complex-id="${safeComplexId}" aria-haspopup="menu" aria-expanded="false" title="${wt('complexes.more_actions', 'Другие действия')}" aria-label="${wt('complexes.more_actions', 'Другие действия')}">
+                    <span class="material-symbols-outlined" aria-hidden="true">more_horiz</span>
+                  </button>
+                  <div class="cx-card-menu-dropdown" role="menu" hidden>
+                    ${ownershipContext.ownership.isOwnedByCurrentUser ? `
+                      <button type="button" role="menuitem" class="edit-btn cx-card-menu-item" data-complex-id="${safeComplexId}" ${blockedActionAttr}>
+                        <span class="material-symbols-outlined">edit</span>
+                        <span class="truncate">${wt('complexes.btn_edit', 'Редактировать')}</span>
                       </button>
                     ` : ""}
-                    ${theoryButton}
-                    <button type="button" class="detail-toggle-btn cx-card-action-btn cx-card-action-btn--toggle btn-secondary inline-flex items-center justify-center gap-1 text-sm font-medium" data-complex-id="${safeComplexId}" aria-expanded="false" aria-controls="cx-detail-${safeComplexId}" title="${wt('complexes.btn_details', 'Показать задания комплекса')}">
-                      <span class="truncate">${wt('complexes.btn_details', 'Подробнее')}</span>
-                      <span class="material-symbols-outlined text-lg cx-toggle-chevron">expand_more</span>
+                    <button type="button" role="menuitem" class="export-btn cx-card-menu-item" data-complex-id="${safeComplexId}" ${blockedActionAttr}>
+                      <span class="material-symbols-outlined">download</span>
+                      <span class="truncate">${wt('complexes.btn_export', 'Экспорт')}</span>
+                    </button>
+                    ${isPaused ? `
+                      <button type="button" role="menuitem" class="delete-session-btn cx-card-menu-item" data-complex-id="${safeComplexId}" data-session-id="${safePausedSessionId}">
+                        <span class="material-symbols-outlined">delete_sweep</span>
+                        <span class="truncate">${wt('complexes.btn_delete_session', 'Удалить сессию')}</span>
+                      </button>
+                    ` : ""}
+                    <div class="cx-card-menu-divider" role="separator"></div>
+                    <button type="button" role="menuitem" class="delete-btn cx-card-menu-item cx-card-menu-item--danger" data-complex-id="${safeComplexId}" title="${wt('complexes.btn_delete_title', 'Удалить комплекс')}">
+                      <span class="material-symbols-outlined">delete</span>
+                      <span class="truncate">${wt('complexes.btn_delete', 'Удалить')}</span>
                     </button>
                   </div>
-                  <div class="cx-card-actions-secondary">
-                    <button type="button" class="${pinBtnClass}" data-complex-id="${safeComplexId}" title="${isPinned ? wt('complexes.pin_already', 'Уже в быстром доступе') : wt('complexes.pin_title', 'Закрепить в быстром доступе')}" aria-label="${isPinned ? wt('complexes.pin_already', 'Уже в быстром доступе') : wt('complexes.pin_title', 'Закрепить в быстром доступе')}">
-                      <span class="material-symbols-outlined text-lg">push_pin</span>
-                    </button>
-                    <div class="cx-card-menu-wrapper relative">
-                      <button type="button" class="cx-card-menu-btn cx-card-action-btn--icon" data-complex-id="${safeComplexId}" aria-haspopup="menu" aria-expanded="false" title="${wt('complexes.more_actions', 'Другие действия')}" aria-label="${wt('complexes.more_actions', 'Другие действия')}">
-                        <span class="material-symbols-outlined text-lg">more_vert</span>
-                      </button>
-                      <div class="cx-card-menu-dropdown" role="menu" hidden>
-                        ${ownershipContext.ownership.isOwnedByCurrentUser ? `
-                          <button type="button" role="menuitem" class="edit-btn cx-card-menu-item" data-complex-id="${safeComplexId}" ${blockedActionAttr}>
-                            <span class="material-symbols-outlined">edit</span>
-                            <span class="truncate">${wt('complexes.btn_edit', 'Редактировать')}</span>
-                          </button>
-                        ` : ""}
-                        <button type="button" role="menuitem" class="export-btn cx-card-menu-item" data-complex-id="${safeComplexId}" ${blockedActionAttr}>
-                          <span class="material-symbols-outlined">download</span>
-                          <span class="truncate">${wt('complexes.btn_export', 'Экспорт')}</span>
-                        </button>
-                        ${isPaused ? `
-                          <button type="button" role="menuitem" class="delete-session-btn cx-card-menu-item" data-complex-id="${safeComplexId}" data-session-id="${safePausedSessionId}">
-                            <span class="material-symbols-outlined">delete_sweep</span>
-                            <span class="truncate">${wt('complexes.btn_delete_session', 'Удалить сессию')}</span>
-                          </button>
-                        ` : ""}
-                        <div class="cx-card-menu-divider" role="separator"></div>
-                        <button type="button" role="menuitem" class="delete-btn cx-card-menu-item cx-card-menu-item--danger" data-complex-id="${safeComplexId}" title="${wt('complexes.btn_delete_title', 'Удалить комплекс')}">
-                          <span class="material-symbols-outlined">delete</span>
-                          <span class="truncate">${wt('complexes.btn_delete', 'Удалить')}</span>
+                </div>
+                <div class="cx-card-body-row">
+                  <input type="checkbox" class="complex-select-checkbox ltm-select-corner-check" data-complex-id="${safeComplexId}" ${isSelected ? "checked" : ""} ${isPremiumArchived || isLinkedUnavailable ? "disabled" : ""} aria-label="${wt('complexes.select_complex_aria', 'Выбрать комплекс')}">
+                  ${medallionHtml}
+                  <div class="cx-card-top">
+                    <div class="cx-card-heading">
+                      <div class="cx-card-title-row">
+                        <h2 id="cx-title-${safeComplexId}" class="cx-card-title" title="${safeComplexName}">${safeComplexName}</h2>
+                      </div>
+                      <div class="cx-card-badges">
+                        ${premiumArchiveBadge}${linkedStatusBadge}${ltmStatusPill}${tasksPlainMeta}${memoryMeterHtml}
+                        <button type="button" class="detail-toggle-btn ltm-detail-trigger" data-complex-id="${safeComplexId}" aria-expanded="false" aria-controls="cx-detail-${safeComplexId}">
+                          <span class="truncate">${wt('complexes.ltm_btn_details_short', 'Подробнее')}</span>
+                          <span class="material-symbols-outlined cx-toggle-chevron" aria-hidden="true">expand_more</span>
                         </button>
                       </div>
                     </div>
+                    ${extraAlertsHtml ? `<div class="cx-card-meta-stack">${extraAlertsHtml}</div>` : ""}
                   </div>
+                  ${actionTilesHtml}
                 </div>
               </div>
-              <div id="cx-detail-${safeComplexId}" class="detail-panel border-t border-border-subtle" data-detail-for="${safeComplexId}">
-                <div class="cx-detail-panel__inner">
-                  <div class="cx-detail-panel__head">
-                    <div class="cx-detail-panel__title-wrap">
-                      <p class="cx-detail-panel__eyebrow">${wt('complexes.detail_eyebrow', 'Комплекс')}</p>
-                      <h3 class="cx-detail-panel__title">${safeComplexName}</h3>
-                      ${complex.description ? `<p class="cx-detail-panel__copy">${safeComplexDescription}</p>` : ""}
-                    </div>
-                    <div class="cx-detail-panel__stats"><span class="cx-detail-stat"><span>${wt('complexes.tasks_count_label', 'Заданий')}</span><strong>${tasksCount}</strong></span></div>
-                  </div>
-                  <div><p class="cx-detail-panel__eyebrow">${wt('complexes.tasks_eyebrow', 'Задания')} (${tasksCount})</p>${detailContent}</div>
-                </div>
-              </div>
+              ${detailPanelHtml}
             </div>`;
                 listEl.appendChild(card);
               }
@@ -3664,12 +4228,19 @@ function wt(key, fallback) {
               return true;
             };
 
-            const startOrRestartSession = async (complexId, { force = false } = {}) => {
+            const startOrRestartSession = async (complexId, { force = false, mode = null, stage = null, partsCount = null } = {}) => {
               const userId = await resolveCurrentComplexesUserId();
+              const payload = {};
+              if (force) payload.force = true;
+              if (mode) payload.mode = mode;
+              if (stage !== null && stage !== undefined && stage !== "") payload.stage = Number(stage);
+              if (partsCount !== null && partsCount !== undefined && partsCount !== "") {
+                payload.parts_count = partsCount === "all" ? "all" : Number(partsCount);
+              }
               const resp = await fetch(`/api/session/${complexId}/start`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(withUserIdPayload(force ? { force: true } : {}, userId)),
+                body: JSON.stringify(withUserIdPayload(payload, userId)),
               });
               const data = await resp.json().catch(() => ({}));
 
@@ -3684,7 +4255,7 @@ function wt(key, fallback) {
                 if (resume) {
                   return resumePausedSession(complexId, data.session_id, "");
                 }
-                return startOrRestartSession(complexId, { force: true });
+                return startOrRestartSession(complexId, { force: true, mode, stage, partsCount });
               }
 
               if (!data.ok || !data.session_id) {
@@ -3711,6 +4282,9 @@ function wt(key, fallback) {
                 const complexId = btn.getAttribute("data-complex-id");
                 const sessionId = btn.getAttribute("data-session-id");
                 const preferredResumeUrl = btn.getAttribute("data-resume-url") || "";
+                const startMode = btn.getAttribute("data-start-mode") || null;
+                const startStage = btn.getAttribute("data-start-stage") || null;
+                const startParts = btn.getAttribute("data-start-parts") || null;
                 if (!complexId) return;
                 btn.setAttribute("disabled", "true");
                 try {
@@ -3718,7 +4292,11 @@ function wt(key, fallback) {
                     const resumed = await resumePausedSession(complexId, sessionId, preferredResumeUrl);
                     if (!resumed) btn.removeAttribute("disabled");
                   } else {
-                    const started = await startOrRestartSession(complexId);
+                    const started = await startOrRestartSession(complexId, {
+                      mode: startMode,
+                      stage: startStage,
+                      partsCount: startParts,
+                    });
                     if (!started) btn.removeAttribute("disabled");
                   }
                 } catch (err) {
@@ -3944,7 +4522,7 @@ function wt(key, fallback) {
                     if (card) {
                       card.setAttribute("data-complex-pinned", "true");
                     }
-                    btn.classList.add("border-primary-light", "bg-primary-lighter", "text-primary");
+                    btn.classList.add("is-pinned", "border-primary-light", "bg-primary-lighter", "text-primary");
                     btn.setAttribute("title", wt('complexes.pin_already', 'Уже в быстром доступе'));
                     btn.setAttribute("aria-label", wt('complexes.pin_already', 'Уже в быстром доступе'));
                     applyComplexFilters();
@@ -3987,7 +4565,7 @@ function wt(key, fallback) {
                 panel.classList.toggle("expanded", !isExpanded);
                 btn.setAttribute("aria-expanded", String(!isExpanded));
                 const label = btn.querySelector(".truncate");
-                if (label) label.textContent = !isExpanded ? wt('complexes.btn_collapse', 'Свернуть') : wt('complexes.btn_details', 'Подробнее');
+                if (label) label.textContent = !isExpanded ? wt('complexes.btn_collapse', 'Свернуть') : wt('complexes.ltm_btn_details_short', 'Подробнее');
                 const chevron = btn.querySelector(".cx-toggle-chevron");
                 if (chevron) chevron.classList.toggle("is-expanded", !isExpanded);
               });
@@ -4013,6 +4591,204 @@ function wt(key, fallback) {
                   .map((item) => item.trim())
                   .filter(Boolean);
                 await openComplexTheoryViewer(complexName, theoryIds, { complexId });
+              });
+            });
+
+            // LTM-2B Part-Picker Popover (split tile)
+            const closeAllPartPickers = () => {
+              document.querySelectorAll(".ltm-split-group.is-menu-open").forEach((grp) => {
+                grp.classList.remove("is-menu-open");
+                const tgl = grp.querySelector(".ltm-action-split__toggle");
+                if (tgl) tgl.setAttribute("aria-expanded", "false");
+              });
+            };
+
+            document.querySelectorAll(".ltm-action-split__toggle").forEach((toggleBtn) => {
+              toggleBtn.addEventListener("click", (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const group = toggleBtn.closest(".ltm-split-group");
+                if (!group) return;
+                const wasOpen = group.classList.contains("is-menu-open");
+                closeAllCardMenus();
+                closeAllPartPickers();
+                if (!wasOpen) {
+                  group.classList.add("is-menu-open");
+                  toggleBtn.setAttribute("aria-expanded", "true");
+                }
+              });
+            });
+
+            document.querySelectorAll(".ltm-split-menu--picker").forEach((picker) => {
+              picker.addEventListener("click", (event) => {
+                event.stopPropagation();
+              });
+
+              const doneParts = Number(picker.getAttribute("data-picker-done") || 0);
+              const totalParts = Number(picker.getAttribute("data-picker-total") || 2);
+              const perPartTasks = Number(picker.getAttribute("data-picker-per-part") || 15);
+              const remainingParts = Math.max(1, totalParts - doneParts);
+              const firstAvailable = doneParts + 1;
+              const igniteEl = picker.querySelector("[data-picker-ignite]");
+              const summaryEl = picker.querySelector("[data-picker-summary]");
+              const goBtn = picker.querySelector("[data-picker-go]");
+              const goLabelEl = picker.querySelector("[data-picker-go-label]");
+
+              const updatePickerSelection = (uptoPart) => {
+                const targetPart = Math.max(firstAvailable, Math.min(totalParts, Number(uptoPart) || firstAvailable));
+                const selectedCount = targetPart - doneParts;
+                const isAll = selectedCount >= remainingParts && remainingParts > 1;
+                picker.setAttribute("data-picker-selected-count", isAll ? "all" : String(selectedCount));
+                picker.classList.toggle("is-all-ignited", isAll);
+                if (igniteEl) igniteEl.hidden = !isAll;
+
+                picker.querySelectorAll(".ltm-part-seg[data-part]").forEach((seg) => {
+                  const p = Number(seg.getAttribute("data-part") || 0);
+                  const active = p >= firstAvailable && p <= targetPart;
+                  seg.classList.toggle("is-selected", active);
+                  seg.setAttribute("aria-pressed", String(active));
+                });
+
+                const estTasks = selectedCount * perPartTasks;
+                if (summaryEl) summaryEl.textContent = formatLtmMinutesEstimate(estTasks);
+                if (goLabelEl) {
+                  if (isAll) {
+                    goLabelEl.textContent = wt('complexes.ltm_picker_go_all', 'Пройти до конца · {tasks}')
+                      .replace('{tasks}', formatLtmTasksCountLabel(estTasks));
+                  } else if (selectedCount === 1) {
+                    goLabelEl.textContent = wt('complexes.ltm_picker_go_one', 'Начать: Часть {n} · {tasks}')
+                      .replace('{n}', String(firstAvailable))
+                      .replace('{tasks}', formatLtmTasksCountLabel(estTasks));
+                  } else {
+                    goLabelEl.textContent = wt('complexes.ltm_picker_go_range', 'Начать: Части {from}–{to} · {tasks}')
+                      .replace('{from}', String(firstAvailable))
+                      .replace('{to}', String(targetPart))
+                      .replace('{tasks}', formatLtmTasksCountLabel(estTasks));
+                  }
+                }
+              };
+
+              picker.querySelectorAll(".ltm-part-seg[data-part]").forEach((seg) => {
+                seg.addEventListener("click", () => {
+                  updatePickerSelection(seg.getAttribute("data-part"));
+                });
+              });
+
+              if (goBtn) {
+                goBtn.addEventListener("click", async () => {
+                  const cid = picker.getAttribute("data-picker-complex-id");
+                  const stageNum = picker.getAttribute("data-picker-stage");
+                  const selCount = picker.getAttribute("data-picker-selected-count") || "1";
+                  if (!cid) return;
+                  goBtn.setAttribute("disabled", "true");
+                  closeAllPartPickers();
+                  const started = await startOrRestartSession(cid, {
+                    mode: "stage",
+                    stage: stageNum,
+                    partsCount: selCount,
+                  });
+                  if (!started) goBtn.removeAttribute("disabled");
+                });
+              }
+            });
+
+            if (!window._ltmPartPickerDocBound) {
+              document.addEventListener("click", () => {
+                document.querySelectorAll(".ltm-split-group.is-menu-open").forEach((grp) => {
+                  grp.classList.remove("is-menu-open");
+                  const tgl = grp.querySelector(".ltm-action-split__toggle");
+                  if (tgl) tgl.setAttribute("aria-expanded", "false");
+                });
+              });
+              document.addEventListener("keydown", (event) => {
+                if (event.key === "Escape") {
+                  document.querySelectorAll(".ltm-split-group.is-menu-open").forEach((grp) => {
+                    grp.classList.remove("is-menu-open");
+                    const tgl = grp.querySelector(".ltm-action-split__toggle");
+                    if (tgl) tgl.setAttribute("aria-expanded", "false");
+                  });
+                }
+              });
+              window._ltmPartPickerDocBound = true;
+            }
+
+            // LTM-2B Detail Panel Tabs (Ступени / Задания)
+            document.querySelectorAll(".detail-panel").forEach((panel) => {
+              const tabs = panel.querySelectorAll(".ltm-detail-tab[data-detail-tab]");
+              const panes = panel.querySelectorAll(".ltm-detail-pane[data-detail-pane]");
+              tabs.forEach((tab) => {
+                tab.addEventListener("click", () => {
+                  const target = tab.getAttribute("data-detail-tab");
+                  tabs.forEach((tBtn) => tBtn.setAttribute("aria-selected", String(tBtn === tab)));
+                  panes.forEach((pane) => {
+                    pane.hidden = pane.getAttribute("data-detail-pane") !== target;
+                  });
+                });
+              });
+
+              // Tasks filter chips & sort select
+              const filterChips = panel.querySelectorAll(".ltm-tasks-filter-chip[data-task-type-filter]");
+              const sortSelect = panel.querySelector("select[data-tasks-sort]");
+              const tasksListEl = panel.querySelector("[data-tasks-list]");
+              let activeTypeFilter = "all";
+
+              const applyDetailTasksView = () => {
+                if (!tasksListEl) return;
+                const rows = Array.from(tasksListEl.querySelectorAll("[data-task-row]"));
+                const sortMode = sortSelect ? sortSelect.value : "order";
+                rows.sort((a, b) => {
+                  const orderA = Number(a.getAttribute("data-task-order") || 0);
+                  const orderB = Number(b.getAttribute("data-task-order") || 0);
+                  if (sortMode === "type") {
+                    const typeA = String(a.getAttribute("data-task-type") || "");
+                    const typeB = String(b.getAttribute("data-task-type") || "");
+                    return typeA.localeCompare(typeB) || (orderA - orderB);
+                  }
+                  if (sortMode === "weak") {
+                    const weakA = Number(a.getAttribute("data-task-weak") || 0);
+                    const weakB = Number(b.getAttribute("data-task-weak") || 0);
+                    return (weakB - weakA) || (orderA - orderB);
+                  }
+                  if (sortMode === "part") {
+                    const partA = Number(a.getAttribute("data-task-part") || 1);
+                    const partB = Number(b.getAttribute("data-task-part") || 1);
+                    return (partA - partB) || (orderA - orderB);
+                  }
+                  return orderA - orderB;
+                });
+                rows.forEach((row) => {
+                  const rowType = String(row.getAttribute("data-task-type") || "");
+                  const visible = activeTypeFilter === "all" || rowType === activeTypeFilter;
+                  row.hidden = !visible;
+                  tasksListEl.appendChild(row);
+                });
+              };
+
+              filterChips.forEach((chip) => {
+                chip.addEventListener("click", () => {
+                  activeTypeFilter = chip.getAttribute("data-task-type-filter") || "all";
+                  filterChips.forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+                  applyDetailTasksView();
+                });
+              });
+
+              if (sortSelect) {
+                sortSelect.addEventListener("change", applyDetailTasksView);
+              }
+            });
+
+            // LTM-2B Task Preview Modal buttons
+            document.querySelectorAll(".ltm-task-preview-btn[data-preview-complex-id]").forEach((btn) => {
+              btn.addEventListener("click", (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!window.ComplexTaskPreviewModal) return;
+                window.ComplexTaskPreviewModal.open({
+                  complexId: btn.getAttribute("data-preview-complex-id"),
+                  complexName: btn.getAttribute("data-preview-complex-name") || "",
+                  taskIndex: Number(btn.getAttribute("data-preview-task-index") || 0),
+                  taskTotal: Number(btn.getAttribute("data-preview-task-total") || 1),
+                });
               });
             });
 

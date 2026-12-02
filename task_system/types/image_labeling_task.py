@@ -8,6 +8,15 @@ from ..core.base.task_type import BaseTaskType
 from ..core.base.task_evaluator import BaseTaskEvaluator
 from ..core.base.task_ui import BaseTaskUI
 
+try:
+    from services.text_tolerance import (
+        normalize_keyboard_layout as _tt_normalize_keyboard_layout,
+        check_word_with_endings as _tt_check_word_with_endings,
+    )
+except ImportError:
+    _tt_normalize_keyboard_layout = None
+    _tt_check_word_with_endings = None
+
 
 class ImageLabelingTaskEvaluator(BaseTaskEvaluator):
     """Оценщик для заданий на подписи на рисунке"""
@@ -81,8 +90,27 @@ class ImageLabelingTaskEvaluator(BaseTaskEvaluator):
 
         return list(final_candidates) if final_candidates else [raw_norm]
 
+    @staticmethod
+    def _tokens_match_by_endings(user_tokens: List[str], correct_tokens: List[str]) -> bool:
+        """Проверяет совпадение списков слов с учётом падежных окончаний (порядок слов не важен)."""
+        if not _tt_check_word_with_endings or not user_tokens or len(user_tokens) != len(correct_tokens):
+            return False
+        used = [False] * len(correct_tokens)
+        for u_tok in user_tokens:
+            matched_idx = -1
+            for idx, c_tok in enumerate(correct_tokens):
+                if used[idx]:
+                    continue
+                if u_tok == c_tok or _tt_check_word_with_endings(u_tok, c_tok, use_morphology=True):
+                    matched_idx = idx
+                    break
+            if matched_idx < 0:
+                return False
+            used[matched_idx] = True
+        return True
+
     @classmethod
-    def _evaluate_single_pair(cls, norm_user: str, norm_correct: str) -> str:
+    def _evaluate_single_pair(cls, norm_user: str, norm_correct: str, raw_user: str = "", raw_correct: str = "") -> str:
         """Оценивает пару пользовательская строка vs эталонная нормализованная строка"""
         if not norm_user:
             return "incorrect"
@@ -90,37 +118,72 @@ class ImageLabelingTaskEvaluator(BaseTaskEvaluator):
             return "correct"
 
         # 1. Сравнение наборов слов (перестановка слов местами: "кость большеберцовая" == "большеберцовая кость")
-        user_tokens = set(norm_user.split())
-        correct_tokens = set(norm_correct.split())
+        user_word_list = norm_user.split()
+        correct_word_list = norm_correct.split()
+        user_tokens = set(user_word_list)
+        correct_tokens = set(correct_word_list)
         if user_tokens == correct_tokens and len(user_tokens) > 0:
             return "correct"
 
-        # 2. Вычисление расстояния Дамерау-Левенштейна
-        dist = cls._levenshtein_distance(norm_correct, norm_user)
-        max_len = max(len(norm_correct), len(norm_user))
-        
-        if max_len == 0:
-            return "incorrect"
+        # 1b. Нормализация раскладки клавиатуры (QWERTY -> ЙЦУКЕН для кириллических эталонов)
+        candidate_norms = [norm_user]
+        raw_lower = " ".join(str(raw_user or norm_user).strip().lower().replace("\u0451", "\u0435").split())
+        morph_candidates = [raw_lower] if raw_lower else [norm_user]
+        if _tt_normalize_keyboard_layout is not None and any("\u0430" <= ch <= "\u044f" for ch in norm_correct):
+            raw_source = str(raw_user or norm_user).strip()
+            converted_raw = _tt_normalize_keyboard_layout(raw_source)
+            converted_lower = " ".join(converted_raw.strip().lower().replace("\u0451", "\u0435").split())
+            converted_norm = cls._normalize_text(converted_raw)
+            if converted_norm and converted_norm != norm_user:
+                if converted_norm == norm_correct:
+                    return "correct"
+                conv_words = converted_norm.split()
+                if set(conv_words) == correct_tokens and len(conv_words) > 0:
+                    return "correct"
+                candidate_norms.append(converted_norm)
+                if converted_lower:
+                    morph_candidates.append(converted_lower)
 
-        similarity = 1.0 - (dist / max_len)
+        # 1c. Совпадение по падежным окончаниям / морфологии (из text_tolerance.py)
+        # Используем raw_correct с ё->е, но БЕЗ искажения й->и, чтобы pymorphy2 узнавал прилагательные (-ый/-ий/-ой).
+        raw_correct_lower = " ".join(str(raw_correct or "").strip().lower().replace("\u0451", "\u0435").split())
+        correct_morph_lists = [correct_word_list]
+        if raw_correct_lower:
+            raw_c_words = raw_correct_lower.split()
+            if raw_c_words and raw_c_words != correct_word_list:
+                correct_morph_lists.insert(0, raw_c_words)
+        for c_list in correct_morph_lists:
+            for cand_user in morph_candidates + candidate_norms:
+                if cls._tokens_match_by_endings(cand_user.split(), c_list):
+                    return "correct"
 
-        # 3. Правила для опечаток с учетом длины:
-        # - Очень короткие слова (<= 3 символа): опечатки ЗАПРЕЩЕНЫ (например "Рот" vs "Кот")
-        if max_len <= 3:
-            return "incorrect"
+        # 2. Вычисление расстояния Дамерау-Левенштейна (с учётом лучшей из раскладок)
+        best_status = "incorrect"
+        for cand_user in candidate_norms:
+            dist = cls._levenshtein_distance(norm_correct, cand_user)
+            max_len = max(len(norm_correct), len(cand_user))
+            if max_len == 0:
+                continue
 
-        # - Короткие слова (4-6 символов): допускается ровно 1 опечатка при схожести >= 75%
-        if 4 <= max_len <= 6:
-            if dist == 1 and similarity >= 0.75:
-                return "typo"
-            return "incorrect"
+            similarity = 1.0 - (dist / max_len)
 
-        # - Средние и длинные слова/фразы (> 6 символов):
-        if max_len > 6:
-            if dist <= 2 or similarity >= 0.78:
-                return "typo"
+            # 3. Правила для опечаток с учетом длины:
+            # - Очень короткие слова (<= 3 символа): опечатки ЗАПРЕЩЕНЫ (например "Рот" vs "Кот")
+            if max_len <= 3:
+                continue
 
-        return "incorrect"
+            # - Короткие слова (4-6 символов): допускается ровно 1 опечатка при схожести >= 75%
+            if 4 <= max_len <= 6:
+                if dist == 1 and similarity >= 0.75:
+                    best_status = "typo"
+                continue
+
+            # - Средние и длинные слова/фразы (> 6 символов):
+            if max_len > 6:
+                if dist <= 2 or similarity >= 0.78:
+                    best_status = "typo"
+
+        return best_status
 
     def evaluate(self, user_input: Any, reference_data: Any) -> Dict[str, Any]:
         """
@@ -181,7 +244,7 @@ class ImageLabelingTaskEvaluator(BaseTaskEvaluator):
                 # Ищем лучший статус среди кандидатов: correct > typo > incorrect
                 best_status = "incorrect"
                 for cand in candidates:
-                    st = self._evaluate_single_pair(norm_user, cand)
+                    st = self._evaluate_single_pair(norm_user, cand, raw_user=str(user_text or ""), raw_correct=correct_label)
                     if st == "correct":
                         best_status = "correct"
                         break

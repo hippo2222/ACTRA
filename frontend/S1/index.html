@@ -134,6 +134,102 @@
       animation: a-fade-in 0.25s ease-out both;
     }
 
+    /* LTM-2B S1 Stage / Part / Memory Warmup Chip & Popover */
+    .ltm-tooltip-anchor--inline {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .ltm-tooltip-anchor--inline[hidden] {
+      display: none !important;
+    }
+    .ltm-s1-mode-chip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      height: 1.55rem;
+      padding: 0 0.58rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: help;
+      border: none;
+    }
+    .ltm-s1-mode-chip .material-symbols-outlined {
+      font-size: 0.875rem;
+      line-height: 1;
+    }
+    .ltm-s1-chip-help {
+      font-size: 0.8125rem !important;
+      opacity: 0.72;
+    }
+    .ltm-s1-mode-chip--warmup {
+      background: var(--color-component-pill-warning-bg);
+      color: var(--color-component-pill-warning-fg);
+    }
+    .ltm-s1-mode-chip--bronze {
+      background: #FFEDD5;
+      color: #7C2D12;
+    }
+    .ltm-s1-mode-chip--silver {
+      background: #E4E4E7;
+      color: #27272A;
+    }
+    .ltm-s1-mode-chip--gold {
+      background: #FEF3C7;
+      color: #78350F;
+    }
+    [data-theme^="dark"] .ltm-s1-mode-chip--bronze {
+      background: rgba(234, 88, 12, 0.24);
+      color: #FFEDD5;
+    }
+    [data-theme^="dark"] .ltm-s1-mode-chip--silver {
+      background: rgba(148, 163, 184, 0.24);
+      color: #F1F5F9;
+    }
+    [data-theme^="dark"] .ltm-s1-mode-chip--gold {
+      background: rgba(245, 158, 11, 0.24);
+      color: #FEF3C7;
+    }
+    .ltm-s1-mode-chip--review {
+      background: var(--color-component-pill-info-bg);
+      color: var(--color-component-pill-info-fg);
+    }
+    .ltm-popover--s1-below {
+      position: absolute;
+      inset-block-start: calc(100% + 8px);
+      inset-inline-start: 0;
+      z-index: 90;
+      width: max-content;
+      max-width: min(26rem, 84vw);
+      padding: 0.42rem 0.72rem;
+      border-radius: 0.7rem;
+      background: var(--color-surface-1);
+      color: var(--color-text-main);
+      font-size: 0.75rem;
+      font-weight: 600;
+      line-height: 1.38;
+      border: 1px solid var(--color-border-strong);
+      box-shadow: var(--shadow-lg);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 140ms ease, visibility 140ms ease;
+    }
+    .ltm-tooltip-anchor--inline:hover .ltm-popover--s1-below,
+    .ltm-tooltip-anchor--inline:focus-within .ltm-popover--s1-below {
+      opacity: 1;
+      visibility: visible;
+    }
+    #progress-bar.is-warmup-bar {
+      background-color: var(--color-warning) !important;
+    }
+
     /* Button interactions */
     .s1-btn {
       transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
@@ -830,6 +926,14 @@
               </button>
               <div class="s1-toolbar-title">
                 <div class="s1-toolbar-heading-row">
+                  <div class="ltm-tooltip-anchor ltm-tooltip-anchor--inline" id="s1-mode-tooltip-anchor" hidden>
+                    <button type="button" id="s1-mode-chip" class="ltm-s1-mode-chip ltm-s1-mode-chip--bronze" aria-describedby="s1-mode-popover">
+                      <span class="material-symbols-outlined" aria-hidden="true" id="s1-mode-icon">star</span>
+                      <span id="s1-mode-chip-text"></span>
+                      <span class="material-symbols-outlined ltm-s1-chip-help" aria-hidden="true">help</span>
+                    </button>
+                    <div id="s1-mode-popover" class="ltm-popover ltm-popover--s1-below" role="tooltip"></div>
+                  </div>
                   <h1 id="current-task-title" class="font-bold tracking-[-0.015em] text-text-main">–</h1>
                   <button id="current-task-title-toggle"
                     class="hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"

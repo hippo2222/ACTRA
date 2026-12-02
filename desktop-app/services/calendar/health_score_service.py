@@ -213,7 +213,128 @@ class HealthScoreService:
                 outcome_capped_health = 0.35 + (0.65 * quality)
                 return min(decayed_health, outcome_capped_health)
 
+        item_r = self.calculate_complex_retrievability_from_items(progress)
+        if item_r is not None:
+            return round(min(progress.health_score, item_r), 4)
+
         return min(progress.health_score, decayed_health)
+
+    @staticmethod
+    def _parse_iso_dt(raw: Any) -> Optional[datetime]:
+        if isinstance(raw, datetime):
+            return raw.replace(tzinfo=None) if raw.tzinfo is not None else raw
+        if not isinstance(raw, str) or not raw.strip():
+            return None
+        try:
+            normalized = raw.strip().replace("Z", "+00:00")
+            dt = datetime.fromisoformat(normalized)
+            return dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
+        except (TypeError, ValueError):
+            return None
+
+    def calculate_item_retrievability(
+        self,
+        item_state: Optional[Dict[str, Any]],
+        now: Optional[datetime] = None,
+    ) -> float:
+        """Рассчитать R_i(t) для одного элемента комплекса."""
+        if not isinstance(item_state, dict):
+            return 0.0
+        prev_dt = self._parse_iso_dt(item_state.get("last_reviewed_at"))
+        if prev_dt is None:
+            return 0.0
+        ref_now = self._parse_iso_dt(now) if now is not None else datetime.now()
+        days_since = max(0.0, (ref_now - prev_dt).total_seconds() / 86400.0)
+        try:
+            stability = float(item_state.get("stability") or self.INITIAL_STABILITY)
+        except (TypeError, ValueError):
+            stability = self.INITIAL_STABILITY
+        stability = max(self.MIN_STABILITY, stability)
+        return round(self.calculate_retrievability(days_since, stability), 4)
+
+    def update_item_state_srq(
+        self,
+        item_state: Optional[Dict[str, Any]],
+        *,
+        success: bool,
+        stage: int = 1,
+        is_warmup: bool = False,
+        now: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        """Обновить (S_i, reps, lapses) элемента с учётом Ebbinghaus savings effect."""
+        ref_now = self._parse_iso_dt(now) if now is not None else datetime.now()
+        prev = item_state if isinstance(item_state, dict) else {}
+        prev_dt = self._parse_iso_dt(prev.get("last_reviewed_at"))
+        try:
+            prev_s = float(prev.get("stability") or self.INITIAL_STABILITY)
+        except (TypeError, ValueError):
+            prev_s = self.INITIAL_STABILITY
+        prev_s = max(self.MIN_STABILITY, min(self.MAX_STABILITY, prev_s))
+        try:
+            prev_reps = max(0, int(prev.get("reps") or 0))
+        except (TypeError, ValueError):
+            prev_reps = 0
+        try:
+            prev_lapses = max(0, int(prev.get("lapses") or 0))
+        except (TypeError, ValueError):
+            prev_lapses = 0
+
+        if prev_dt is None:
+            new_s = 1.5 if success else self.MIN_STABILITY
+            reps = 1 if success else 0
+            lapses = 0 if success else 1
+        else:
+            days_since = max(0.0, (ref_now - prev_dt).total_seconds() / 86400.0)
+            r = self.calculate_retrievability(days_since, prev_s)
+            if success:
+                if days_since < 0.25:
+                    spacing_bonus = 0.08
+                else:
+                    spacing_bonus = 0.35 + 2.3 * (1.0 - r)
+                new_s = min(self.MAX_STABILITY, prev_s * (1.0 + spacing_bonus))
+                if is_warmup and prev_reps >= 1 and r < 0.55:
+                    new_s = max(new_s, min(self.MAX_STABILITY, prev_s * 1.35))
+                reps = prev_reps + 1
+                lapses = prev_lapses
+            else:
+                if prev_reps >= 1:
+                    new_s = max(self.MIN_STABILITY, prev_s * 0.50)
+                else:
+                    new_s = self.MIN_STABILITY
+                reps = prev_reps
+                lapses = prev_lapses + 1
+
+        try:
+            eff_stage = max(1, min(3, int(stage or 1)))
+        except (TypeError, ValueError):
+            eff_stage = 1
+
+        return {
+            "stability": round(max(self.MIN_STABILITY, min(self.MAX_STABILITY, new_s)), 3),
+            "last_reviewed_at": ref_now.isoformat(),
+            "reps": reps,
+            "lapses": lapses,
+            "last_stage": eff_stage,
+            "last_outcome": 1 if success else 0,
+        }
+
+    def calculate_complex_retrievability_from_items(
+        self,
+        progress: ComplexProgress,
+        now: Optional[datetime] = None,
+    ) -> Optional[float]:
+        """Среднее R_i(t) по item_states комплекса (None если item_states пуст)."""
+        states = getattr(progress, "item_states", None)
+        if not isinstance(states, dict) or not states:
+            return None
+        values = [
+            self.calculate_item_retrievability(st, now=now)
+            for st in states.values()
+            if isinstance(st, dict)
+        ]
+        if not values:
+            return None
+        return round(sum(values) / len(values), 4)
 
     def update_stability_srq(
         self,

@@ -1853,7 +1853,12 @@
                 difficultyLabel.textContent = wt('s1.difficulty_dash', 'Уровень: -');
                 difficultyLabel.classList.add("hidden");
             }
-            if (progressBar) progressBar.style.width = "0%";
+            const modeAnchorEmpty = document.getElementById("s1-mode-tooltip-anchor");
+            if (modeAnchorEmpty) modeAnchorEmpty.hidden = true;
+            if (progressBar) {
+                progressBar.style.width = "0%";
+                progressBar.classList.remove("is-warmup-bar");
+            }
             const checkBtn = document.getElementById("check-answer-btn");
             if (checkBtn) {
                 checkBtn.disabled = true;
@@ -2118,6 +2123,86 @@
         if (progressBar) {
             progressBar.style.width = `${percent}%`;
             progressBar.removeAttribute("data-verdict");
+            progressBar.classList.toggle("is-warmup-bar", Boolean(task.is_warmup));
+        }
+
+        // LTM-2B Stage / Part / Memory Warmup header chip
+        const modeAnchor = document.getElementById("s1-mode-tooltip-anchor");
+        const modeChip = document.getElementById("s1-mode-chip");
+        const modeIcon = document.getElementById("s1-mode-icon");
+        const modeText = document.getElementById("s1-mode-chip-text");
+        const modePopover = document.getElementById("s1-mode-popover");
+        const sessionMode = String(task.session_mode || "legacy").toLowerCase();
+        if (modeAnchor && modeChip && modeIcon && modeText && modePopover) {
+            if (sessionMode === "stage" || sessionMode === "review") {
+                const sprint = task.sprint && typeof task.sprint === "object" ? task.sprint : {};
+                const stageNum = Math.max(1, Math.min(3, Number(task.target_stage || task.difficulty || 1)));
+                const sprintIdx = Math.max(1, Number(sprint.index || 1));
+                const sprintTotal = Math.max(1, Number(sprint.total || 1));
+                const warmupCount = Math.max(0, Number(sprint.warmup_count || 0));
+                const isWarmup = Boolean(task.is_warmup);
+
+                const tierName = stageNum >= 3
+                    ? wt('s1.ltm_tier_gold', 'Золото')
+                    : stageNum === 2
+                        ? wt('s1.ltm_tier_silver', 'Серебро')
+                        : wt('s1.ltm_tier_bronze', 'Бронза');
+                const tierCls = stageNum >= 3 ? "ltm-s1-mode-chip--gold" : stageNum === 2 ? "ltm-s1-mode-chip--silver" : "ltm-s1-mode-chip--bronze";
+                const tierIcon = stageNum >= 3 ? "military_tech" : stageNum === 2 ? "workspace_premium" : "star";
+
+                if (isWarmup) {
+                    modeChip.className = "ltm-s1-mode-chip ltm-s1-mode-chip--warmup";
+                    modeIcon.textContent = "bolt";
+                    modeText.textContent = wt('s1.ltm_warmup_badge', 'Разминка памяти');
+                    modePopover.textContent = wt('s1.ltm_warmup_tooltip', 'Ослабшие задания перед основной частью ({count} шт.), затем {tier} · Часть {part}.')
+                        .replace('{count}', String(warmupCount || 1))
+                        .replace('{tier}', tierName)
+                        .replace('{part}', String(sprintIdx));
+                    if (difficultyLabel) {
+                        difficultyLabel.textContent = sprintTotal > 1
+                            ? wt('s1.ltm_next_part_label', 'Далее: Часть {part} из {total}')
+                                .replace('{part}', String(sprintIdx))
+                                .replace('{total}', String(sprintTotal))
+                            : wt('s1.ltm_next_stage_label', 'Далее: {tier}').replace('{tier}', tierName);
+                        difficultyLabel.classList.remove("hidden");
+                    }
+                } else if (sessionMode === "review") {
+                    modeChip.className = "ltm-s1-mode-chip ltm-s1-mode-chip--review";
+                    modeIcon.textContent = "replay";
+                    modeText.textContent = wt('s1.ltm_review_badge', 'Повторение');
+                    modePopover.textContent = wt('s1.ltm_review_tooltip', 'Повторение ослабших заданий. Прогресс основной ступени сохранится.');
+                    if (difficultyLabel) {
+                        difficultyLabel.textContent = wt('s1.ltm_review_meta', 'Ослабшие задания');
+                        difficultyLabel.classList.remove("hidden");
+                    }
+                } else {
+                    modeChip.className = `ltm-s1-mode-chip ${tierCls}`;
+                    modeIcon.textContent = tierIcon;
+                    modeText.textContent = sprintTotal > 1
+                        ? wt('s1.ltm_stage_part_chip', '{tier} · Часть {part} из {total}')
+                            .replace('{tier}', tierName)
+                            .replace('{part}', String(sprintIdx))
+                            .replace('{total}', String(sprintTotal))
+                        : tierName;
+                    modePopover.textContent = sprintTotal > 1
+                        ? wt('s1.ltm_stage_part_tooltip', 'Ступень «{tier}», часть {part} из {total}.')
+                            .replace('{tier}', tierName)
+                            .replace('{part}', String(sprintIdx))
+                            .replace('{total}', String(sprintTotal))
+                        : wt('s1.ltm_stage_single_tooltip', 'Ступень «{tier}» (уровень сложности {level}).')
+                            .replace('{tier}', tierName)
+                            .replace('{level}', String(stageNum));
+                    if (difficultyLabel && sprintTotal > 1) {
+                        difficultyLabel.textContent = wt('s1.ltm_part_of_total', 'Часть {part} из {total}')
+                            .replace('{part}', String(sprintIdx))
+                            .replace('{total}', String(sprintTotal));
+                        difficultyLabel.classList.remove("hidden");
+                    }
+                }
+                modeAnchor.hidden = false;
+            } else {
+                modeAnchor.hidden = true;
+            }
         }
 
         const taskContent = document.getElementById("task-content");

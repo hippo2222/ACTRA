@@ -193,9 +193,11 @@ class SchedulerService:
         candidates: List[Tuple[float, ScheduledTask]] = []
         
         for progress in eligible_progress:
-            priority = self.health_service.get_review_priority(progress.health_score)
+            base_priority = self.health_service.get_review_priority(progress.health_score)
+            item_states = getattr(progress, "item_states", None) or {}
+            weak_items = getattr(progress, "weak_items", None) or {}
             complex_tasks = task_pool.get(progress.complex_id, [])
-            
+
             for task in complex_tasks:
                 if not isinstance(task, dict):
                     task = {
@@ -205,10 +207,41 @@ class SchedulerService:
                 task_id = task.get("task_id") or task.get("id", "")
                 if task_id in excluded:
                     continue
-                
+                task_id_str = str(task_id or "").strip()
+                task_ref = str(task.get("task_ref") or "").strip()
+
+                matched_r: List[float] = []
+                if isinstance(item_states, dict) and item_states:
+                    for candidate_key, state in item_states.items():
+                        base_k = str(candidate_key or "").split("#q:", 1)[0]
+                        if (
+                            (task_ref and base_k == task_ref)
+                            or (task_id_str and (base_k == task_id_str or base_k.endswith(f"/{task_id_str}")))
+                        ):
+                            matched_r.append(self.health_service.calculate_item_retrievability(state))
+
+                is_weak = False
+                if isinstance(weak_items, dict) and weak_items:
+                    for weak_key in weak_items.keys():
+                        base_w = str(weak_key or "").split("#q:", 1)[0]
+                        if (
+                            (task_ref and base_w == task_ref)
+                            or (task_id_str and (base_w == task_id_str or base_w.endswith(f"/{task_id_str}")))
+                        ):
+                            is_weak = True
+                            break
+
+                priority = (
+                    max(base_priority, 1.0 - min(matched_r))
+                    if matched_r
+                    else base_priority
+                )
+                if is_weak:
+                    priority = min(1.25, round(priority + 0.15, 4))
+
                 # Определяем тип задачи
                 task_type = self._infer_task_type(task)
-                
+
                 scheduled = ScheduledTask(
                     task_id=task_id,
                     complex_id=progress.complex_id,

@@ -186,6 +186,61 @@ def _normalize_recoverable_session(session_api: Any, session: Any) -> Any:
     return session
 
 
+def _find_paused_session_for_mode(
+    session_api: Any,
+    complex_id: str,
+    user_id: str,
+    session_mode: str = "legacy",
+) -> Optional[Any]:
+    sm = getattr(session_api, "_session_manager", None)
+    repo = getattr(sm, "session_repository", None) if sm is not None else None
+    target_lane = "review" if str(session_mode or "legacy").strip().lower() == "review" else "main"
+
+    def _same_lane(sess_obj: Any) -> bool:
+        s_mode = str(getattr(sess_obj, "session_mode", "legacy") or "legacy").strip().lower()
+        return ("review" if s_mode == "review" else "main") == target_lane
+
+    candidates = []
+    try:
+        if repo is not None and hasattr(repo, "load_all_sessions"):
+            for item in (repo.load_all_sessions(user_id) or []):
+                if str(getattr(item, "complex_id", "") or "").strip() == complex_id:
+                    candidates.append(_normalize_recoverable_session(session_api, item))
+        elif repo is not None and hasattr(repo, "load_session"):
+            existing = repo.load_session(complex_id, user_id)
+            if existing is not None:
+                candidates.append(_normalize_recoverable_session(session_api, existing))
+    except Exception:
+        logger.warning(
+            "[HTTP] Failed to load paused session snapshot for complex %s (mode=%s)",
+            complex_id,
+            session_mode,
+            exc_info=True,
+        )
+
+    in_memory_sessions = getattr(sm, "_active_sessions", {}) if sm is not None else {}
+    if isinstance(in_memory_sessions, dict):
+        for loaded in in_memory_sessions.values():
+            if not loaded:
+                continue
+            if str(getattr(loaded, "user_id", "") or "").strip() != user_id:
+                continue
+            if str(getattr(loaded, "complex_id", "") or "").strip() != complex_id:
+                continue
+            candidates.append(loaded)
+
+    for candidate in candidates:
+        if (
+            candidate
+            and _same_lane(candidate)
+            and getattr(candidate, "is_active", False)
+            and getattr(candidate, "paused", False)
+        ):
+            return candidate
+
+    return None
+
+
 def _find_paused_session(session_api: Any, complex_id: str, user_id: str) -> Optional[Any]:
     sm = getattr(session_api, "_session_manager", None)
     repo = getattr(sm, "session_repository", None) if sm is not None else None
@@ -455,6 +510,36 @@ def start_complex_session(complex_id: str) -> Any:
     user_id = _resolve_effective_user_id(payload.get("user_id"))
     start_iteration = payload.get("start_iteration", 1)
     force = payload.get("force", False)
+    raw_mode = payload.get("mode")
+    session_mode = "legacy" if raw_mode is None else str(raw_mode).strip().lower()
+    if session_mode not in ("legacy", "stage", "review"):
+        return jsonify({"ok": False, "error": "invalid_session_mode"}), 400
+
+    raw_stage = payload.get("stage")
+    requested_stage: Optional[int] = None
+    if raw_stage is not None:
+        try:
+            requested_stage = int(raw_stage)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "invalid_stage"}), 400
+        if requested_stage not in (1, 2, 3):
+            return jsonify({"ok": False, "error": "invalid_stage"}), 400
+
+    raw_parts_count = payload.get("parts_count")
+    requested_parts_count: Optional[Any] = None
+    if raw_parts_count is not None:
+        if isinstance(raw_parts_count, bool):
+            return jsonify({"ok": False, "error": "invalid_parts_count"}), 400
+        if isinstance(raw_parts_count, str) and raw_parts_count.strip().lower() == "all":
+            requested_parts_count = "all"
+        else:
+            try:
+                parsed_parts = int(raw_parts_count)
+            except (TypeError, ValueError):
+                return jsonify({"ok": False, "error": "invalid_parts_count"}), 400
+            if parsed_parts < 1 or parsed_parts > 100:
+                return jsonify({"ok": False, "error": "invalid_parts_count"}), 400
+            requested_parts_count = parsed_parts
 
     # MISSING-3 fix: проверяем наличие паузированной сессии для этого комплекса
     try:
@@ -465,7 +550,12 @@ def start_complex_session(complex_id: str) -> Any:
     if linked_unavailable_response is not None:
         return linked_unavailable_response
 
-    existing = _find_paused_session(session_api, complex_id, user_id)
+    if session_mode == "legacy" and requested_stage is None:
+        existing = _find_paused_session(session_api, complex_id, user_id)
+    else:
+        existing = _find_paused_session_for_mode(
+            session_api, complex_id, user_id, session_mode
+        )
     if existing and not force:
         return (
             jsonify(
@@ -495,15 +585,55 @@ def start_complex_session(complex_id: str) -> Any:
         if not cancelled:
             return jsonify({"ok": False, "error": "failed_to_clear_paused_session"}), 409
 
+    calendar_service = get_extra("calendar_service") if session_mode in ("stage", "review") else None
+    progress_snapshot = (
+        calendar_service.get_complex_progress(complex_id)
+        if calendar_service is not None and hasattr(calendar_service, "get_complex_progress")
+        else None
+    )
+
     try:
-        data = session_api.start_session(
-            complex_id=complex_id, user_id=user_id, start_iteration=start_iteration
-        )
+        if session_mode == "legacy" and requested_stage is None and requested_parts_count is None:
+            data = session_api.start_session(
+                complex_id=complex_id, user_id=user_id, start_iteration=start_iteration
+            )
+        else:
+            data = session_api.start_session(
+                complex_id=complex_id,
+                user_id=user_id,
+                start_iteration=start_iteration,
+                mode=session_mode,
+                stage=requested_stage,
+                progress_snapshot=progress_snapshot,
+                parts_count=requested_parts_count,
+            )
     except Exception as exc:
         degraded_response = _maybe_hosted_shadow_write_error_response(exc)
         if degraded_response is not None:
             return degraded_response
         raise
+
+    if (
+        data.get("ok")
+        and session_mode == "stage"
+        and calendar_service is not None
+        and hasattr(calendar_service, "ensure_active_stage_plan")
+        and hasattr(session_api, "get_session")
+    ):
+        try:
+            created = session_api.get_session(data["session_id"], user_id=user_id)
+            if created is not None:
+                calendar_service.ensure_active_stage_plan(
+                    complex_id,
+                    {
+                        "stage": getattr(created, "target_stage", 1),
+                        "ordered_item_keys": list(getattr(created, "stage_ordered_item_keys", None) or []),
+                        "sprint_total_estimate": getattr(created, "sprint_total", 1),
+                    },
+                )
+        except Exception as plan_exc:
+            logger.warning("[HTTP] Failed to initialize active_stage_plan: %s", plan_exc)
+
     status = 200 if data.get("ok") else 400
     return jsonify(data), status
 
@@ -895,3 +1025,119 @@ def get_complex(complex_id: str) -> Any:
             return degraded_response
         logger.exception("[HTTP] Failed to get complex %s: %s", complex_id, exc)
         return jsonify({"ok": False, "error": "complex_load_failed"}), 500
+
+
+@quick_access_bp.route("/api/complexes/<string:complex_id>/tasks/<int:task_index>/preview", methods=["GET"])
+def preview_complex_task(complex_id: str, task_index: int) -> Any:
+    """Read-only предпросмотр конкретного задания комплекса на выбранном уровне сложности.
+
+    Не создаёт ComplexSession и не изменяет статистику/память пользователя.
+    """
+    raw_diff = request.args.get("difficulty")
+    requested_diff = 1
+    if raw_diff is not None and str(raw_diff).strip() != "":
+        try:
+            requested_diff = int(str(raw_diff).strip())
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "invalid_difficulty"}), 400
+        if requested_diff not in (1, 2, 3):
+            return jsonify({"ok": False, "error": "invalid_difficulty"}), 400
+
+    try:
+        ctx = get_ctx()
+        if is_hosted_web_runtime():
+            _adopt_ownerless_complexes_for_current_user(
+                ctx.complex_service.get_all_complexes(),
+                current_user_id=ctx.user_id,
+            )
+        obj = _get_complex_by_id(complex_id)
+        if not obj:
+            return jsonify({"ok": False, "error": "complex_not_found"}), 404
+        if is_hosted_web_runtime() and not _is_visible_library_complex_for_current_user(obj):
+            return jsonify({"ok": False, "error": "complex_not_found"}), 404
+
+        tasks = list(obj.get("tasks") or []) if isinstance(obj, dict) else list(getattr(obj, "tasks", None) or [])
+        if task_index < 0 or task_index >= len(tasks):
+            return jsonify({"ok": False, "error": "task_not_found"}), 404
+
+        raw_entry = tasks[task_index]
+        task_ref = ""
+        category = ""
+        topic_id = ""
+        task_id = ""
+        if isinstance(raw_entry, str):
+            task_ref = raw_entry.strip().replace("\\", "/")
+        elif isinstance(raw_entry, dict):
+            task_ref = str(raw_entry.get("task_ref") or raw_entry.get("ref") or "").strip().replace("\\", "/")
+            if not task_ref:
+                category = str(raw_entry.get("module_id") or raw_entry.get("category") or "").strip()
+                topic_id = str(raw_entry.get("topic_id") or "").strip()
+                task_id = str(raw_entry.get("id") or raw_entry.get("task_id") or "").strip()
+                if category and topic_id and task_id:
+                    task_ref = f"{category}/{topic_id}/{task_id}"
+                elif category and task_id:
+                    task_ref = f"{category}/{task_id}"
+
+        ref_parts = [p for p in task_ref.split("/") if p]
+        if len(ref_parts) >= 3:
+            category, topic_id, task_id = ref_parts[0], ref_parts[1], ref_parts[-1]
+        elif len(ref_parts) == 2:
+            category, task_id = ref_parts[0], ref_parts[1]
+
+        if not category or not task_id:
+            return jsonify({"ok": False, "error": "invalid_task_ref"}), 404
+
+        if topic_id:
+            try:
+                raw_task = ctx.storage_service.load_task(category, topic_id, task_id)
+            except TypeError:
+                raw_task = ctx.storage_service.load_task(category, f"{topic_id}/{task_id}")
+        else:
+            raw_task = ctx.storage_service.load_task(category, task_id)
+        if not isinstance(raw_task, dict):
+            return jsonify({"ok": False, "error": "task_not_found"}), 404
+
+        from services.difficulty_manager import DifficultyManager
+
+        dm = getattr(ctx, "difficulty_manager", None) or DifficultyManager()
+        raw_meta = raw_task.get("metadata") if isinstance(raw_task.get("metadata"), dict) else {}
+        task_type = str(
+            raw_task.get("type")
+            or raw_task.get("task_type")
+            or raw_meta.get("task_type")
+            or raw_meta.get("type")
+            or (raw_task.get("content") or {}).get("type")
+            or ""
+        ).strip().lower()
+
+        available_levels = dm.get_available_levels(task_type, task_ref, task_data=raw_task) or [1]
+        available_levels = sorted({int(lvl) for lvl in available_levels if int(lvl) in (1, 2, 3)}) or [1]
+        effective_level = requested_diff if requested_diff in available_levels else available_levels[
+            min(len(available_levels) - 1, max(0, requested_diff - 1))
+        ]
+        enhanced = dm.enhance_task_for_level(raw_task, effective_level, task_ref=task_ref)
+
+        return jsonify(
+            {
+                "ok": True,
+                "complex_id": complex_id,
+                "task_index": task_index,
+                "task_total": len(tasks),
+                "task_ref": task_ref,
+                "task_type": task_type,
+                "difficulty": effective_level,
+                "available_levels": available_levels,
+                "task_data": _json_safe(enhanced),
+            }
+        )
+    except Exception as exc:
+        degraded_response = _maybe_hosted_shadow_write_error_response(exc)
+        if degraded_response is not None:
+            return degraded_response
+        logger.exception(
+            "[HTTP] Failed to preview task %s of complex %s: %s",
+            task_index,
+            complex_id,
+            exc,
+        )
+        return jsonify({"ok": False, "error": "task_preview_failed"}), 500

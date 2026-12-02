@@ -796,6 +796,8 @@ class CalendarService(HostedShadowFallbackMixin):
             # Формируем сообщение о здоровье
             health_msg = self.health_service.format_health_message(name, p.health_score)
             
+            active_plan = p.active_stage_plan if isinstance(getattr(p, "active_stage_plan", None), dict) else None
+            weak_items = getattr(p, "weak_items", None) or {}
             complexes.append({
                 "complex_id": p.complex_id,
                 "name": name,
@@ -809,6 +811,19 @@ class CalendarService(HostedShadowFallbackMixin):
                 "hint_title": health_msg["title"],
                 # Важно для фронтенда: когда разморозится
                 "frozen_until": p.frozen_until.isoformat() if p.frozen_until else None,
+                # LTM-2A/2B прогрессия ступеней и поэлементной памяти
+                "unlocked_tier": int(getattr(p, "unlocked_tier", 0) or 0),
+                "flawless_gold": bool(getattr(p, "flawless_gold", False)),
+                "current_stage": int(getattr(p, "current_stage", 1) or 1),
+                "weak_items_count": len(weak_items) if isinstance(weak_items, dict) else 0,
+                "weak_task_refs": sorted(str(k) for k in weak_items.keys()) if isinstance(weak_items, dict) else [],
+                "active_stage_plan": {
+                    "stage": int(active_plan.get("stage") or 1),
+                    "sprints_completed": int(active_plan.get("sprints_completed") or 0),
+                    "sprint_total_estimate": int(active_plan.get("sprint_total_estimate") or 1),
+                    "completed_count": len(active_plan.get("completed_item_keys") or []),
+                    "total_count": len(active_plan.get("ordered_item_keys") or []),
+                } if active_plan else None,
             })
             if self.health_service.is_critical(p.health_score):
                 critical_count += 1
@@ -1254,6 +1269,9 @@ class CalendarService(HostedShadowFallbackMixin):
         is_retry: bool = False,
         session_id: Optional[str] = None,
         stage: Optional[int] = None,
+        is_warmup: bool = False,
+        session_mode: str = "legacy",
+        recorded_at: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         """
         Записать попытку выполнения задачи.
@@ -1313,16 +1331,72 @@ class CalendarService(HostedShadowFallbackMixin):
             eff_stage = max(1, min(3, int(raw_stage)))
         except (TypeError, ValueError):
             eff_stage = 1
-        now = datetime.now()
+        now = recorded_at or datetime.now()
+        norm_mode = str(session_mode or "legacy").strip().lower()
 
         progress.total_attempts += 1
         if user_grading == 1:
             progress.total_tasks_completed += 1
-            stage_bucket = progress.stage_completed_items.setdefault(str(eff_stage), [])
-            if item_key not in stage_bucket:
-                stage_bucket.append(item_key)
+            if not is_warmup and norm_mode != "review":
+                stage_bucket = progress.stage_completed_items.setdefault(str(eff_stage), [])
+                if item_key not in stage_bucket:
+                    stage_bucket.append(item_key)
 
-        if not is_retry:
+        if is_warmup and not is_retry:
+            progress.item_states[item_key] = self.health_service.update_item_state_srq(
+                progress.item_states.get(item_key),
+                success=(user_grading == 1),
+                stage=eff_stage,
+                is_warmup=True,
+                now=now,
+            )
+            if user_grading == 1:
+                if item_key in progress.weak_items:
+                    weak_entry = progress.weak_items.get(item_key) or {}
+                    streak = int(weak_entry.get("clean_first_attempt_streak", 0) or 0) + 1
+                    if streak >= 2:
+                        progress.weak_items.pop(item_key, None)
+                    else:
+                        weak_entry["clean_first_attempt_streak"] = streak
+                        progress.weak_items[item_key] = weak_entry
+            else:
+                existing_weak = progress.weak_items.get(item_key)
+                first_failed_at = (
+                    existing_weak.get("first_failed_at")
+                    if isinstance(existing_weak, dict) and existing_weak.get("first_failed_at")
+                    else now.isoformat()
+                )
+                prev_fail_count = 0
+                if isinstance(existing_weak, dict):
+                    try:
+                        prev_fail_count = int(existing_weak.get("fail_count", 0))
+                    except (TypeError, ValueError):
+                        prev_fail_count = 0
+                progress.weak_items[item_key] = {
+                    "task_ref": base_ref,
+                    "question_index": int(question_index) if question_index is not None else None,
+                    "fail_count": prev_fail_count + 1,
+                    "stage": eff_stage,
+                    "first_failed_at": first_failed_at,
+                    "last_failed_at": now.isoformat(),
+                    "last_failed_session_id": session_id,
+                    "clean_first_attempt_streak": 0,
+                }
+            progress.last_reviewed_at = now
+            item_r = self.health_service.calculate_complex_retrievability_from_items(
+                progress, now=now
+            )
+            if item_r is not None:
+                progress.health_score = item_r
+            progress.updated_at = now
+        elif not is_retry:
+            progress.item_states[item_key] = self.health_service.update_item_state_srq(
+                progress.item_states.get(item_key),
+                success=(user_grading == 1),
+                stage=eff_stage,
+                is_warmup=False,
+                now=now,
+            )
             if user_grading == 1:
                 if item_key not in progress.unique_mastered_items:
                     progress.unique_mastered_items.append(item_key)
@@ -1455,66 +1529,14 @@ class CalendarService(HostedShadowFallbackMixin):
             "streak_days": streak_meta.get("streak_days", 0),
         }
 
-    def record_session_stage_completion(
+    def _record_session_completion_activity(
         self,
         *,
-        complex_id: str,
         session_id: str,
-        stage: int,
-        first_attempt_results: List[Dict[str, Any]],
-        active_time_seconds: int = 0,
-        completed_at: Optional[datetime] = None,
-    ) -> Dict[str, Any]:
-        """Зафиксировать завершение ступени/сессии и пересчитать (S, R, Q) без дублей."""
-        progress = self.get_complex_progress(complex_id)
-        if not progress:
-            progress = ComplexProgress(
-                complex_id=complex_id,
-                user_id=self.user_id,
-                status=ComplexStatus.NEW,
-            )
-
-        stage_key = f"{session_id}:stage:{int(stage)}"
-        if progress.last_completed_stage_key == stage_key:
-            return {
-                "success": True,
-                "already_recorded": True,
-                "progress": progress.to_dict(),
-            }
-
-        now = completed_at or datetime.now()
-        total_first = len(first_attempt_results)
-        clean_first = sum(
-            1
-            for item in first_attempt_results
-            if bool(item.get("success") or item.get("user_grading") == 1)
-        )
-        session_quality = (clean_first / total_first) if total_first > 0 else 1.0
-
-        days_since_prev: Optional[float] = None
-        if progress.last_stage_completed_at is not None:
-            days_since_prev = (
-                now - progress.last_stage_completed_at
-            ).total_seconds() / 86400.0
-
-        new_stability = self.health_service.update_stability_srq(
-            progress.stability,
-            session_quality,
-            days_since_prev,
-        )
-        progress.stability = new_stability
-        progress.health_score = round(0.35 + (0.65 * session_quality), 4)
-        progress.last_reviewed_at = now
-        progress.last_stage_completed_at = now
-        progress.last_completed_stage_key = stage_key
-        progress.updated_at = now
-        if progress.status == ComplexStatus.NEW and clean_first > 0:
-            progress.status = ComplexStatus.IN_PROGRESS
-
-        self.save_complex_progress(progress)
-
-        today = now.date() if isinstance(now, datetime) else date.today()
-        today_iso = today.isoformat()
+        active_time_seconds: int,
+        activity_date: date,
+    ) -> None:
+        today_iso = activity_date.isoformat()
         activity = self.get_activity_history()
         if today_iso not in activity:
             activity[today_iso] = _empty_activity_entry()
@@ -1541,9 +1563,359 @@ class CalendarService(HostedShadowFallbackMixin):
         self._apply_activity_streak_for_date(
             settings=settings,
             activity=activity,
-            activity_date=today,
+            activity_date=activity_date,
         )
         self._save_json(self.activity_path, activity)
+
+    def ensure_active_stage_plan(
+        self,
+        complex_id: str,
+        stage_plan: Dict[str, Any],
+        *,
+        now: Optional[datetime] = None,
+    ) -> ComplexProgress:
+        """Сохранить или обновить план многозаходной ступени в ComplexProgress."""
+        progress = self.get_complex_progress(complex_id)
+        if not progress:
+            progress = ComplexProgress(
+                complex_id=complex_id,
+                user_id=self.user_id,
+                status=ComplexStatus.NEW,
+            )
+
+        ref_now = now or datetime.now()
+        eff_stage = max(1, min(3, int(stage_plan.get("stage") or 1)))
+        ordered_keys = [str(k) for k in (stage_plan.get("ordered_item_keys") or []) if k]
+        sprint_total_est = max(1, int(stage_plan.get("sprint_total_estimate") or 1))
+        existing = progress.active_stage_plan if isinstance(progress.active_stage_plan, dict) else None
+
+        if existing and int(existing.get("stage") or 0) == eff_stage:
+            updated_plan = dict(existing)
+            if ordered_keys:
+                updated_plan["ordered_item_keys"] = ordered_keys
+            updated_plan["sprint_total_estimate"] = max(
+                sprint_total_est,
+                int(updated_plan.get("sprints_completed") or 0) + 1,
+            )
+        else:
+            updated_plan = {
+                "stage": eff_stage,
+                "ordered_item_keys": ordered_keys,
+                "completed_item_keys": [],
+                "first_attempt_errors": 0,
+                "first_attempt_total": 0,
+                "sprints_completed": 0,
+                "sprint_total_estimate": sprint_total_est,
+                "started_at": ref_now.isoformat(),
+                "last_sprint_at": None,
+                "completed_session_ids": [],
+            }
+
+        progress.active_stage_plan = updated_plan
+        progress.current_stage = eff_stage
+        progress.updated_at = ref_now
+        self.save_complex_progress(progress)
+        return progress
+
+    def record_sprint_completion(
+        self,
+        *,
+        complex_id: str,
+        session_id: str,
+        stage: int,
+        sprint_item_keys: List[str],
+        first_attempt_results: List[Dict[str, Any]],
+        tier_profile: Optional[Dict[str, Any]] = None,
+        ordered_stage_item_keys: Optional[List[str]] = None,
+        sprint_index: int = 1,
+        sprint_total: int = 1,
+        active_time_seconds: int = 0,
+        completed_at: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        """Зафиксировать завершение Захода; при 100% закрытии ступени закрыть ступень и пересчитать ранг."""
+        progress = self.get_complex_progress(complex_id)
+        if not progress:
+            progress = ComplexProgress(
+                complex_id=complex_id,
+                user_id=self.user_id,
+                status=ComplexStatus.NEW,
+            )
+
+        eff_stage = max(1, min(3, int(stage or 1)))
+        sprint_key = f"{session_id}:sprint:{eff_stage}:{int(sprint_index or 1)}"
+        existing_plan = (
+            dict(progress.active_stage_plan)
+            if isinstance(progress.active_stage_plan, dict)
+            and int(progress.active_stage_plan.get("stage") or 0) == eff_stage
+            else {
+                "stage": eff_stage,
+                "ordered_item_keys": [str(k) for k in (ordered_stage_item_keys or []) if k],
+                "completed_item_keys": [],
+                "first_attempt_errors": 0,
+                "first_attempt_total": 0,
+                "sprints_completed": 0,
+                "sprint_total_estimate": max(1, int(sprint_total or 1)),
+                "started_at": (completed_at or datetime.now()).isoformat(),
+                "last_sprint_at": None,
+                "completed_session_ids": [],
+            }
+        )
+        if ordered_stage_item_keys and not existing_plan.get("ordered_item_keys"):
+            existing_plan["ordered_item_keys"] = [str(k) for k in ordered_stage_item_keys if k]
+
+        completed_session_ids = list(existing_plan.get("completed_session_ids") or [])
+        stage_key = f"{session_id}:stage:{eff_stage}"
+        if (
+            progress.last_completed_stage_key in (sprint_key, stage_key)
+            or sprint_key in completed_session_ids
+        ):
+            ordered_now = list(existing_plan.get("ordered_item_keys") or ordered_stage_item_keys or [])
+            done_now = set(existing_plan.get("completed_item_keys") or [])
+            remaining_now = [k for k in ordered_now if k not in done_now]
+            return {
+                "success": True,
+                "already_recorded": True,
+                "stage_completed": not bool(remaining_now),
+                "sprint_completed": True,
+                "has_next_sprint": bool(remaining_now),
+                "unlocked_tier": progress.unlocked_tier,
+                "flawless_gold": progress.flawless_gold,
+                "progress": progress.to_dict(),
+            }
+
+        now = completed_at or datetime.now()
+        completed_list = list(existing_plan.get("completed_item_keys") or [])
+        completed_set = set(completed_list)
+        for raw_key in (sprint_item_keys or []):
+            k = str(raw_key or "").strip()
+            if k and k not in completed_set:
+                completed_list.append(k)
+                completed_set.add(k)
+
+        stage_bucket = progress.stage_completed_items.setdefault(str(eff_stage), [])
+        for k in completed_list:
+            if k not in stage_bucket:
+                stage_bucket.append(k)
+
+        non_warmup_results = [
+            item for item in (first_attempt_results or []) if not item.get("is_warmup")
+        ]
+        sprint_total_first = len(non_warmup_results) or len(sprint_item_keys or [])
+        sprint_errors = sum(
+            1
+            for item in non_warmup_results
+            if not bool(item.get("success") or item.get("user_grading") == 1)
+        )
+
+        existing_plan["completed_item_keys"] = completed_list
+        existing_plan["first_attempt_errors"] = int(existing_plan.get("first_attempt_errors") or 0) + sprint_errors
+        existing_plan["first_attempt_total"] = int(existing_plan.get("first_attempt_total") or 0) + sprint_total_first
+        existing_plan["sprints_completed"] = int(existing_plan.get("sprints_completed") or 0) + 1
+        existing_plan["last_sprint_at"] = now.isoformat()
+        completed_session_ids.append(sprint_key)
+        existing_plan["completed_session_ids"] = completed_session_ids
+
+        ordered_keys = [str(k) for k in (existing_plan.get("ordered_item_keys") or ordered_stage_item_keys or []) if k]
+        remaining_keys = [k for k in ordered_keys if k not in completed_set]
+
+        if remaining_keys:
+            progress.active_stage_plan = existing_plan
+            progress.current_stage = eff_stage
+            progress.last_reviewed_at = now
+            progress.last_completed_stage_key = sprint_key
+            item_r = self.health_service.calculate_complex_retrievability_from_items(
+                progress, now=now
+            )
+            if item_r is not None:
+                progress.health_score = item_r
+            progress.updated_at = now
+            if progress.status == ComplexStatus.NEW and completed_list:
+                progress.status = ComplexStatus.IN_PROGRESS
+            self.save_complex_progress(progress)
+            today = now.date() if isinstance(now, datetime) else date.today()
+            self._record_session_completion_activity(
+                session_id=session_id,
+                active_time_seconds=active_time_seconds,
+                activity_date=today,
+            )
+            return {
+                "success": True,
+                "already_recorded": False,
+                "stage_completed": False,
+                "sprint_completed": True,
+                "stage": eff_stage,
+                "sprint_index": int(sprint_index or 1),
+                "sprint_total": max(int(sprint_total or 1), int(existing_plan["sprints_completed"]) + 1),
+                "completed_items": len(completed_set & set(ordered_keys)),
+                "total_items": len(ordered_keys),
+                "remaining_items": len(remaining_keys),
+                "has_next_sprint": True,
+                "unlocked_tier": progress.unlocked_tier,
+                "flawless_gold": progress.flawless_gold,
+                "progress": progress.to_dict(),
+            }
+
+        # Все задания ступени закрыты — финализируем ступень и пересчитываем ранг
+        progress.active_stage_plan = existing_plan
+        self.save_complex_progress(progress)
+        stage_res = self.record_session_stage_completion(
+            complex_id=complex_id,
+            session_id=session_id,
+            stage=eff_stage,
+            first_attempt_results=non_warmup_results,
+            active_time_seconds=active_time_seconds,
+            completed_at=now,
+            tier_profile=tier_profile,
+            stage_first_attempt_errors=int(existing_plan.get("first_attempt_errors") or 0),
+            stage_first_attempt_total=int(existing_plan.get("first_attempt_total") or len(ordered_keys) or len(completed_list)),
+            clear_active_stage_plan=True,
+        )
+        stage_res["stage_completed"] = True
+        stage_res["sprint_completed"] = True
+        stage_res["has_next_sprint"] = False
+        stage_res["stage"] = eff_stage
+        stage_res["sprint_index"] = int(sprint_index or 1)
+        stage_res["sprint_total"] = max(int(sprint_total or 1), int(existing_plan.get("sprints_completed") or 1))
+        stage_res["completed_items"] = len(ordered_keys) if ordered_keys else len(completed_list)
+        stage_res["total_items"] = len(ordered_keys) if ordered_keys else len(completed_list)
+        stage_res["remaining_items"] = 0
+        return stage_res
+
+    def record_session_stage_completion(
+        self,
+        *,
+        complex_id: str,
+        session_id: str,
+        stage: int,
+        first_attempt_results: List[Dict[str, Any]],
+        active_time_seconds: int = 0,
+        completed_at: Optional[datetime] = None,
+        tier_profile: Optional[Dict[str, Any]] = None,
+        stage_first_attempt_errors: Optional[int] = None,
+        stage_first_attempt_total: Optional[int] = None,
+        clear_active_stage_plan: bool = False,
+    ) -> Dict[str, Any]:
+        """Зафиксировать завершение ступени/сессии и пересчитать (S, R, Q) + ранг без дублей."""
+        progress = self.get_complex_progress(complex_id)
+        if not progress:
+            progress = ComplexProgress(
+                complex_id=complex_id,
+                user_id=self.user_id,
+                status=ComplexStatus.NEW,
+            )
+
+        eff_stage = max(1, min(3, int(stage or 1)))
+        stage_key = f"{session_id}:stage:{eff_stage}"
+        if progress.last_completed_stage_key == stage_key:
+            return {
+                "success": True,
+                "already_recorded": True,
+                "unlocked_tier": progress.unlocked_tier,
+                "flawless_gold": progress.flawless_gold,
+                "progress": progress.to_dict(),
+            }
+
+        now = completed_at or datetime.now()
+        total_first = len(first_attempt_results)
+        clean_first = sum(
+            1
+            for item in first_attempt_results
+            if bool(item.get("success") or item.get("user_grading") == 1)
+        )
+        if stage_first_attempt_total is not None and int(stage_first_attempt_total) > 0:
+            eff_total = int(stage_first_attempt_total)
+        else:
+            eff_total = total_first
+        if stage_first_attempt_errors is not None:
+            errors = max(0, int(stage_first_attempt_errors))
+        else:
+            errors = max(0, eff_total - clean_first)
+
+        session_quality = (
+            max(0.0, min(1.0, (eff_total - errors) / eff_total))
+            if eff_total > 0
+            else 1.0
+        )
+        is_flawless = (errors == 0 and eff_total > 0)
+
+        days_since_prev: Optional[float] = None
+        if progress.last_stage_completed_at is not None:
+            days_since_prev = (
+                now - progress.last_stage_completed_at
+            ).total_seconds() / 86400.0
+
+        new_stability = self.health_service.update_stability_srq(
+            progress.stability,
+            session_quality,
+            days_since_prev,
+        )
+        progress.stability = new_stability
+        progress.health_score = round(0.35 + (0.65 * session_quality), 4)
+        progress.last_reviewed_at = now
+        progress.last_stage_completed_at = now
+        progress.last_completed_stage_key = stage_key
+        progress.updated_at = now
+        if progress.status == ComplexStatus.NEW and (clean_first > 0 or eff_total > errors):
+            progress.status = ComplexStatus.IN_PROGRESS
+
+        tier_kind = None
+        if isinstance(tier_profile, dict):
+            tier_kind = str(tier_profile.get("tier_kind") or "three_level").strip().lower()
+            max_stage = max(1, min(3, int(tier_profile.get("max_stage") or 3)))
+            if tier_kind == "single_level":
+                if is_flawless:
+                    progress.unlocked_tier = max(progress.unlocked_tier, 3)
+                    progress.flawless_gold = True
+                else:
+                    progress.unlocked_tier = max(progress.unlocked_tier, 1)
+            elif tier_kind == "two_level":
+                if eff_stage == 1:
+                    progress.unlocked_tier = max(progress.unlocked_tier, 1)
+                elif is_flawless:
+                    progress.unlocked_tier = max(progress.unlocked_tier, 3)
+                    progress.flawless_gold = True
+                else:
+                    progress.unlocked_tier = max(progress.unlocked_tier, 2)
+            else:
+                if eff_stage == 1:
+                    progress.unlocked_tier = max(progress.unlocked_tier, 1)
+                elif eff_stage == 2:
+                    progress.unlocked_tier = max(progress.unlocked_tier, 2)
+                else:
+                    progress.unlocked_tier = max(progress.unlocked_tier, 3)
+                    if is_flawless:
+                        progress.flawless_gold = True
+
+            earned_stars = (
+                5 if is_flawless else max(1, min(4, int(round(session_quality * 5))))
+            )
+            prev_stars = int(progress.tier_stars.get(str(eff_stage), 0) or 0)
+            progress.tier_stars[str(eff_stage)] = max(prev_stars, earned_stars)
+            progress.stage_first_attempt_errors[str(eff_stage)] = errors
+            progress.current_stage = (
+                min(max_stage, eff_stage + 1) if eff_stage < max_stage else max_stage
+            )
+            total_unique = int(tier_profile.get("total_unique_items") or 0)
+            if (
+                progress.unlocked_tier >= 3
+                and total_unique > 0
+                and self.health_service.is_complex_mastered(
+                    progress, total_unique_items=total_unique
+                )
+            ):
+                progress.status = ComplexStatus.MASTERED
+
+        if clear_active_stage_plan:
+            progress.active_stage_plan = None
+
+        self.save_complex_progress(progress)
+
+        today = now.date() if isinstance(now, datetime) else date.today()
+        self._record_session_completion_activity(
+            session_id=session_id,
+            active_time_seconds=active_time_seconds,
+            activity_date=today,
+        )
 
         return {
             "success": True,
@@ -1551,7 +1923,109 @@ class CalendarService(HostedShadowFallbackMixin):
             "session_quality": session_quality,
             "stability": new_stability,
             "next_review_date": progress.get_next_review_date(today).isoformat(),
+            "unlocked_tier": progress.unlocked_tier,
+            "flawless_gold": progress.flawless_gold,
+            "is_flawless_run": is_flawless,
+            "next_stage": progress.current_stage,
+            "tier_kind": tier_kind,
+            "tier_stars": dict(progress.tier_stars),
             "progress": progress.to_dict(),
+        }
+
+    def record_review_session_completion(
+        self,
+        *,
+        complex_id: str,
+        session_id: str,
+        first_attempt_results: List[Dict[str, Any]],
+        active_time_seconds: int = 0,
+        completed_at: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        """Зафиксировать завершение отдельного Режима повторения (без сброса/изменения активной ступени)."""
+        progress = self.get_complex_progress(complex_id)
+        if not progress:
+            progress = ComplexProgress(
+                complex_id=complex_id,
+                user_id=self.user_id,
+                status=ComplexStatus.IN_PROGRESS,
+            )
+        now = completed_at or datetime.now()
+        review_key = f"{session_id}:review"
+        if progress.last_completed_stage_key == review_key:
+            return {"success": True, "already_recorded": True, "progress": progress.to_dict()}
+
+        total_first = len(first_attempt_results)
+        clean_first = sum(
+            1
+            for item in first_attempt_results
+            if bool(item.get("success") or item.get("user_grading") == 1)
+        )
+        session_quality = (clean_first / total_first) if total_first > 0 else 1.0
+        days_since_prev: Optional[float] = None
+        if progress.last_reviewed_at is not None:
+            days_since_prev = (now - progress.last_reviewed_at).total_seconds() / 86400.0
+        progress.stability = self.health_service.update_stability_srq(
+            progress.stability,
+            session_quality,
+            days_since_prev,
+        )
+        item_r = self.health_service.calculate_complex_retrievability_from_items(
+            progress, now=now
+        )
+        progress.health_score = (
+            item_r if item_r is not None else round(0.35 + (0.65 * session_quality), 4)
+        )
+        progress.last_reviewed_at = now
+        progress.last_completed_stage_key = review_key
+        progress.updated_at = now
+        self.save_complex_progress(progress)
+
+        today = now.date() if isinstance(now, datetime) else date.today()
+        self._record_session_completion_activity(
+            session_id=session_id,
+            active_time_seconds=active_time_seconds,
+            activity_date=today,
+        )
+        return {
+            "success": True,
+            "already_recorded": False,
+            "session_quality": session_quality,
+            "health_score": progress.health_score,
+            "stability": progress.stability,
+            "unlocked_tier": progress.unlocked_tier,
+            "flawless_gold": progress.flawless_gold,
+            "progress": progress.to_dict(),
+        }
+
+    def get_complex_stage_snapshot(self, complex_id: str) -> Dict[str, Any]:
+        """Краткая сводка ступени/ранга/заходов комплекса для сессий и API."""
+        progress = self.get_complex_progress(complex_id)
+        if not progress:
+            return {
+                "complex_id": complex_id,
+                "unlocked_tier": 0,
+                "flawless_gold": False,
+                "tier_stars": {},
+                "current_stage": 1,
+                "active_stage_plan": None,
+                "health_score": 1.0,
+                "stability": None,
+                "weak_items_count": 0,
+                "item_states_count": 0,
+            }
+        return {
+            "complex_id": complex_id,
+            "unlocked_tier": progress.unlocked_tier,
+            "flawless_gold": progress.flawless_gold,
+            "tier_stars": dict(progress.tier_stars),
+            "current_stage": progress.current_stage,
+            "active_stage_plan": dict(progress.active_stage_plan)
+            if isinstance(progress.active_stage_plan, dict)
+            else None,
+            "health_score": progress.health_score,
+            "stability": progress.stability,
+            "weak_items_count": len(progress.weak_items or {}),
+            "item_states_count": len(progress.item_states or {}),
         }
 
     # =========================================================================

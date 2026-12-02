@@ -17,6 +17,25 @@
 </head>
 
 <body class="s3-body">
+  <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+    <defs>
+      <linearGradient id="s3BronzeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#FDBA74" />
+        <stop offset="52%" stop-color="#C2652A" />
+        <stop offset="100%" stop-color="#7C2D12" />
+      </linearGradient>
+      <linearGradient id="s3SilverGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#F8FAFC" />
+        <stop offset="52%" stop-color="#CBD5E1" />
+        <stop offset="100%" stop-color="#64748B" />
+      </linearGradient>
+      <linearGradient id="s3GoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#FEF08A" />
+        <stop offset="48%" stop-color="#F59E0B" />
+        <stop offset="100%" stop-color="#92400E" />
+      </linearGradient>
+    </defs>
+  </svg>
 
   <!-- ── PAGE ROOT ──────────────────────────────────────── -->
   <div class="s3-page-root">
@@ -53,9 +72,11 @@
       <main class="s3-main">
 
         <!-- Summary hero -->
-        <section class="s3-hero card-elevated" aria-label="Итоги сессии" data-i18n-aria="s3.hero_aria">
+        <section class="s3-hero card-elevated" id="s3-hero-section" aria-label="Итоги сессии" data-i18n-aria="s3.hero_aria">
 
-          <div class="s3-hero-head">
+          <div id="ltm-s3-award-layer" class="ltm-s3-award-layer" hidden></div>
+
+          <div class="s3-hero-head" id="s3-legacy-hero-head">
             <div class="s3-hero-copy">
               <span class="pill pill--neutral text-xs hidden" id="results-badge" data-i18n="s3.badge_results" hidden>Итоги</span>
               <h2 class="s3-hero-title" id="results-title" data-i18n="s3.hero_title">Результаты комплекса</h2>
@@ -1462,6 +1483,341 @@
     }
 
     /* ─── RENDER ─────────────────────────────────────────────── */
+    /* ─── LTM-2B S3 CHECKPOINT & CELEBRATORY STAGE UNLOCK ────── */
+    function getLtmS3TierInfo(stageNum) {
+      const s = Number(stageNum) || 1;
+      if (s >= 3) return { key: "gold", name: wt("s3.ltm_tier_gold", "Золото"), accusative: wt("s3.ltm_tier_gold_acc", "Золото"), grad: "s3GoldGrad" };
+      if (s === 2) return { key: "silver", name: wt("s3.ltm_tier_silver", "Серебро"), accusative: wt("s3.ltm_tier_silver_acc", "Серебро"), grad: "s3SilverGrad" };
+      return { key: "bronze", name: wt("s3.ltm_tier_bronze", "Бронза"), accusative: wt("s3.ltm_tier_bronze_acc", "Бронзу"), grad: "s3BronzeGrad" };
+    }
+
+    async function launchLtmS3NextSession(complexId, { mode = "stage", stage = 1, partsCount = null } = {}) {
+      if (!complexId) return false;
+      const body = { mode };
+      if (stage != null) body.stage = Number(stage);
+      if (partsCount != null && partsCount !== "") {
+        body.parts_count = partsCount === "all" ? "all" : Number(partsCount);
+      }
+      try {
+        const resp = await fetch(`/api/session/${encodeURIComponent(complexId)}/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const payload = await resp.json().catch(() => ({}));
+        if (resp.ok && payload && payload.ok && payload.session_id) {
+          window.location.href = `/session/${encodeURIComponent(payload.session_id)}`;
+          return true;
+        }
+      } catch (err) {
+        console.error("[S3] Failed to launch next LTM session", err);
+      }
+      return false;
+    }
+
+    function buildLtmS3CelebrationSvg(isGold) {
+      const glowStart = isGold ? "#F59E0B" : "#EA580C";
+      const rayColor = isGold ? "#D97706" : "#EA580C";
+      return `
+        <svg class="ltm-s3-celebration-art" viewBox="0 0 1180 280" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <radialGradient id="s3CelGlow" cx="8%" cy="28%" r="36%">
+              <stop offset="0%" stop-color="${glowStart}" stop-opacity="0.22" />
+              <stop offset="55%" stop-color="#FB923C" stop-opacity="0.07" />
+              <stop offset="100%" stop-color="#FB923C" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="s3CelSpark" cx="92%" cy="18%" r="28%">
+              <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.26" />
+              <stop offset="100%" stop-color="#FDE68A" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="1180" height="280" fill="url(#s3CelGlow)" />
+          <rect width="1180" height="280" fill="url(#s3CelSpark)" />
+          <g stroke="${rayColor}" stroke-opacity="0.11" stroke-width="1.5" stroke-linecap="round">
+            <line x1="68" y1="68" x2="18" y2="16" />
+            <line x1="68" y1="68" x2="68" y2="6" />
+            <line x1="68" y1="68" x2="128" y2="14" />
+            <line x1="68" y1="68" x2="152" y2="54" />
+            <line x1="68" y1="68" x2="12" y2="66" />
+          </g>
+          <g fill="#D97706" fill-opacity="0.34">
+            <path d="M138 22 L141 29 L148 32 L141 35 L138 42 L135 35 L128 32 L135 29 Z" />
+            <path d="M645 18 L647 23 L652 25 L647 27 L645 32 L643 27 L638 25 L643 23 Z" />
+            <path d="M1085 16 L1088 23 L1095 26 L1088 29 L1085 36 L1082 29 L1075 26 L1082 23 Z" />
+            <circle cx="164" cy="48" r="2.6" fill="#EA580C" fill-opacity="0.3" />
+            <circle cx="614" cy="40" r="2.2" fill="#F59E0B" fill-opacity="0.36" />
+            <circle cx="1044" cy="36" r="2.6" fill="#EA580C" fill-opacity="0.28" />
+          </g>
+        </svg>`;
+    }
+
+    function buildLtmS3PadlockTagHtml() {
+      return `
+        <span class="ltm-s3-unlocked-tag">
+          <span class="ltm-lock-anim-wrap" aria-hidden="true">
+            <svg class="ltm-lock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path class="ltm-lock-shackle" d="M8 11V7a4 4 0 0 1 8 0v1" />
+              <rect class="ltm-lock-body" x="5" y="11" width="14" height="10" rx="2.5" fill="currentColor" fill-opacity="0.18" />
+            </svg>
+          </span>
+          <span>${escapeHtml(wt("s3.ltm_unlocked_badge", "Открыто"))}</span>
+        </span>`;
+    }
+
+    function renderLtmS3Outcome(rawData, summary) {
+      const ltm = rawData && typeof rawData.ltm_stage_summary === "object" ? rawData.ltm_stage_summary : null;
+      const heroEl = document.getElementById("s3-hero-section");
+      const awardLayer = document.getElementById("ltm-s3-award-layer");
+      const legacyHead = document.getElementById("s3-legacy-hero-head");
+      if (!heroEl || !awardLayer) return;
+
+      heroEl.classList.remove("s3-hero--celebrate", "s3-hero--celebrate-bronze", "s3-hero--celebrate-silver", "s3-hero--celebrate-gold");
+      const prevArt = heroEl.querySelector(".ltm-s3-celebration-art");
+      if (prevArt) prevArt.remove();
+
+      if (!ltm || (ltm.session_mode !== "stage" && ltm.session_mode !== "review")) {
+        awardLayer.hidden = true;
+        awardLayer.innerHTML = "";
+        if (legacyHead) legacyHead.hidden = false;
+        const navCxBtn = document.getElementById("to-complexes-btn");
+        if (navCxBtn) navCxBtn.classList.remove("hidden");
+        return;
+      }
+
+      if (legacyHead) legacyHead.hidden = true;
+      // Avoid duplicate "К комплексам" button in top nav when Hero has its own CTA
+      const navCxBtn = document.getElementById("to-complexes-btn");
+      if (navCxBtn) navCxBtn.classList.add("hidden");
+      awardLayer.hidden = false;
+
+      const complexId = String(ltm.complex_id || summary?.complexId || "");
+      const stageNum = Math.max(1, Math.min(3, Number(ltm.target_stage || 1)));
+      const tier = getLtmS3TierInfo(stageNum);
+      const sprintIdx = Math.max(1, Number(ltm.sprint_index || 1));
+      const sprintTotal = Math.max(1, Number(ltm.sprint_total || 1));
+
+      // 1. SPRINT CHECKPOINT ("Привал")
+      if (ltm.is_checkpoint) {
+        const nextPart = Math.min(sprintTotal, Number(ltm.next_part || sprintIdx + 1));
+        const remaining = Math.max(1, Number(ltm.remaining_parts || (sprintTotal - sprintIdx)));
+        const dashFilled = Math.round((sprintIdx / sprintTotal) * 132);
+        const perPart = ltm.stage_total_items > 0 ? Math.max(1, Math.round(ltm.stage_total_items / sprintTotal)) : 15;
+
+        const segsHtml = [];
+        for (let p = 1; p <= sprintTotal; p += 1) {
+          if (p <= sprintIdx) {
+            segsHtml.push(`<button type="button" class="ltm-s3-part-seg is-done" disabled><span class="material-symbols-outlined" style="font-size:0.85rem" aria-hidden="true">check</span><span>${p}</span></button>`);
+          } else {
+            const isSel = p === nextPart;
+            segsHtml.push(`<button type="button" class="ltm-s3-part-seg${isSel ? " is-selected" : ""}" data-s3-part="${p}" aria-pressed="${isSel ? "true" : "false"}">${escapeHtml(wt("s3.ltm_part_n", "Часть {n}").replace("{n}", String(p)))}</button>`);
+          }
+        }
+
+        const splitCtaHtml = remaining > 1 ? `
+          <div class="ltm-s3-split-group" id="s3-part-split-group">
+            <div class="ltm-s3-split-btn">
+              <button type="button" class="ltm-s3-split-btn__main" id="s3-continue-next-part">
+                <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                <span>${escapeHtml(wt("s3.ltm_continue_part_n", "Продолжить: Часть {n}").replace("{n}", String(nextPart)))}</span>
+              </button>
+              <button type="button" class="ltm-s3-split-btn__toggle" id="s3-part-picker-toggle" aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(wt("s3.ltm_choose_parts_aria", "Выбрать количество частей"))}">
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+              </button>
+            </div>
+            <div class="ltm-s3-picker-menu" id="s3-part-picker-menu" role="menu">
+              <div class="ltm-s3-picker-head">
+                <span>${escapeHtml(wt("s3.ltm_picker_title", "Объём сессии"))}</span>
+                <span class="ltm-s3-picker-right">
+                  <span class="ltm-s3-ignite-pill" id="s3-picker-ignite" hidden>🔥 ${escapeHtml(wt("s3.ltm_picker_all_badge", "Весь уровень"))}</span>
+                  <span id="s3-picker-summary">~${Math.max(2, Math.round(perPart * 1.15))} ${escapeHtml(wt("s3.ltm_min_short", "мин"))}</span>
+                </span>
+              </div>
+              <div class="ltm-s3-part-bar" role="group">${segsHtml.join("")}</div>
+              <button type="button" class="ltm-s3-picker-go" id="s3-picker-go">
+                <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                <span id="s3-picker-go-label">${escapeHtml(wt("s3.ltm_continue_part_n", "Продолжить: Часть {n}").replace("{n}", String(nextPart)))}</span>
+              </button>
+            </div>
+          </div>` : `
+          <button type="button" class="ltm-s3-btn-primary" id="s3-continue-next-part">
+            <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+            <span>${escapeHtml(wt("s3.ltm_continue_part_n", "Продолжить: Часть {n}").replace("{n}", String(nextPart)))}</span>
+          </button>`;
+
+        awardLayer.innerHTML = `
+          <div class="ltm-s3-hero-award">
+            <div class="ltm-s3-pedestal-left">
+              <div class="ltm-s3-pedestal-well ltm-s3-pedestal-well--checkpoint" aria-hidden="true">
+                <svg class="ltm-medallion-svg" viewBox="0 0 52 52">
+                  <circle cx="26" cy="26" r="21" fill="none" stroke="rgba(194,65,12,0.22)" stroke-width="4.5" />
+                  <circle cx="26" cy="26" r="21" fill="none" stroke="#C2410C" stroke-width="4.5" stroke-dasharray="${dashFilled} 132" transform="rotate(-90 26 26)" stroke-linecap="round" />
+                  <polygon points="26,13 29.5,20.5 37.5,21.5 31.5,27 33,35 26,31 19,35 20.5,27 14.5,21.5 22.5,20.5" fill="none" stroke="#9A3412" stroke-width="2" stroke-linejoin="round" />
+                </svg>
+              </div>
+              <div class="s3-hero-copy">
+                <span class="ltm-s3-transition-pill ltm-s3-transition-pill--${tier.key}">${escapeHtml(wt("s3.ltm_checkpoint_pill", "Привал · Часть {n} из {total} закрыта").replace("{n}", String(sprintIdx)).replace("{total}", String(sprintTotal)))}</span>
+                <h2 class="s3-hero-title">${escapeHtml(wt("s3.ltm_checkpoint_title", "Часть {n} ступени «{tier}» пройдена!").replace("{n}", String(sprintIdx)).replace("{tier}", tier.name))}</h2>
+                <p class="ltm-s3-hero-subtitle">${escapeHtml(wt("s3.ltm_checkpoint_sub", "Прогресс сохранён — можно вернуться к комплексам или продолжить со следующей части."))}</p>
+              </div>
+            </div>
+            <div class="ltm-s3-hero-actions">
+              <button type="button" class="ltm-s3-btn-secondary" id="s3-ltm-back-complexes">${escapeHtml(wt("s3.btn_to_complexes", "К комплексам"))}</button>
+              ${splitCtaHtml}
+            </div>
+          </div>`;
+
+        awardLayer.querySelector("#s3-ltm-back-complexes")?.addEventListener("click", () => { window.location.href = "/complexes"; });
+        awardLayer.querySelector("#s3-continue-next-part")?.addEventListener("click", (e) => {
+          e.currentTarget.disabled = true;
+          launchLtmS3NextSession(complexId, { mode: "stage", stage: stageNum, partsCount: 1 });
+        });
+
+        const splitGrp = awardLayer.querySelector("#s3-part-split-group");
+        const pickerMenu = awardLayer.querySelector("#s3-part-picker-menu");
+        const toggleBtn = awardLayer.querySelector("#s3-part-picker-toggle");
+        let selectedPartsArg = 1;
+        if (splitGrp && pickerMenu && toggleBtn) {
+          toggleBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            const open = !splitGrp.classList.contains("is-menu-open");
+            splitGrp.classList.toggle("is-menu-open", open);
+            toggleBtn.setAttribute("aria-expanded", String(open));
+          });
+          pickerMenu.addEventListener("click", (ev) => ev.stopPropagation());
+          if (!window._ltmS3PickerDocBound) {
+            document.addEventListener("click", () => {
+              const activeGrp = document.getElementById("s3-part-split-group");
+              const activeTgl = document.getElementById("s3-part-picker-toggle");
+              if (activeGrp) activeGrp.classList.remove("is-menu-open");
+              if (activeTgl) activeTgl.setAttribute("aria-expanded", "false");
+            });
+            window._ltmS3PickerDocBound = true;
+          }
+          pickerMenu.querySelectorAll("[data-s3-part]").forEach((seg) => {
+            seg.addEventListener("click", () => {
+              const target = Number(seg.getAttribute("data-s3-part") || nextPart);
+              const count = target - sprintIdx;
+              const isAll = count >= remaining && remaining > 1;
+              selectedPartsArg = isAll ? "all" : count;
+              pickerMenu.classList.toggle("is-all-ignited", isAll);
+              const ign = pickerMenu.querySelector("#s3-picker-ignite");
+              if (ign) ign.hidden = !isAll;
+              pickerMenu.querySelectorAll("[data-s3-part]").forEach((b) => {
+                const p = Number(b.getAttribute("data-s3-part") || 0);
+                const act = p >= nextPart && p <= target;
+                b.classList.toggle("is-selected", act);
+                b.setAttribute("aria-pressed", String(act));
+              });
+              const estMin = Math.max(2, Math.round(count * perPart * 1.15));
+              const sumEl = pickerMenu.querySelector("#s3-picker-summary");
+              if (sumEl) sumEl.textContent = `~${estMin} ${wt("s3.ltm_min_short", "мин")}`;
+              const goLbl = pickerMenu.querySelector("#s3-picker-go-label");
+              if (goLbl) {
+                goLbl.textContent = isAll
+                  ? wt("s3.ltm_picker_go_all", "Пройти до конца")
+                  : count === 1
+                    ? wt("s3.ltm_continue_part_n", "Продолжить: Часть {n}").replace("{n}", String(nextPart))
+                    : wt("s3.ltm_continue_parts_range", "Продолжить: Части {from}–{to}").replace("{from}", String(nextPart)).replace("{to}", String(target));
+              }
+            });
+          });
+          pickerMenu.querySelector("#s3-picker-go")?.addEventListener("click", (ev) => {
+            ev.currentTarget.disabled = true;
+            launchLtmS3NextSession(complexId, { mode: "stage", stage: stageNum, partsCount: selectedPartsArg });
+          });
+        }
+        return;
+      }
+
+      // 2. STAGE COMPLETED (Celebratory White Hero + Top Radial Halo + Unlocked Next Tier + Lock Animation)
+      if (ltm.stage_completed) {
+        heroEl.classList.add("s3-hero--celebrate", `s3-hero--celebrate-${tier.key}`);
+        heroEl.insertAdjacentHTML("afterbegin", buildLtmS3CelebrationSvg(stageNum >= 3));
+
+        const nextStageNum = ltm.next_stage ? Number(ltm.next_stage) : null;
+        const nextTier = nextStageNum ? getLtmS3TierInfo(nextStageNum) : null;
+        const unlockedTier = Number(ltm.unlocked_tier || stageNum);
+
+        const pillText = stageNum >= 3 && ltm.flawless_gold
+          ? wt("s3.ltm_gold_flawless_pill", "Максимальный уровень · Особое отличие")
+          : wt("s3.ltm_stage_award_pill", "Награда получена · Ступень {n} «{tier}»").replace("{n}", String(stageNum)).replace("{tier}", tier.name);
+        const titleText = stageNum >= 3 && ltm.flawless_gold
+          ? wt("s3.ltm_gold_flawless_title", "«Золото» пройдено с отличием!")
+          : wt("s3.ltm_stage_award_title", "Ступень {n} закрыта — вы получили «{tier}»!").replace("{n}", String(stageNum)).replace("{tier}", tier.accusative);
+        const subText = nextTier
+          ? wt("s3.ltm_stage_unlocked_sub", "Открыта Ступень {n} «{tier}» (уровень сложности {n}).").replace(/\{n\}/g, String(nextStageNum)).replace("{tier}", nextTier.name)
+          : wt("s3.ltm_stage_max_sub", "Все три ступени комплекса успешно пройдены.");
+
+        const roadNodes = [
+          { num: 1, label: wt("s3.ltm_road_bronze", "1. Бронза"), lockAfter: "" },
+          { num: 2, label: wt("s3.ltm_road_silver", "2. Серебро"), lockAfter: wt("s3.ltm_after_bronze", "После Бронзы") },
+          { num: 3, label: wt("s3.ltm_road_gold", "3. Золото"), lockAfter: wt("s3.ltm_after_silver", "После Серебра") },
+        ].map((node) => {
+          if (node.num === stageNum) {
+            const cls = node.num === 3 ? "is-gold" : node.num === 2 ? "is-next" : "is-bronze";
+            return `<div class="ltm-s3-tier-node ${cls}"><span>${escapeHtml(node.label)} · ${escapeHtml(wt("s3.ltm_earned_done", "Пройдено"))}</span><span class="material-symbols-outlined" aria-hidden="true">verified</span></div>`;
+          }
+          if (node.num < stageNum || unlockedTier >= node.num) {
+            return `<div class="ltm-s3-tier-node is-done-quiet"><span>${escapeHtml(node.label)}</span><span class="material-symbols-outlined" aria-hidden="true">check_circle</span></div>`;
+          }
+          if (nextStageNum && node.num === nextStageNum) {
+            const nextCls = node.num === 3 ? "is-next is-next--gold" : "is-next";
+            return `<div class="ltm-s3-tier-node ${nextCls}"><span>${escapeHtml(node.label)} · ${escapeHtml(wt("s3.ltm_level_n_short", "Уровень {n}").replace("{n}", String(node.num)))}</span>${buildLtmS3PadlockTagHtml()}</div>`;
+          }
+          return `<div class="ltm-s3-tier-node is-locked"><span>${escapeHtml(node.label)} · ${escapeHtml(node.lockAfter)}</span><span class="material-symbols-outlined" aria-hidden="true">lock</span></div>`;
+        }).join("");
+
+        awardLayer.innerHTML = `
+          <div class="ltm-s3-hero-award">
+            <div class="ltm-s3-pedestal-left">
+              <div class="ltm-s3-pedestal-well ltm-s3-pedestal-well--${tier.key}" aria-hidden="true">
+                <svg class="ltm-medallion-svg" viewBox="0 0 52 52">
+                  <circle cx="26" cy="26" r="20" fill="url(#${tier.grad})" stroke="#FFFBEB" stroke-width="2" />
+                  <polygon points="26,12 30,20 39,21 32,27 34,36 26,31 18,36 20,27 13,21 22,20" fill="#FFFBEB" fill-opacity="0.96" />
+                </svg>
+              </div>
+              <div class="s3-hero-copy">
+                <span class="ltm-s3-transition-pill ltm-s3-transition-pill--${tier.key}">${escapeHtml(pillText)}</span>
+                <h2 class="s3-hero-title">${escapeHtml(titleText)}</h2>
+                <p class="ltm-s3-hero-subtitle">${escapeHtml(subText)}</p>
+              </div>
+            </div>
+            <div class="ltm-s3-hero-actions">
+              <button type="button" class="ltm-s3-btn-secondary" id="s3-ltm-back-complexes">${escapeHtml(wt("s3.btn_to_complexes", "К комплексам"))}</button>
+              ${nextTier ? `
+                <button type="button" class="ltm-s3-btn-primary" id="s3-start-next-stage">
+                  <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                  <span>${escapeHtml(wt("s3.ltm_start_next_tier", "Начать «{tier}»").replace("{tier}", nextTier.name))}</span>
+                </button>` : ""}
+            </div>
+          </div>
+          <div class="ltm-s3-tier-road" aria-label="${escapeHtml(wt("s3.ltm_tier_road_aria", "Дорожка наград комплекса"))}">${roadNodes}</div>`;
+
+        awardLayer.querySelector("#s3-ltm-back-complexes")?.addEventListener("click", () => { window.location.href = "/complexes"; });
+        awardLayer.querySelector("#s3-start-next-stage")?.addEventListener("click", (e) => {
+          e.currentTarget.disabled = true;
+          launchLtmS3NextSession(complexId, { mode: "stage", stage: nextStageNum, partsCount: 1 });
+        });
+        return;
+      }
+
+      // 3. REVIEW SESSION COMPLETED
+      awardLayer.innerHTML = `
+        <div class="ltm-s3-hero-award">
+          <div class="ltm-s3-pedestal-left">
+            <div class="s3-hero-copy">
+              <span class="ltm-s3-transition-pill ltm-s3-transition-pill--review">${escapeHtml(wt("s3.ltm_review_done_pill", "Повторение завершено"))}</span>
+              <h2 class="s3-hero-title">${escapeHtml(wt("s3.ltm_review_done_title", "Ослабшие задания повторены"))}</h2>
+              <p class="ltm-s3-hero-subtitle">${escapeHtml(wt("s3.ltm_review_done_sub", "Память комплекса обновлена, прогресс основной ступени сохранён."))}</p>
+            </div>
+          </div>
+          <div class="ltm-s3-hero-actions">
+            <button type="button" class="ltm-s3-btn-primary" id="s3-ltm-back-complexes">${escapeHtml(wt("s3.btn_to_complexes", "К комплексам"))}</button>
+          </div>
+        </div>`;
+      awardLayer.querySelector("#s3-ltm-back-complexes")?.addEventListener("click", () => { window.location.href = "/complexes"; });
+    }
+
     function renderSessionResultsModern(data) {
       const summary = normalizeFinalSummary(data);
       if (!summary) return;
@@ -1587,6 +1943,7 @@
       }
 
       updateFinalResultGuidance(summary, successRate);
+      renderLtmS3Outcome(data, summary);
       syncTheoryBridgeAction();
 
       // Header navigation visibility

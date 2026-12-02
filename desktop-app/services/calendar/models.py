@@ -112,6 +112,12 @@ class ComplexProgress:
     recent_first_attempts: List[Dict[str, Any]] = field(default_factory=list)
     last_stage_completed_at: Optional[datetime] = None
     last_completed_stage_key: Optional[str] = None
+    unlocked_tier: int = 0
+    flawless_gold: bool = False
+    tier_stars: Dict[str, int] = field(default_factory=dict)
+    item_states: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    active_stage_plan: Optional[Dict[str, Any]] = None
+    stage_first_attempt_errors: Dict[str, int] = field(default_factory=dict)
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
     
@@ -187,6 +193,28 @@ class ComplexProgress:
             for item in (self.recent_first_attempts or [])
             if isinstance(item, dict)
         ]
+        tier_stars_safe: Dict[str, int] = {}
+        for k, v in (self.tier_stars or {}).items():
+            try:
+                tier_stars_safe[str(k)] = max(0, min(5, int(v)))
+            except (TypeError, ValueError):
+                pass
+        item_states_safe = {
+            str(k): dict(v)
+            for k, v in (self.item_states or {}).items()
+            if isinstance(v, dict)
+        }
+        active_plan_safe = (
+            dict(self.active_stage_plan)
+            if isinstance(self.active_stage_plan, dict)
+            else None
+        )
+        stage_errors_safe: Dict[str, int] = {}
+        for k, v in (self.stage_first_attempt_errors or {}).items():
+            try:
+                stage_errors_safe[str(k)] = max(0, int(v))
+            except (TypeError, ValueError):
+                pass
         return {
             "complex_id": self.complex_id,
             "user_id": self.user_id,
@@ -209,6 +237,12 @@ class ComplexProgress:
                 else None
             ),
             "last_completed_stage_key": self.last_completed_stage_key,
+            "unlocked_tier": max(0, min(3, int(self.unlocked_tier or 0))),
+            "flawless_gold": bool(self.flawless_gold),
+            "tier_stars": tier_stars_safe,
+            "item_states": item_states_safe,
+            "active_stage_plan": active_plan_safe,
+            "stage_first_attempt_errors": stage_errors_safe,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "mastery_category": self.get_mastery_category().value,
@@ -261,6 +295,44 @@ class ComplexProgress:
         raw_stage_key = data.get("last_completed_stage_key")
         last_completed_stage_key = str(raw_stage_key) if raw_stage_key else None
 
+        try:
+            unlocked_tier = max(0, min(3, int(data.get("unlocked_tier", 0) or 0)))
+        except (TypeError, ValueError):
+            unlocked_tier = 0
+        flawless_gold = bool(data.get("flawless_gold", False))
+
+        raw_tier_stars = data.get("tier_stars")
+        tier_stars: Dict[str, int] = {}
+        if isinstance(raw_tier_stars, dict):
+            for k, v in raw_tier_stars.items():
+                try:
+                    tier_stars[str(k)] = max(0, min(5, int(v)))
+                except (TypeError, ValueError):
+                    pass
+
+        raw_item_states = data.get("item_states")
+        item_states: Dict[str, Dict[str, Any]] = {}
+        if isinstance(raw_item_states, dict):
+            for k, v in raw_item_states.items():
+                if isinstance(v, dict):
+                    item_states[str(k)] = dict(v)
+
+        raw_active_plan = data.get("active_stage_plan")
+        active_stage_plan = (
+            dict(raw_active_plan)
+            if isinstance(raw_active_plan, dict)
+            else None
+        )
+
+        raw_stage_errors = data.get("stage_first_attempt_errors")
+        stage_first_attempt_errors: Dict[str, int] = {}
+        if isinstance(raw_stage_errors, dict):
+            for k, v in raw_stage_errors.items():
+                try:
+                    stage_first_attempt_errors[str(k)] = max(0, int(v))
+                except (TypeError, ValueError):
+                    pass
+
         return cls(
             complex_id=data["complex_id"],
             user_id=data["user_id"],
@@ -278,6 +350,12 @@ class ComplexProgress:
             recent_first_attempts=recent_first_attempts,
             last_stage_completed_at=last_stage_completed_at,
             last_completed_stage_key=last_completed_stage_key,
+            unlocked_tier=unlocked_tier,
+            flawless_gold=flawless_gold,
+            tier_stars=tier_stars,
+            item_states=item_states,
+            active_stage_plan=active_stage_plan,
+            stage_first_attempt_errors=stage_first_attempt_errors,
             created_at=datetime.fromisoformat(data["created_at"]) if data.get("created_at") else datetime.now(),
             updated_at=datetime.fromisoformat(data["updated_at"]) if data.get("updated_at") else datetime.now(),
         )

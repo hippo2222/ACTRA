@@ -381,7 +381,17 @@ class SessionAPI:
     # ------------------------------------------------------------------
 
     @_hosted_controller_serialized
-    def start_session(self, complex_id: str, user_id: Optional[str] = None, start_iteration: int = 1) -> Dict[str, Any]:
+    def start_session(
+        self,
+        complex_id: str,
+        user_id: Optional[str] = None,
+        start_iteration: int = 1,
+        *,
+        mode: str = "legacy",
+        stage: Optional[int] = None,
+        progress_snapshot: Any = None,
+        parts_count: Optional[Any] = None,
+    ) -> Dict[str, Any]:
         """Запустить новую сессию комплекса и вернуть её краткие данные.
 
         Поведение контроллера не меняем: он сам создаёт сессию и загружает
@@ -423,7 +433,19 @@ class SessionAPI:
                 "user_id": user_id,
             }
 
-        success = self._controller.start_session(complex_id, user_id, start_iteration=start_iteration)
+        norm_mode = str(mode or "legacy").strip().lower()
+        if norm_mode == "legacy" and stage is None and progress_snapshot is None and parts_count is None:
+            success = self._controller.start_session(complex_id, user_id, start_iteration=start_iteration)
+        else:
+            success = self._controller.start_session(
+                complex_id,
+                user_id,
+                start_iteration=start_iteration,
+                session_mode=norm_mode,
+                target_stage=stage,
+                progress_snapshot=progress_snapshot,
+                parts_count=parts_count,
+            )
         if not success or not self._controller.current_session_id:
             return {
                 "ok": False,
@@ -437,7 +459,7 @@ class SessionAPI:
         session = self._session_manager.get_session(session_id)
         stats = self._controller.get_current_session_stats() or {}
 
-        return {
+        result_payload: Dict[str, Any] = {
             "ok": True,
             "session_id": session_id,
             "complex_id": complex_id,
@@ -449,6 +471,18 @@ class SessionAPI:
                 "total": stats.get("total_in_queue"),
             },
         }
+        actual_mode = str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower() if session else "legacy"
+        if actual_mode in ("stage", "review"):
+            result_payload["session_mode"] = actual_mode
+            result_payload["target_stage"] = getattr(session, "target_stage", stats.get("current_iter"))
+            result_payload["sprint"] = {
+                "index": getattr(session, "sprint_index", 1),
+                "total": getattr(session, "sprint_total", 1),
+                "warmup_count": getattr(session, "warmup_count", 0),
+                "stage_total_items": getattr(session, "stage_total_items", 0),
+                "stage_completed_before_sprint": getattr(session, "stage_completed_before_sprint", 0),
+            }
+        return result_payload
 
     @_hosted_controller_serialized
     def start_custom_session(self, task_refs: List[str], user_id: Optional[str] = None) -> Dict[str, Any]:
@@ -1911,6 +1945,14 @@ class SessionAPI:
             "iteration": getattr(session, "iteration", None),
             "difficulty": getattr(group[0][1], "difficulty", None),
             "is_retry": any(bool(getattr(slot, "is_retry", False)) for _, slot in group),
+            "is_warmup": any(bool(getattr(slot, "is_warmup", False)) for _, slot in group),
+            "session_mode": str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower(),
+            "target_stage": getattr(session, "target_stage", None),
+            "sprint": {
+                "index": int(getattr(session, "sprint_index", 1) or 1),
+                "total": int(getattr(session, "sprint_total", 1) or 1),
+                "warmup_count": int(getattr(session, "warmup_count", 0) or 0),
+            },
             "queue": {
                 "index": start_index,
                 "total": len(getattr(session, "queue", []) or []),
@@ -3938,6 +3980,14 @@ class SessionAPI:
             "iteration": session.iteration,
             "difficulty": difficulty,
             "is_retry": is_retry,
+            "is_warmup": bool(getattr(queued_task_for_state, "is_warmup", False)),
+            "session_mode": str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower(),
+            "target_stage": getattr(session, "target_stage", None),
+            "sprint": {
+                "index": int(getattr(session, "sprint_index", 1) or 1),
+                "total": int(getattr(session, "sprint_total", 1) or 1),
+                "warmup_count": int(getattr(session, "warmup_count", 0) or 0),
+            },
             "queue": {
                 "index": index_in_queue,
                 "total": total_in_queue,
@@ -4807,7 +4857,7 @@ class SessionAPI:
         )
 
         has_next_iteration = False
-        if session_after is not None:
+        if session_after is not None and str(getattr(session_after, "session_mode", "legacy") or "legacy").strip().lower() == "legacy":
             curr_iter = getattr(session_after, "iteration", 1) or 1
             max_iter = getattr(session_after, "max_iterations", 1) or 1
             if curr_iter < max_iter:
@@ -7078,6 +7128,52 @@ class SessionAPI:
                 raise
             except Exception:
                 logger.exception("[SessionAPI.get_final_results] Failed to update complex statistics for session %s", session_id)
+
+        if isinstance(data, dict) and not is_preview_session:
+            actual_mode = str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower()
+            if actual_mode in ("stage", "review"):
+                target_stage = max(1, min(3, int(getattr(session, "target_stage", 1) or 1)))
+                sprint_index = max(1, int(getattr(session, "sprint_index", 1) or 1))
+                sprint_total = max(1, int(getattr(session, "sprint_total", 1) or 1))
+                stage_total_items = int(getattr(session, "stage_total_items", 0) or 0)
+                stage_completed_before = int(getattr(session, "stage_completed_before_sprint", 0) or 0)
+                unique_done = int(data.get("unique_tasks_count") or data.get("completed_tasks") or 0)
+                stage_completed_items = min(stage_total_items, stage_completed_before + unique_done) if stage_total_items > 0 else unique_done
+
+                unlocked_tier = 0
+                flawless_gold = False
+                try:
+                    cal_svc = getattr(self._session_manager, "calendar_service", None)
+                    if cal_svc and complex_id:
+                        progress_obj = cal_svc.get_complex_progress(str(complex_id))
+                        if progress_obj is not None:
+                            unlocked_tier = int(getattr(progress_obj, "unlocked_tier", 0) or 0)
+                            flawless_gold = bool(getattr(progress_obj, "flawless_gold", False))
+                except Exception:
+                    pass
+
+                stage_completed = actual_mode == "stage" and (
+                    sprint_index >= sprint_total or unlocked_tier >= target_stage
+                )
+                is_checkpoint = actual_mode == "stage" and (not stage_completed) and sprint_total > 1
+                effective_unlocked = max(unlocked_tier, target_stage if stage_completed else 0)
+                effective_stage = 3 if (stage_completed and effective_unlocked >= 3) else target_stage
+                data["ltm_stage_summary"] = {
+                    "session_mode": actual_mode,
+                    "complex_id": str(complex_id or ""),
+                    "target_stage": effective_stage,
+                    "sprint_index": sprint_index,
+                    "sprint_total": sprint_total,
+                    "stage_completed": stage_completed,
+                    "is_checkpoint": is_checkpoint,
+                    "unlocked_tier": effective_unlocked,
+                    "flawless_gold": flawless_gold,
+                    "next_stage": (effective_stage + 1) if (stage_completed and effective_stage < 3 and effective_unlocked < 3) else None,
+                    "next_part": (sprint_index + 1) if is_checkpoint else None,
+                    "remaining_parts": max(0, sprint_total - sprint_index),
+                    "stage_total_items": stage_total_items,
+                    "stage_completed_items": stage_completed_items,
+                }
 
         return data
 

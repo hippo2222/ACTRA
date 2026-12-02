@@ -9,6 +9,11 @@ from ..core.base.task_type import BaseTaskType
 from ..core.base.task_evaluator import BaseTaskEvaluator
 from ..core.base.task_ui import BaseTaskUI
 
+try:
+    from services.text_tolerance import compare_words_with_tolerance as _tt_compare_words
+except ImportError:
+    _tt_compare_words = None
+
 
 class SequenceAssemblyTaskEvaluator(BaseTaskEvaluator):
     """Оценщик для заданий на сборку схем"""
@@ -24,6 +29,34 @@ class SequenceAssemblyTaskEvaluator(BaseTaskEvaluator):
             "i": "\u0438",
         })
         return normalized.translate(translit_map)
+
+    @classmethod
+    def _column_titles_match(cls, u_raw: str, r_raw: str) -> bool:
+        u_clean = str(u_raw or "").strip()
+        r_clean = str(r_raw or "").strip()
+        if not u_clean or not r_clean:
+            return u_clean.lower() == r_clean.lower()
+        if u_clean.lower() == r_clean.lower():
+            return True
+        if cls._normalize_semantic_text(u_clean) == cls._normalize_semantic_text(r_clean):
+            return True
+        if _tt_compare_words is not None:
+            cfg = {
+                "normalize_yo": True,
+                "normalize_layout": True,
+                "normalize_y_i": True,
+                "allow_typos": True,
+                "max_typos": 2,
+                "allow_endings": True,
+                "use_morphology": True,
+            }
+            if _tt_compare_words(u_clean, r_clean, cfg):
+                return True
+            u_words = u_clean.split()
+            r_words = r_clean.split()
+            if len(u_words) > 1 and len(u_words) == len(r_words):
+                return all(_tt_compare_words(uw, rw, cfg) for uw, rw in zip(u_words, r_words))
+        return False
 
     def _canonicalize_semantic_value(self, explicit_key: Any, raw_text: Any = None, raw_image: Any = None) -> str:
         explicit_value = str(explicit_key or "").strip()
@@ -199,7 +232,7 @@ class SequenceAssemblyTaskEvaluator(BaseTaskEvaluator):
                     best = solve_dp(r_idx + 1, mask)
                     r_id = r_ids[r_idx]
                     r_lvl = str(ref_nodes[r_id].get("level_id") or "")
-                    r_col_title = str(ref_nodes[r_id].get("column_title") or "").strip().lower()
+                    r_col_title = str(ref_nodes[r_id].get("column_title") or "").strip()
 
                     for u_idx in range(k_len):
                         if mask & (1 << u_idx):
@@ -208,10 +241,10 @@ class SequenceAssemblyTaskEvaluator(BaseTaskEvaluator):
                         u_lvl = str(user_nodes[u_id].get("level_id") or "")
                         if r_lvl and u_lvl and r_lvl != u_lvl:
                             continue
-                        u_col_title = str(user_nodes[u_id].get("column_title") or "").strip().lower()
+                        u_col_title = str(user_nodes[u_id].get("column_title") or "").strip()
                         if r_col_title:
                             if u_col_title:
-                                if u_col_title != r_col_title:
+                                if not self._column_titles_match(u_col_title, r_col_title):
                                     continue
                             else:
                                 if r_id != u_id:
@@ -240,15 +273,15 @@ class SequenceAssemblyTaskEvaluator(BaseTaskEvaluator):
             candidates = []
             for r_id in r_ids:
                 r_lvl = str(ref_nodes[r_id].get("level_id") or "")
-                r_col_title = str(ref_nodes[r_id].get("column_title") or "").strip().lower()
+                r_col_title = str(ref_nodes[r_id].get("column_title") or "").strip()
                 for u_id in u_ids:
                     u_lvl = str(user_nodes[u_id].get("level_id") or "")
                     if r_lvl and u_lvl and r_lvl != u_lvl:
                         continue
-                    u_col_title = str(user_nodes[u_id].get("column_title") or "").strip().lower()
+                    u_col_title = str(user_nodes[u_id].get("column_title") or "").strip()
                     if r_col_title:
                         if u_col_title:
-                            if u_col_title != r_col_title:
+                            if not self._column_titles_match(u_col_title, r_col_title):
                                 continue
                         else:
                             if r_id != u_id:
@@ -298,11 +331,11 @@ class SequenceAssemblyTaskEvaluator(BaseTaskEvaluator):
                 u_blocks, r_blocks, semantic_map, sequence_matters, u_block_names
             )
 
-            r_col_title = str(r_node.get("column_title") or "").strip().lower()
-            u_col_title = str(u_node.get("column_title") or "").strip().lower()
+            r_col_title = str(r_node.get("column_title") or "").strip()
+            u_col_title = str(u_node.get("column_title") or "").strip()
             if r_col_title:
                 if u_col_title:
-                    col_title_ok = (u_col_title == r_col_title)
+                    col_title_ok = self._column_titles_match(u_col_title, r_col_title)
                 else:
                     col_title_ok = (r_id == u_id)
             elif u_col_title:
