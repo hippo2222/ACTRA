@@ -297,16 +297,71 @@ def test_complex_builder_chains_mixed_levels_shuffle_scattered_and_retry_fix(tmp
     assert s1.is_completed is True
     assert s1.iteration == 1
 
-    # Stage 3: chain_seq keeps chain_test (at difficulty=2) contiguous! standalone_test skipped; ed_finisher included
+    # Stage 3 (floor rule): chain_seq keeps chain_test (at difficulty=2) contiguous;
+    # standalone_test ([1, 2]) is preserved at its max allowed level <= 3 (difficulty=2); ed_finisher included.
     s3 = asm.start_session(c.id, "u1", session_mode="stage", target_stage=3)
     refs_s3 = [t.task_ref for t in s3.queue]
-    assert "m/t/standalone_test" not in refs_s3
+    assert "m/t/standalone_test" in refs_s3
+    standalone_s3_items = [t for t in s3.queue if t.task_ref == "m/t/standalone_test"]
+    assert len(standalone_s3_items) == 2
+    assert all(t.difficulty == 2 for t in standalone_s3_items)
     assert "m/t/ed_finisher" in refs_s3
     assert "m/t/chain_test" in refs_s3 and "m/t/chain_seq" in refs_s3
     idx_ct = refs_s3.index("m/t/chain_test")
     assert refs_s3[idx_ct + 1] == "m/t/chain_seq"
     assert s3.queue[idx_ct].difficulty == 2
     assert s3.queue[idx_ct + 1].difficulty == 3
+
+
+def test_floor_stage_progression_preserves_lower_max_tasks_on_higher_stages(tmp_path):
+    meta = {
+        "m/t/l1_only": {"type": "test", "questions": [{"id": "q1"}]},
+        "m/t/l12_click": {"type": "click"},
+        "m/t/l123_oa": {"type": "open_answer"},
+        "m/t/l2_only": {"type": "test", "questions": [{"id": "q1"}]},
+        "m/t/l13_seq": {"type": "sequence_assembly"},
+        "m/t/ed_fin": {"type": "click", "subtype": "error_detection", "mode": "text_errors"},
+    }
+    levels = {
+        "m/t/l1_only": [1],
+        "m/t/l12_click": [1, 2],
+        "m/t/l123_oa": [1, 2, 3],
+        "m/t/l2_only": [2],
+        "m/t/l13_seq": [1, 3],
+        "m/t/ed_fin": [1, 2, 3],
+    }
+    c = Complex(id="c_floor", name="Floor Progression", tasks=list(meta.keys()))
+    asm = _build_asm(c, meta, levels_by_ref=levels, data_dir=tmp_path / "repo_floor")
+
+    s1 = asm.start_session(c.id, "u1", session_mode="stage", target_stage=1)
+    s1_map = {t.task_ref: t.difficulty for t in s1.queue}
+    assert s1_map == {
+        "m/t/l1_only": 1,
+        "m/t/l12_click": 1,
+        "m/t/l123_oa": 1,
+        "m/t/l13_seq": 1,
+    }
+
+    s2 = asm.start_session(c.id, "u1", session_mode="stage", target_stage=2)
+    s2_map = {t.task_ref: t.difficulty for t in s2.queue}
+    assert s2_map == {
+        "m/t/l1_only": 1,
+        "m/t/l12_click": 2,
+        "m/t/l123_oa": 2,
+        "m/t/l2_only": 2,
+        "m/t/l13_seq": 1,
+    }
+
+    s3 = asm.start_session(c.id, "u1", session_mode="stage", target_stage=3)
+    s3_map = {t.task_ref: t.difficulty for t in s3.queue}
+    assert s3_map == {
+        "m/t/l1_only": 1,
+        "m/t/l12_click": 2,
+        "m/t/l123_oa": 3,
+        "m/t/l2_only": 2,
+        "m/t/l13_seq": 3,
+        "m/t/ed_fin": 3,
+    }
 
     # Verify shuffle_mode="only_iteration_3" stays ordered on stage 1 and activates on stage 3
     c_shuf = Complex(

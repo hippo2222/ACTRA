@@ -3580,3 +3580,579 @@
         grid-template-columns: 1fr;
       }
     }
+
+    /* =========================================================================
+       Parts Plan Trigger in Expanded Details + Native <dialog> Modal
+       ========================================================================= */
+
+    .ltm-detail-header-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .ltm-detail-parts-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.25rem 0.62rem;
+      border-radius: 0.55rem;
+      border: 1px solid var(--ltm-divider-hairline);
+      background: var(--color-surface-2);
+      color: var(--color-text-main);
+      font-size: 0.75rem !important;
+      font-weight: 600 !important;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .ltm-detail-parts-btn .material-symbols-outlined {
+      font-size: 15px !important;
+      color: var(--color-primary);
+    }
+
+    .ltm-detail-parts-btn:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-1));
+      border-color: color-mix(in srgb, var(--color-primary) 35%, var(--ltm-divider-hairline));
+      color: var(--color-primary-dark);
+    }
+
+    .ltm-detail-parts-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    dialog.cx-parts-modal {
+      margin: auto;
+      padding: 0;
+      width: min(680px, calc(100vw - 2rem));
+      max-height: min(84vh, 680px);
+      border-radius: 1rem;
+      border: 1px solid var(--ltm-divider-hairline);
+      background: var(--color-surface-1);
+      color: var(--color-text-main);
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+      overflow: hidden;
+    }
+
+    dialog.cx-parts-modal[open] {
+      display: flex;
+      flex-direction: column;
+    }
+
+    dialog.cx-parts-modal:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog.cx-parts-modal::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: rgba(15, 23, 42, 0.52);
+      backdrop-filter: blur(3px);
+    }
+
+    .cx-parts-modal__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.95rem 1.2rem;
+      border-bottom: 1px solid var(--ltm-divider-hairline);
+      background: color-mix(in srgb, var(--color-bg-secondary) 45%, var(--color-surface-1));
+      flex-shrink: 0;
+    }
+
+    .cx-parts-modal__title-group {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .cx-parts-modal__icon {
+      font-size: 22px !important;
+      color: var(--color-primary);
+      flex-shrink: 0;
+    }
+
+    .cx-parts-modal__headings {
+      min-width: 0;
+    }
+
+    .cx-parts-modal__title {
+      margin: 0;
+      font-size: 1rem !important;
+      font-weight: 700 !important;
+      color: var(--color-text-main);
+      line-height: 1.3;
+    }
+
+    .cx-parts-modal__subtitle {
+      margin: 0.1rem 0 0;
+      font-size: 0.78rem !important;
+      color: var(--color-text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cx-parts-modal__close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 0.55rem;
+      border: none;
+      background: transparent;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .cx-parts-modal__close:hover {
+      background: var(--color-bg-hover);
+      color: var(--color-text-main);
+    }
+
+    .cx-parts-modal__body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 1rem 1.2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .cx-parts-modal__footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.85rem 1.2rem;
+      border-top: 1px solid var(--ltm-divider-hairline);
+      background: var(--color-surface-1);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .cx-parts-modal__footer-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin-left: auto;
+    }
+
+    .cx-parts-modal__btn {
+      padding: 0.45rem 0.95rem !important;
+      font-size: 0.8125rem !important;
+      font-weight: 600 !important;
+      border-radius: 0.6rem !important;
+    }
+
+    .cx-parts-modal__ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      border: 1px solid var(--ltm-divider-hairline);
+      background: transparent;
+      color: var(--color-text-secondary);
+      font-size: 0.78rem !important;
+      font-weight: 600 !important;
+      padding: 0.4rem 0.72rem;
+      border-radius: 0.55rem;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .cx-parts-modal__ghost-btn .material-symbols-outlined {
+      font-size: 16px !important;
+    }
+
+    .cx-parts-modal__ghost-btn:hover:not(:disabled) {
+      background: var(--color-bg-hover);
+      color: var(--color-text-main);
+      border-color: var(--color-border-strong);
+    }
+
+    .cx-parts-modal__ghost-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .cx-parts-stage-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .cx-parts-stage-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      padding: 0.2rem;
+      border-radius: 0.65rem;
+      background: var(--color-surface-2);
+    }
+
+    .cx-parts-stage-tab {
+      border: none;
+      background: transparent;
+      color: var(--color-text-secondary);
+      padding: 0.3rem 0.65rem;
+      border-radius: 0.45rem;
+      font-size: 0.78rem !important;
+      font-weight: 600 !important;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .cx-parts-stage-tab.is-active {
+      background: var(--color-surface-1);
+      color: var(--color-text-main);
+      box-shadow: var(--shadow-xs);
+    }
+
+    .cx-parts-summary-meta {
+      font-size: 0.78rem !important;
+      color: var(--color-text-secondary);
+      font-weight: 500 !important;
+    }
+
+    .cx-parts-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      padding: 0.75rem 0.85rem;
+      border-radius: 0.75rem;
+      background: var(--color-surface-2);
+    }
+
+    .cx-parts-presets {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+
+    .cx-parts-preset-chip {
+      border: 1px solid var(--ltm-divider-hairline);
+      background: var(--color-surface-1);
+      color: var(--color-text-secondary);
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.75rem !important;
+      font-weight: 600 !important;
+      cursor: pointer;
+      transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+    }
+
+    .cx-parts-preset-chip:hover:not(:disabled) {
+      color: var(--color-text-main);
+      border-color: color-mix(in srgb, var(--color-primary) 45%, var(--ltm-divider-hairline));
+    }
+
+    .cx-parts-preset-chip.is-active {
+      background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface-1));
+      border-color: var(--color-primary);
+      color: var(--color-primary-dark);
+    }
+
+    [data-theme^="dark"] .cx-parts-preset-chip.is-active {
+      background: rgba(234, 88, 12, 0.24);
+      color: #FED7AA;
+    }
+
+    .cx-parts-stepper-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .cx-parts-stepper {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.78rem !important;
+      color: var(--color-text-secondary);
+      font-weight: 600 !important;
+    }
+
+    .cx-parts-stepper-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.75rem;
+      height: 1.75rem;
+      border-radius: 0.45rem;
+      border: 1px solid var(--ltm-divider-hairline);
+      background: var(--color-surface-1);
+      color: var(--color-text-main);
+      font-size: 0.9rem !important;
+      font-weight: 700 !important;
+      cursor: pointer;
+    }
+
+    .cx-parts-stepper-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .cx-parts-stepper-val {
+      min-width: 1.5rem;
+      text-align: center;
+      color: var(--color-text-main);
+      font-weight: 700 !important;
+    }
+
+    .cx-parts-list-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      padding: 0.1rem 0.15rem 0;
+    }
+
+    .cx-parts-custom-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--color-primary) 13%, var(--color-surface-1));
+      color: var(--color-primary-dark);
+      font-size: 0.72rem !important;
+      font-weight: 700 !important;
+    }
+
+    [data-theme^="dark"] .cx-parts-custom-badge {
+      background: rgba(234, 88, 12, 0.22);
+      color: #FED7AA;
+    }
+
+    .cx-parts-spoiler-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.76rem !important;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .cx-parts-spoiler-toggle input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 1rem;
+      height: 1rem;
+      border-radius: 0.3rem;
+      border: 1.5px solid var(--color-border-strong);
+      background: var(--color-surface-1);
+      display: inline-grid;
+      place-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .cx-parts-spoiler-toggle input[type="checkbox"]:checked {
+      background: var(--color-primary);
+      border-color: var(--color-primary);
+    }
+
+    .cx-parts-spoiler-toggle input[type="checkbox"]:checked::after {
+      content: "";
+      width: 0.5rem;
+      height: 0.28rem;
+      border-left: 2px solid var(--color-text-on-dark, #ffffff);
+      border-bottom: 2px solid var(--color-text-on-dark, #ffffff);
+      transform: rotate(-45deg) translateY(-1px);
+    }
+
+    .cx-parts-spoiler-toggle input[type="checkbox"]:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+
+    .cx-parts-completed-note {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: 0.65rem;
+      background: color-mix(in srgb, var(--color-success) 10%, var(--color-surface-1));
+      color: var(--color-text-main);
+      font-size: 0.78rem !important;
+    }
+
+    .cx-parts-completed-note .material-symbols-outlined {
+      font-size: 18px !important;
+      color: var(--color-success);
+      flex-shrink: 0;
+    }
+
+    .cx-parts-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .cx-parts-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      padding: 0.75rem 0.85rem;
+      border-radius: 0.75rem;
+      background: var(--color-surface-2);
+    }
+
+    .cx-parts-item.is-next {
+      background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface-2));
+    }
+
+    .cx-parts-item__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .cx-parts-item__lead {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+
+    .cx-parts-item__title {
+      font-size: 0.875rem !important;
+      font-weight: 700 !important;
+      color: var(--color-text-main);
+    }
+
+    .cx-parts-status-pill {
+      padding: 0.12rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.7rem !important;
+      font-weight: 700 !important;
+      background: var(--color-surface-1);
+      color: var(--color-text-secondary);
+    }
+
+    .cx-parts-status-pill.is-next {
+      background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface-1));
+      color: var(--color-primary-dark);
+    }
+
+    [data-theme^="dark"] .cx-parts-status-pill.is-next {
+      background: rgba(234, 88, 12, 0.25);
+      color: #FED7AA;
+    }
+
+    .cx-parts-item__trail {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .cx-parts-item__meta {
+      font-size: 0.78rem !important;
+      color: var(--color-text-secondary);
+      font-weight: 600 !important;
+      white-space: nowrap;
+    }
+
+    .cx-parts-shift-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+    }
+
+    .cx-parts-shift-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.6rem;
+      height: 1.6rem;
+      border-radius: 0.4rem;
+      border: 1px solid var(--ltm-divider-hairline);
+      background: var(--color-surface-1);
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+
+    .cx-parts-shift-btn .material-symbols-outlined {
+      font-size: 16px !important;
+    }
+
+    .cx-parts-shift-btn:hover:not(:disabled) {
+      color: var(--color-primary);
+      border-color: var(--color-primary);
+    }
+
+    .cx-parts-shift-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .cx-parts-chips {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+    }
+
+    .cx-parts-type-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.12rem 0.45rem;
+      border-radius: 0.4rem;
+      background: color-mix(in srgb, var(--color-surface-1) 72%, transparent);
+      color: var(--color-text-secondary);
+      font-size: 0.73rem !important;
+      font-weight: 500 !important;
+    }
+
+    .cx-parts-type-chip--chain {
+      color: var(--color-text-secondary);
+      border: 1px dashed var(--ltm-divider-hairline);
+      background: transparent;
+      font-weight: 600 !important;
+    }
+
+    .cx-parts-type-chip--chain .material-symbols-outlined {
+      font-size: 14px !important;
+      color: var(--color-text-secondary);
+    }
+
+    .cx-parts-spoiler-list {
+      margin: 0.15rem 0 0;
+      padding: 0.45rem 0.6rem 0.45rem 1.35rem;
+      border-radius: 0.55rem;
+      background: var(--color-surface-1);
+      font-size: 0.76rem !important;
+      color: var(--color-text-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+
+    .cx-parts-empty {
+      padding: 1.5rem 1rem;
+      text-align: center;
+      color: var(--color-text-secondary);
+      font-size: 0.85rem !important;
+    }

@@ -237,6 +237,26 @@ class TaskEvaluatorService:
                     f"Unknown task type: {task_type}",
                     details={'task_type': task_type, 'user_input_type': type(user_input).__name__}
                 )
+            # Attach post-check author explanation for click/draw tasks on final check (not intermediate steps)
+            if task_type in {"click", "draw"} and isinstance(result.details, dict):
+                stage_name = str(result.details.get("stage") or "").strip().lower()
+                err_code = str(result.details.get("error") or "").strip().lower()
+                is_intermediate = stage_name in {"lines", "clicks"} or err_code in {
+                    "lines_missing",
+                    "polygons_missing",
+                    "labels_missing",
+                }
+                if not is_intermediate and not result.details.get("explanation"):
+                    td_content = task_data.get("content") if isinstance(task_data, dict) else None
+                    ak_content = answer_key.get("content") if isinstance(answer_key, dict) else None
+                    raw_exp = (
+                        (td_content.get("explanation") if isinstance(td_content, dict) else None)
+                        or (task_data.get("explanation") if isinstance(task_data, dict) else None)
+                        or (ak_content.get("explanation") if isinstance(ak_content, dict) else None)
+                        or (answer_key.get("explanation") if isinstance(answer_key, dict) else None)
+                    )
+                    if isinstance(raw_exp, str) and raw_exp.strip():
+                        result.details["explanation"] = raw_exp.strip()
             # Post-evaluate hooks can modify result
             if eval_cfg.get('enabled', True):
                 try:
@@ -2044,6 +2064,115 @@ class TaskEvaluatorService:
             if str(token).strip()
         ]
 
+    @staticmethod
+    def _split_label_candidates(raw_label: str) -> List[str]:
+        """Разбивает эталонную метку на допустимые синонимы (через /, |, или/або/or и скобки (...))."""
+        raw = " ".join(str(raw_label or "").strip().split())
+        if not raw:
+            return []
+
+        ordered: List[str] = []
+        seen: set[str] = set()
+
+        def _push(val: str) -> None:
+            cleaned = " ".join(str(val or "").strip().split())
+            if not cleaned:
+                return
+            key = cleaned.lower()
+            if key not in seen:
+                seen.add(key)
+                ordered.append(cleaned)
+
+        _push(raw)
+
+        without_parens = re.sub(r"\([^()]*\)", " ", raw)
+        _push(without_parens)
+
+        for paren_group in re.findall(r"\(([^()]+)\)", raw):
+            _push(paren_group)
+
+        base_snapshot = list(ordered)
+        for cand in base_snapshot:
+            parts = re.split(r"\s*[/|]\s*|\s+(?:или|або|or)\s+", cand, flags=re.IGNORECASE)
+            if len(parts) > 1:
+                for part in parts:
+                    _push(part)
+
+        return ordered
+
+    def _match_label_with_tolerance(
+        self,
+        user_label: str,
+        correct_label: str,
+        tolerance_config: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Сравнивает пользовательскую метку против всех допустимых синонимов эталона."""
+        safe_user = " ".join(str(user_label or "").strip().split())
+        safe_correct = str(correct_label or "").strip()
+        if not safe_user or not safe_correct:
+            return None
+
+        cfg = tolerance_config if tolerance_config is not None else self._get_tolerance_config_for_labels()
+        candidates = self._split_label_candidates(safe_correct)
+        if not candidates:
+            return None
+
+        rank_order = {"exact": 0, "ending": 1, "typo": 2, "both": 3}
+        best_match: Optional[Dict[str, Any]] = None
+        best_rank = (99, 99)
+
+        for cand in candidates:
+            info = compare_words_with_tolerance_info(safe_user, cand, cfg)
+            if info is None:
+                u_words = safe_user.split()
+                c_words = cand.split()
+                if len(u_words) > 1 and len(u_words) == len(c_words):
+                    word_infos = [
+                        compare_words_with_tolerance_info(uw, cw, cfg)
+                        for uw, cw in zip(u_words, c_words)
+                    ]
+                    if all(wi is not None for wi in word_infos):
+                        types = {str(wi.get("type") or "exact") for wi in word_infos if isinstance(wi, dict)}
+                        norm_kinds: List[str] = []
+                        for wi in word_infos:
+                            if isinstance(wi, dict):
+                                for k in (wi.get("normalized_kinds") or []):
+                                    if k not in norm_kinds:
+                                        norm_kinds.append(k)
+                        if "both" in types or ("typo" in types and "ending" in types):
+                            agg_type = "both"
+                        elif "typo" in types:
+                            agg_type = "typo"
+                        elif "ending" in types:
+                            agg_type = "ending"
+                        else:
+                            agg_type = "exact"
+                        info = {
+                            "type": agg_type,
+                            "user_answer": safe_user,
+                            "correct_answer": safe_correct,
+                            "normalized_kinds": norm_kinds,
+                            "matched_candidate": cand,
+                        }
+
+            if info is None:
+                continue
+
+            match_type = str(info.get("type") or "exact")
+            norm_kinds_list = info.get("normalized_kinds") if isinstance(info.get("normalized_kinds"), list) else []
+            cand_rank = (rank_order.get(match_type, 10), len(norm_kinds_list))
+            normalized_info = dict(info)
+            normalized_info["correct_answer"] = safe_correct
+            normalized_info["matched_candidate"] = cand
+
+            if cand_rank == (0, 0):
+                return normalized_info
+            if cand_rank < best_rank:
+                best_rank = cand_rank
+                best_match = normalized_info
+
+        return best_match
+
     def _match_label_with_omitted_words(self, user_label: str, correct_label: str) -> Optional[Dict[str, Any]]:
         safe_user = str(user_label or '').strip()
         safe_correct = str(correct_label or '').strip()
@@ -2051,52 +2180,61 @@ class TaskEvaluatorService:
             return None
 
         user_words = self._tokenize_label_text(safe_user)
-        correct_words = self._tokenize_label_text(safe_correct)
-        if not user_words or not correct_words:
-            return None
-
-        omitted_count = len(correct_words) - len(user_words)
-        if omitted_count not in (1, 2):
+        if not user_words:
             return None
 
         tolerance_config = self._get_tolerance_config_for_labels()
-        omitted_words: List[str] = []
-        user_idx = 0
-        correct_idx = 0
-
-        while user_idx < len(user_words) and correct_idx < len(correct_words):
-            if compare_words_with_tolerance_info(
-                user_words[user_idx],
-                correct_words[correct_idx],
-                tolerance_config,
-            ) is not None:
-                user_idx += 1
-                correct_idx += 1
+        for candidate in self._split_label_candidates(safe_correct):
+            correct_words = self._tokenize_label_text(candidate)
+            if not correct_words:
                 continue
 
-            omitted_words.append(correct_words[correct_idx])
-            correct_idx += 1
-            if len(omitted_words) > 2:
-                return None
+            omitted_count = len(correct_words) - len(user_words)
+            if omitted_count not in (1, 2):
+                continue
 
-        if user_idx < len(user_words):
-            return None
+            omitted_words: List[str] = []
+            user_idx = 0
+            correct_idx = 0
+            failed = False
 
-        while correct_idx < len(correct_words):
-            omitted_words.append(correct_words[correct_idx])
-            correct_idx += 1
-            if len(omitted_words) > 2:
-                return None
+            while user_idx < len(user_words) and correct_idx < len(correct_words):
+                if compare_words_with_tolerance_info(
+                    user_words[user_idx],
+                    correct_words[correct_idx],
+                    tolerance_config,
+                ) is not None:
+                    user_idx += 1
+                    correct_idx += 1
+                    continue
 
-        if len(omitted_words) not in (1, 2):
-            return None
+                omitted_words.append(correct_words[correct_idx])
+                correct_idx += 1
+                if len(omitted_words) > 2:
+                    failed = True
+                    break
 
-        return {
-            'user_answer': safe_user,
-            'correct_answer': safe_correct,
-            'omitted_words': omitted_words,
-            'omitted_phrase': ' '.join(omitted_words).strip(),
-        }
+            if failed or user_idx < len(user_words):
+                continue
+
+            while correct_idx < len(correct_words):
+                omitted_words.append(correct_words[correct_idx])
+                correct_idx += 1
+                if len(omitted_words) > 2:
+                    failed = True
+                    break
+
+            if failed or len(omitted_words) not in (1, 2):
+                continue
+
+            return {
+                'user_answer': safe_user,
+                'correct_answer': safe_correct,
+                'omitted_words': omitted_words,
+                'omitted_phrase': ' '.join(omitted_words).strip(),
+            }
+
+        return None
 
     def _build_draw_label_user_judgement(self, labels_eval: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         if not isinstance(labels_eval, dict):
@@ -2163,7 +2301,7 @@ class TaskEvaluatorService:
             correct_label_raw = correct_labels[i] if i < len(correct_labels) else ''
 
             if user_label_raw and correct_label_raw:
-                tolerance_info = compare_words_with_tolerance_info(
+                tolerance_info = self._match_label_with_tolerance(
                     user_label_raw,
                     correct_label_raw,
                     tolerance_config
@@ -2256,8 +2394,8 @@ class TaskEvaluatorService:
         # Загружаем конфигурацию толерантности
         tolerance_config = self._get_tolerance_config_for_labels()
         
-        # Используем compare_words_with_tolerance_info для проверки с учетом опечаток и раскладок
-        tolerance_info = compare_words_with_tolerance_info(
+        # Используем _match_label_with_tolerance для проверки синонимов (/, |, (...)), опечаток и раскладок
+        tolerance_info = self._match_label_with_tolerance(
             user_label.strip(),
             correct_label,
             tolerance_config

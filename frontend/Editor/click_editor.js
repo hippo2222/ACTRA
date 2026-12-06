@@ -146,6 +146,12 @@ class ClickEditor extends BaseEditor {
         this.additionalInfoToggleIcon = null;
         this.additionalInfoToggleInitialized = false;
         this.additionalInfoSectionOpen = true;
+        this.explanationTextarea = null;
+        this.explanationToggleBtn = null;
+        this.explanationContent = null;
+        this.explanationToggleIcon = null;
+        this.explanationToggleInitialized = false;
+        this.explanationSectionOpen = true;
 
         this.initialTaskSnapshot = null;
         // this.hasUnsavedChanges = false; // Now inherited from BaseEditor
@@ -2199,6 +2205,10 @@ class ClickEditor extends BaseEditor {
         this.additionalInfoToggleBtn = document.querySelector("#additional-info-toggle-btn");
         this.additionalInfoContent = document.querySelector("#additional-info-content");
         this.additionalInfoToggleIcon = document.querySelector("#additional-info-toggle-icon");
+        this.explanationTextarea = document.querySelector("#explanation-textarea");
+        this.explanationToggleBtn = document.querySelector("#explanation-toggle-btn");
+        this.explanationContent = document.querySelector("#explanation-content");
+        this.explanationToggleIcon = document.querySelector("#explanation-toggle-icon");
         this.imagePreviewModal = document.querySelector("#image-preview-modal");
         this.imagePreviewImg = document.querySelector("#image-preview-img");
         this.imagePreviewClose = document.querySelector("#image-preview-close");
@@ -2447,6 +2457,15 @@ class ClickEditor extends BaseEditor {
             snapshot.additionalInfo = additionalPayload;
         } else {
             delete snapshot.additionalInfo;
+        }
+
+        if (this.explanationTextarea) {
+            const explanationText = String(this.explanationTextarea.value || "").trim();
+            if (explanationText) {
+                snapshot.explanation = explanationText;
+            } else {
+                delete snapshot.explanation;
+            }
         }
 
         return snapshot;
@@ -4306,6 +4325,11 @@ class ClickEditor extends BaseEditor {
         }
         this.initAdditionalInfoToggle();
         this.renderAdditionalInfo();
+        if (this.explanationTextarea) {
+            const savedExplanation = this.task.task_data?.content?.explanation;
+            this.explanationTextarea.value = typeof savedExplanation === "string" ? savedExplanation : "";
+        }
+        this.initExplanationToggle();
 
         const imageRef = this.task.task_data?.content?.image;
         const imageSrc = this.resolveEditorImagePreviewSrc(imageRef);
@@ -4443,6 +4467,22 @@ class ClickEditor extends BaseEditor {
         }
         if (this.additionalTextArea) {
             this.additionalTextArea.addEventListener("input", (event) => this.handleAdditionalTextInput(event));
+        }
+        if (this.explanationTextarea) {
+            this.explanationTextarea.addEventListener("input", () => {
+                if (this.task?.task_data) {
+                    if (!this.task.task_data.content) {
+                        this.task.task_data.content = {};
+                    }
+                    const nextExplanation = String(this.explanationTextarea.value || "").trim();
+                    if (nextExplanation) {
+                        this.task.task_data.content.explanation = nextExplanation;
+                    } else {
+                        delete this.task.task_data.content.explanation;
+                    }
+                }
+                this.markUnsaved();
+            });
         }
         if (this.additionalAddImageBtn) {
             this.additionalAddImageBtn.addEventListener("click", () => this.handleAdditionalAddImage());
@@ -4590,6 +4630,30 @@ class ClickEditor extends BaseEditor {
             this.additionalInfoToggleInitialized = true;
         }
         this.updateAdditionalInfoToggleUi();
+    }
+
+    updateExplanationToggleUi() {
+        if (this.explanationContent) {
+            this.explanationContent.classList.toggle("hidden", !this.explanationSectionOpen);
+        }
+        if (this.explanationToggleIcon) {
+            this.explanationToggleIcon.textContent = this.explanationSectionOpen ? "expand_less" : "expand_more";
+        }
+        if (this.explanationToggleBtn) {
+            this.explanationToggleBtn.setAttribute("aria-expanded", this.explanationSectionOpen ? "true" : "false");
+        }
+    }
+
+    initExplanationToggle() {
+        if (!this.explanationToggleBtn || !this.explanationContent) return;
+        if (!this.explanationToggleInitialized) {
+            this.explanationToggleBtn.addEventListener("click", () => {
+                this.explanationSectionOpen = !this.explanationSectionOpen;
+                this.updateExplanationToggleUi();
+            });
+            this.explanationToggleInitialized = true;
+        }
+        this.updateExplanationToggleUi();
     }
 
     loadLabelDisplayMode() {
@@ -7013,6 +7077,14 @@ class ClickEditor extends BaseEditor {
         } else {
             delete this.task.task_data.content.additionalInfo;
         }
+        if (this.explanationTextarea) {
+            const explanationText = String(this.explanationTextarea.value || "").trim();
+            if (explanationText) {
+                this.task.task_data.content.explanation = explanationText;
+            } else {
+                delete this.task.task_data.content.explanation;
+            }
+        }
 
         const moduleId = this.moduleId || this.task.task_data?.meta?.module || this.task.metadata?.module;
         const topicId = this.topicId || this.task.task_data?.meta?.topic || this.task.metadata?.topic;
@@ -7091,7 +7163,8 @@ class ClickEditor extends BaseEditor {
         const image = JSON.stringify(this.serializeImageReference(this.task.task_data?.content?.image) || null);
         const annotationsHash = JSON.stringify(this.annotations);
         const additionalHash = JSON.stringify(this.serializeAdditionalInfo());
-        return `${prompt}|${choicePrompt}|${required}|${image}|${annotationsHash}|${additionalHash}`;
+        const explanation = this.explanationTextarea ? this.explanationTextarea.value.trim() : "";
+        return `${prompt}|${choicePrompt}|${required}|${image}|${annotationsHash}|${additionalHash}|${explanation}`;
     }
 
     handlePotentialChange(previousSnapshot, options = {}) {

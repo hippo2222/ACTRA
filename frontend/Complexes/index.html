@@ -391,6 +391,32 @@
           </div>
         </div>
 
+        <dialog id="parts-plan-dialog" class="cx-parts-modal" aria-labelledby="parts-plan-title" closedby="any">
+          <div class="cx-parts-modal__header">
+            <div class="cx-parts-modal__title-group">
+              <span class="material-symbols-outlined cx-parts-modal__icon" aria-hidden="true">view_agenda</span>
+              <div class="cx-parts-modal__headings">
+                <h2 id="parts-plan-title" class="cx-parts-modal__title" data-i18n="complexes.parts_plan_title">План частей</h2>
+                <p id="parts-plan-subtitle" class="cx-parts-modal__subtitle"></p>
+              </div>
+            </div>
+            <button type="button" id="parts-plan-close-btn" class="cx-parts-modal__close" aria-label="Закрыть" data-i18n-aria="complexes.parts_plan_close">
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+          </div>
+          <div id="parts-plan-body" class="cx-parts-modal__body"></div>
+          <div class="cx-parts-modal__footer">
+            <button type="button" id="parts-plan-reset-btn" class="cx-parts-modal__ghost-btn">
+              <span class="material-symbols-outlined" aria-hidden="true">restart_alt</span>
+              <span data-i18n="complexes.parts_plan_reset">Сбросить на авто</span>
+            </button>
+            <div class="cx-parts-modal__footer-actions">
+              <button type="button" id="parts-plan-cancel-btn" class="btn-secondary cx-parts-modal__btn" data-i18n="complexes.btn_cancel">Отмена</button>
+              <button type="button" id="parts-plan-save-btn" class="btn-primary cx-parts-modal__btn" data-i18n="complexes.parts_plan_save">Сохранить план</button>
+            </div>
+          </div>
+        </dialog>
+
         <script src="../assets/NotificationUI.js"></script>
 <script src="/assets/PageBoot.js"></script>
 <script src="../assets/PremiumPromoModal.js"></script>

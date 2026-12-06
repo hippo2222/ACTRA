@@ -484,6 +484,54 @@ class SessionAPI:
             }
         return result_payload
 
+    def get_stage_parts_plan(
+        self,
+        complex_id: str,
+        user_id: Optional[str] = None,
+        *,
+        stage: Optional[int] = None,
+        progress_snapshot: Any = None,
+        override_preferences: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Построить спойлер-безопасный план частей ступени комплекса без старта сессии."""
+        resolved_user_id = self._resolve_runtime_user_id(user_id)
+        if not resolved_user_id:
+            return {
+                "ok": False,
+                "error": "user_id_required",
+                "complex_id": complex_id,
+            }
+
+        try:
+            if not self._ensure_runtime_complex_available(complex_id, resolved_user_id):
+                return {
+                    "ok": False,
+                    "error": "complex_not_found",
+                    "complex_id": complex_id,
+                }
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "error": str(exc),
+                "complex_id": complex_id,
+            }
+
+        complex_obj = self._session_manager.complex_service.get_complex(complex_id)
+        if not complex_obj:
+            return {
+                "ok": False,
+                "error": "complex_not_found",
+                "complex_id": complex_id,
+            }
+
+        plan = self._session_manager.build_stage_parts_plan(
+            complex_obj,
+            stage=stage,
+            progress_snapshot=progress_snapshot,
+            override_preferences=override_preferences,
+        )
+        return {"ok": True, "plan": plan}
+
     @_hosted_controller_serialized
     def start_custom_session(self, task_refs: List[str], user_id: Optional[str] = None) -> Dict[str, Any]:
         """Запустить кастомную сессию с заданным списком task_ref (для daily_mix).

@@ -19,7 +19,7 @@ import os
 import tempfile
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from flask import Blueprint, jsonify, request
 
@@ -636,6 +636,170 @@ def start_complex_session(complex_id: str) -> Any:
 
     status = 200 if data.get("ok") else 400
     return jsonify(data), status
+
+
+def _parse_parts_plan_preferences_from_request(
+    raw_mode: Any,
+    raw_target_minutes: Any,
+    raw_target_parts: Any,
+    raw_chunk_counts: Any,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Разобрать и провалидировать параметры режима разбиения на части."""
+    if raw_mode is None and raw_target_minutes is None and raw_target_parts is None and raw_chunk_counts is None:
+        return None, None
+    mode = str(raw_mode or "auto").strip().lower()
+    if mode not in ("auto", "minutes", "parts", "custom"):
+        return None, "invalid_parts_plan_mode"
+    if mode == "auto":
+        return {"mode": "auto"}, None
+    if mode == "minutes":
+        if isinstance(raw_target_minutes, bool):
+            return None, "invalid_target_minutes"
+        try:
+            mins = int(round(float(raw_target_minutes)))
+        except (TypeError, ValueError):
+            return None, "invalid_target_minutes"
+        if mins < 5 or mins > 120:
+            return None, "invalid_target_minutes"
+        return {"mode": "minutes", "target_minutes": mins}, None
+    if mode == "parts":
+        if isinstance(raw_target_parts, bool):
+            return None, "invalid_target_parts"
+        if isinstance(raw_target_parts, str) and raw_target_parts.strip().lower() == "all":
+            return {"mode": "parts", "target_parts": 1}, None
+        try:
+            cnt = int(raw_target_parts)
+        except (TypeError, ValueError):
+            return None, "invalid_target_parts"
+        if cnt < 1 or cnt > 100:
+            return None, "invalid_target_parts"
+        return {"mode": "parts", "target_parts": cnt}, None
+    # mode == "custom"
+    if isinstance(raw_chunk_counts, str):
+        parts_str = [p.strip() for p in raw_chunk_counts.split(",") if p.strip()]
+        raw_list: Any = parts_str
+    else:
+        raw_list = raw_chunk_counts
+    if not isinstance(raw_list, list) or not raw_list:
+        return None, "invalid_chunk_counts"
+    parsed_counts: List[int] = []
+    for item in raw_list:
+        if isinstance(item, bool):
+            return None, "invalid_chunk_counts"
+        try:
+            val = int(item)
+        except (TypeError, ValueError):
+            return None, "invalid_chunk_counts"
+        if val < 1:
+            return None, "invalid_chunk_counts"
+        parsed_counts.append(val)
+    return {"mode": "custom", "chunk_counts": parsed_counts}, None
+
+
+@quick_access_bp.route(
+    "/api/complexes/<string:complex_id>/parts-plan",
+    methods=["GET", "POST"],
+    endpoint="complex_parts_plan",
+)
+def complex_parts_plan(complex_id: str) -> Any:
+    ctx = get_ctx()
+    session_api = ctx.session_api
+    payload = request.get_json(silent=True) or {} if request.method == "POST" else {}
+    user_id = _resolve_effective_user_id(
+        payload.get("user_id") if request.method == "POST" else request.args.get("user_id")
+    )
+
+    if request.method == "POST" and user_id == "guest":
+        return jsonify({"ok": False, "error": "guest_cannot_save_parts_plan"}), 403
+
+    try:
+        _assert_complex_start_not_archived(ctx, user_id, complex_id)
+    except PremiumArchivedContentError as exc:
+        return _premium_archive_response(exc)
+    linked_unavailable_response = _linked_complex_start_unavailable(ctx, user_id, complex_id)
+    if linked_unavailable_response is not None:
+        return linked_unavailable_response
+
+    raw_stage = payload.get("stage") if request.method == "POST" else request.args.get("stage")
+    requested_stage: Optional[int] = None
+    if raw_stage is not None and str(raw_stage).strip() != "":
+        try:
+            requested_stage = int(raw_stage)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "invalid_stage"}), 400
+        if requested_stage not in (1, 2, 3):
+            return jsonify({"ok": False, "error": "invalid_stage"}), 400
+
+    if request.method == "POST":
+        override_prefs, prefs_err = _parse_parts_plan_preferences_from_request(
+            payload.get("mode", "auto"),
+            payload.get("target_minutes"),
+            payload.get("target_parts"),
+            payload.get("chunk_counts"),
+        )
+    else:
+        override_prefs, prefs_err = _parse_parts_plan_preferences_from_request(
+            request.args.get("mode"),
+            request.args.get("target_minutes"),
+            request.args.get("target_parts"),
+            request.args.get("chunk_counts"),
+        )
+    if prefs_err is not None:
+        return jsonify({"ok": False, "error": prefs_err}), 400
+
+    calendar_service = get_extra("calendar_service")
+    progress_snapshot = (
+        calendar_service.get_complex_progress(complex_id)
+        if calendar_service is not None and hasattr(calendar_service, "get_complex_progress")
+        else None
+    )
+
+    try:
+        result = session_api.get_stage_parts_plan(
+            complex_id=complex_id,
+            user_id=user_id,
+            stage=requested_stage,
+            progress_snapshot=progress_snapshot,
+            override_preferences=override_prefs,
+        )
+    except Exception as exc:
+        degraded_response = _maybe_hosted_shadow_write_error_response(exc)
+        if degraded_response is not None:
+            return degraded_response
+        logger.exception("[HTTP] Failed to build parts plan for complex %s: %s", complex_id, exc)
+        return jsonify({"ok": False, "error": "parts_plan_failed"}), 500
+
+    if not result.get("ok"):
+        err_code = result.get("error") or "parts_plan_failed"
+        status_code = 404 if err_code == "complex_not_found" else 400
+        return jsonify(result), status_code
+
+    plan = result.get("plan") or {}
+    if request.method == "POST":
+        if (
+            override_prefs
+            and override_prefs.get("mode") == "custom"
+            and plan.get("custom_fallback")
+        ):
+            return jsonify({"ok": False, "error": "invalid_chunk_counts_sum"}), 400
+        if calendar_service is not None and hasattr(calendar_service, "save_sprint_preferences"):
+            try:
+                calendar_service.save_sprint_preferences(
+                    complex_id,
+                    plan.get("preferences") or {"mode": "auto"},
+                    stage=plan.get("stage"),
+                    sprint_total_estimate=plan.get("sprint_total"),
+                )
+            except Exception as exc:
+                degraded_response = _maybe_hosted_shadow_write_error_response(exc)
+                if degraded_response is not None:
+                    return degraded_response
+                logger.exception("[HTTP] Failed to save parts plan for complex %s: %s", complex_id, exc)
+                return jsonify({"ok": False, "error": "parts_plan_save_failed"}), 500
+        plan["saved_preferences"] = dict(plan.get("preferences") or {"mode": "auto"})
+        return jsonify({"ok": True, "saved": True, "plan": plan}), 200
+
+    return jsonify({"ok": True, "plan": plan}), 200
 
 
 @quick_access_bp.route("/api/ui/quick-access", methods=["GET"])

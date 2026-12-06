@@ -4044,6 +4044,7 @@
       state.sideColumnEl.style.overflow = "hidden";
       state.sideColumnEl.classList.remove("lg:overflow-y-auto");
       state.sideColumnEl.classList.add("lg:overflow-hidden", "flex", "flex-col");
+      state.sideColumnEl.querySelectorAll('[data-clickui="explanation"]').forEach((el) => el.remove());
       const userActionsSection = state.sideColumnEl.querySelector('[data-clickui="user-actions-section"], [data-clickui="user-actions-panel"]');
       if (userActionsSection) {
         userActionsSection.classList.remove("hidden");
@@ -4839,11 +4840,11 @@
     // 3. Targets List Section (Pinned inner scroll container)
     let listSection = targetsPanel.querySelector('[data-clickui="targets-list-section"]');
     if (!listSection) {
-      listSection = _createEl("div", "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 pb-8 relative", "");
+      listSection = _createEl("div", "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 relative", "");
       listSection.setAttribute("data-clickui", "targets-list-section");
       targetsPanel.appendChild(listSection);
     } else {
-      listSection.className = "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 pb-8 relative";
+      listSection.className = "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 relative";
     }
     state.targetsListSectionEl = listSection;
     listSection.innerHTML = "";
@@ -4874,7 +4875,7 @@
     requestAnimationFrame(updateScrollMask);
     setTimeout(updateScrollMask, 60);
 
-    const list = _createEl("div", "result-registry-list flex flex-col gap-2.5 pb-4", "");
+    const list = _createEl("div", "result-registry-list flex flex-col gap-2.5 pb-0.5", "");
     list.setAttribute("data-clickui", "targets-list");
     listSection.appendChild(list);
 
@@ -6993,6 +6994,11 @@
     // Connected Hover
     _setupReviewHoverEffects(section);
 
+    state.reviewHost.classList.remove("hidden");
+    state.reviewHost.appendChild(section);
+    state.reviewComparisonEl = section;
+    _setupResultRegistryInSidebar(result);
+
     const explanationCandidates = [
       result && result.explanation,
       details && details.explanation,
@@ -7002,21 +7008,40 @@
     ];
     const explanationText = explanationCandidates.find((c) => typeof c === "string" && c.trim());
     if (explanationText) {
-      const expCard = _createEl("div", "rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-3.5", "");
+      const hasSidebar = Boolean(state.sideColumnEl);
+      const expCard = _createEl(
+        "div",
+        hasSidebar
+          ? "shrink-0 max-h-48 overflow-y-auto rounded-2xl border border-border-subtle bg-surface-1 p-3.5 shadow-sm dark:border-border-strong"
+          : "shrink-0 max-h-48 overflow-y-auto rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-3.5",
+        ""
+      );
       expCard.setAttribute("data-clickui", "explanation");
-      const expHead = _createEl("div", "flex items-center gap-2 mb-1 text-xs font-semibold text-text-secondary dark:text-text-muted", "");
+      const expHead = _createEl("div", "flex items-center gap-2 mb-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted", "");
       expHead.appendChild(_createEl("span", "material-symbols-outlined text-[18px] text-primary", "lightbulb"));
-      expHead.appendChild(_createEl("span", "", wt("clickui.explanation_title", "Пояснение")));
+      const expTitle = _createEl("span", "", wt("clickui.explanation_title", "Пояснение"));
+      expTitle.setAttribute("data-i18n", "clickui.explanation_title");
+      expHead.appendChild(expTitle);
       const expBody = _createEl("div", "text-sm text-text-main dark:text-text-on-dark leading-relaxed whitespace-pre-wrap", explanationText.trim());
       expCard.appendChild(expHead);
       expCard.appendChild(expBody);
-      section.appendChild(expCard);
+      if (hasSidebar) {
+        // Allow sideColumn to scroll cleanly when explanation card is present so targetsPanel never clips text on 1280x720
+        state.sideColumnEl.style.overflow = "auto";
+        state.sideColumnEl.classList.remove("lg:overflow-hidden");
+        state.sideColumnEl.classList.add("lg:overflow-y-auto");
+        const targetsPanel = state.sideColumnEl.querySelector('[data-clickui="targets-panel"]');
+        if (targetsPanel) {
+          targetsPanel.classList.add("shrink-0");
+          targetsPanel.classList.remove("max-h-full");
+          targetsPanel.insertAdjacentElement("afterend", expCard);
+        } else {
+          state.sideColumnEl.prepend(expCard);
+        }
+      } else {
+        section.appendChild(expCard);
+      }
     }
-
-    state.reviewHost.classList.remove("hidden");
-    state.reviewHost.appendChild(section);
-    state.reviewComparisonEl = section;
-    _setupResultRegistryInSidebar(result);
 
     const imgsToDecode = [
       typeof imgUser !== "undefined" ? imgUser : null,

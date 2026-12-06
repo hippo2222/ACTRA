@@ -169,6 +169,7 @@ class AdaptiveSessionManager:
             if not isinstance(content, dict):
                 content = {}
 
+            task_meta_block = task_json.get("meta") if isinstance(task_json.get("meta"), dict) else {}
             resolved_metadata = {
                 "type": (
                     meta_section.get("type")
@@ -182,6 +183,12 @@ class AdaptiveSessionManager:
                     or content.get("subtype")
                 ),
                 "mode": content.get("mode"),
+                "name": (
+                    meta_section.get("name")
+                    or task_meta_block.get("name")
+                    or task_json.get("name")
+                    or task_id
+                ),
             }
 
             # Убираем None значений
@@ -2640,6 +2647,7 @@ class AdaptiveSessionManager:
         max_stage = int(tier_profile.get("max_stage") or 3)
         natural_participates: Dict[str, Optional[int]] = {}
         task_max_levels: Dict[str, int] = {}
+        task_levels_map: Dict[str, List[int]] = {}
         is_ed_map: Dict[str, bool] = {}
 
         for task_ref in valid_tasks:
@@ -2650,6 +2658,7 @@ class AdaptiveSessionManager:
             levels = self._normalize_iteration_level_list(
                 self.difficulty_manager.get_available_levels(task_type, task_ref)
             )
+            task_levels_map[task_ref] = list(levels)
             t_max = max(levels) if levels else 1
             task_max_levels[task_ref] = t_max
             if is_ed:
@@ -2658,12 +2667,11 @@ class AdaptiveSessionManager:
                 else:
                     natural_participates[task_ref] = None
             else:
-                if levels and stage in levels:
-                    natural_participates[task_ref] = stage
-                elif not levels and stage == 1:
-                    natural_participates[task_ref] = 1
+                if levels:
+                    eligible_levels = [lvl for lvl in levels if lvl <= stage]
+                    natural_participates[task_ref] = max(eligible_levels) if eligible_levels else None
                 else:
-                    natural_participates[task_ref] = None
+                    natural_participates[task_ref] = 1
 
         active_chain_indices = {
             ref_to_chain_idx[r]
@@ -2675,8 +2683,13 @@ class AdaptiveSessionManager:
         for task_ref in valid_tasks:
             difficulty = natural_participates.get(task_ref)
             if difficulty is None and ref_to_chain_idx.get(task_ref) in active_chain_indices:
-                # Chain-sibling preservation: связка остаётся неделимой даже на L3
-                difficulty = task_max_levels[task_ref]
+                # Chain-sibling preservation: связка остаётся неделимой на любой ступени
+                sibling_levels = task_levels_map.get(task_ref) or []
+                difficulty = (
+                    self._normalize_level_for_available(stage, sibling_levels)
+                    if sibling_levels
+                    else task_max_levels[task_ref]
+                )
             if difficulty is None:
                 continue
 
@@ -2709,13 +2722,177 @@ class AdaptiveSessionManager:
             max_same_type_run=max_run,
         )
 
+    @staticmethod
+    def normalize_sprint_preferences(raw: Any) -> Dict[str, Any]:
+        """Нормализовать пользовательские настройки разбиения ступени на части."""
+        if not isinstance(raw, dict):
+            return {"mode": "auto"}
+        mode = str(raw.get("mode") or "auto").strip().lower()
+        if mode not in ("auto", "minutes", "parts", "custom"):
+            return {"mode": "auto"}
+        if mode == "auto":
+            return {"mode": "auto"}
+        if mode == "minutes":
+            try:
+                target_minutes = int(round(float(raw.get("target_minutes"))))
+            except (TypeError, ValueError):
+                return {"mode": "auto"}
+            target_minutes = max(5, min(120, target_minutes))
+            return {"mode": "minutes", "target_minutes": target_minutes}
+        if mode == "parts":
+            try:
+                target_parts = int(raw.get("target_parts"))
+            except (TypeError, ValueError):
+                return {"mode": "auto"}
+            target_parts = max(1, min(100, target_parts))
+            return {"mode": "parts", "target_parts": target_parts}
+        # mode == "custom"
+        raw_counts = raw.get("chunk_counts")
+        if not isinstance(raw_counts, list) or not raw_counts:
+            return {"mode": "auto"}
+        cleaned_counts: List[int] = []
+        for item in raw_counts:
+            if isinstance(item, bool):
+                return {"mode": "auto"}
+            try:
+                val = int(item)
+            except (TypeError, ValueError):
+                return {"mode": "auto"}
+            if val < 1:
+                return {"mode": "auto"}
+            cleaned_counts.append(val)
+        return {"mode": "custom", "chunk_counts": cleaned_counts}
+
+    @staticmethod
+    def _partition_chunks_balanced(
+        chunk_mins: List[float],
+        target_parts: int,
+    ) -> List[Tuple[int, int]]:
+        """Разбить последовательность чанков на target_parts смежных сбалансированных частей."""
+        n = len(chunk_mins)
+        if n == 0:
+            return []
+        k = max(1, min(n, int(target_parts)))
+        if k == 1:
+            return [(0, n)]
+        if k == n:
+            return [(i, i + 1) for i in range(n)]
+
+        bounds: List[Tuple[int, int]] = []
+        cursor = 0
+        for part_idx in range(k):
+            parts_left = k - part_idx
+            if parts_left == 1:
+                bounds.append((cursor, n))
+                break
+            max_end = n - (parts_left - 1)
+            rem_total = sum(chunk_mins[cursor:])
+            target = rem_total / parts_left
+            acc = chunk_mins[cursor]
+            end_idx = cursor + 1
+            while end_idx < max_end:
+                after_acc = acc + chunk_mins[end_idx]
+                if acc >= target:
+                    break
+                if abs(after_acc - target) > abs(acc - target):
+                    break
+                acc = after_acc
+                end_idx += 1
+            bounds.append((cursor, end_idx))
+            cursor = end_idx
+        return bounds
+
+    def slice_chunks_into_sprints(
+        self,
+        remaining_chunks: List[List[QueuedTask]],
+        *,
+        sprint_preferences: Optional[Dict[str, Any]] = None,
+    ) -> List[List[List[QueuedTask]]]:
+        """Разбить оставшиеся чанки ступени на упорядоченный список частей (спринтов)."""
+        if not remaining_chunks:
+            return []
+
+        prefs = self.normalize_sprint_preferences(sprint_preferences)
+        mode = prefs["mode"]
+        chunk_mins = [
+            sum(float(getattr(t, "estimated_minutes", None) or self._estimate_queued_task_minutes(t)) for t in ch)
+            for ch in remaining_chunks
+        ]
+        n = len(remaining_chunks)
+
+        if mode == "custom":
+            counts = prefs.get("chunk_counts") or []
+            if counts and sum(counts) == n and all(c >= 1 for c in counts):
+                parts: List[List[List[QueuedTask]]] = []
+                cursor = 0
+                for cnt in counts:
+                    parts.append(list(remaining_chunks[cursor : cursor + cnt]))
+                    cursor += cnt
+                return parts
+            # Fallback to auto when chunk count has changed (e.g. edited complex or completed sprint)
+            mode = "auto"
+
+        if mode == "parts":
+            bounds = self._partition_chunks_balanced(chunk_mins, prefs["target_parts"])
+            return [list(remaining_chunks[s:e]) for s, e in bounds]
+
+        if mode == "minutes":
+            target_min = float(prefs["target_minutes"])
+            rem_total = sum(chunk_mins)
+            if n <= 1 or rem_total <= target_min * 1.25:
+                return [list(remaining_chunks)]
+            k = min(n, max(2, int(round(rem_total / target_min))))
+            bounds = self._partition_chunks_balanced(chunk_mins, k)
+            return [list(remaining_chunks[s:e]) for s, e in bounds]
+
+        # mode == "auto": классическая эвристика (>= 30 мин -> части >= 15 мин)
+        def _take_first_slice(start_idx: int) -> Tuple[int, float]:
+            rem_total = sum(chunk_mins[start_idx:])
+            rem_count = len(chunk_mins) - start_idx
+            if rem_total < 30.0 or rem_count <= 1:
+                return len(chunk_mins), rem_total
+
+            k = max(1, int(rem_total // 15.0))
+            if k <= 1:
+                return len(chunk_mins), rem_total
+
+            target = rem_total / k
+            acc = chunk_mins[start_idx]
+            idx = start_idx + 1
+            while idx < len(chunk_mins):
+                after_acc = acc + chunk_mins[idx]
+                tail_after = rem_total - after_acc
+                if tail_after < 15.0:
+                    if acc >= 15.0:
+                        break
+                    return len(chunk_mins), rem_total
+                if acc >= target:
+                    break
+                if acc >= 15.0 and abs(after_acc - target) > abs(acc - target):
+                    break
+                acc = after_acc
+                idx += 1
+            return idx, acc
+
+        parts_auto: List[List[List[QueuedTask]]] = []
+        cursor = 0
+        while cursor < n:
+            next_end, _ = _take_first_slice(cursor)
+            if next_end <= cursor:
+                parts_auto.append(list(remaining_chunks[cursor:]))
+                break
+            parts_auto.append(list(remaining_chunks[cursor:next_end]))
+            cursor = next_end
+        return parts_auto
+
     def _slice_next_sprint_chunks(
         self,
         remaining_chunks: List[List[QueuedTask]],
         *,
         parts_count: Optional[Any] = None,
+        sprint_preferences: Optional[Dict[str, Any]] = None,
     ) -> Tuple[List[List[QueuedTask]], int]:
-        """Разделить крупные комплексы (>= 30 мин) на сбалансированные Части >= 15 мин.
+        """Выбрать чанки для следующего захода с учётом пользовательского плана и ``parts_count``.
 
         Если передан ``parts_count``:
         - ``None`` / ``1``: вернуть 1 следующую часть (по умолчанию).
@@ -2739,64 +2916,212 @@ class AdaptiveSessionManager:
         if take_all:
             return list(remaining_chunks), 1
 
-        chunk_mins = [
-            sum(float(getattr(t, "estimated_minutes", None) or self._estimate_queued_task_minutes(t)) for t in ch)
-            for ch in remaining_chunks
+        planned_parts = self.slice_chunks_into_sprints(
+            remaining_chunks,
+            sprint_preferences=sprint_preferences,
+        )
+        if not planned_parts:
+            return list(remaining_chunks), 1
+
+        take_n = min(len(planned_parts), requested_parts)
+        sprint_chunks: List[List[QueuedTask]] = []
+        for part in planned_parts[:take_n]:
+            sprint_chunks.extend(part)
+        total_sprints_rem = 1 + max(0, len(planned_parts) - take_n)
+        return sprint_chunks, total_sprints_rem
+
+    def build_stage_parts_plan(
+        self,
+        complex_obj: Complex,
+        *,
+        stage: Optional[int] = None,
+        progress_snapshot: Any = None,
+        override_preferences: Optional[Dict[str, Any]] = None,
+        now: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        """Сформировать спойлер-безопасный план разбиения ступени на части для предпросмотра/настройки."""
+        tier_profile = self.get_complex_tier_profile(complex_obj)
+        max_stage = max(1, int(tier_profile.get("max_stage") or 1))
+
+        active_plan = None
+        saved_prefs: Dict[str, Any] = {}
+        unlocked_tier = 0
+        snap_stage = None
+        if progress_snapshot is not None:
+            if isinstance(progress_snapshot, dict):
+                active_plan = progress_snapshot.get("active_stage_plan")
+                saved_prefs = dict(progress_snapshot.get("sprint_preferences") or {})
+                unlocked_tier = int(progress_snapshot.get("unlocked_tier") or 0)
+                snap_stage = progress_snapshot.get("current_stage")
+            else:
+                active_plan = getattr(progress_snapshot, "active_stage_plan", None)
+                saved_prefs = dict(getattr(progress_snapshot, "sprint_preferences", None) or {})
+                unlocked_tier = int(getattr(progress_snapshot, "unlocked_tier", 0) or 0)
+                snap_stage = getattr(progress_snapshot, "current_stage", None)
+
+        if stage is not None:
+            eff_stage = max(1, min(max_stage, int(stage)))
+        elif isinstance(active_plan, dict) and active_plan.get("stage"):
+            eff_stage = max(1, min(max_stage, int(active_plan.get("stage") or 1)))
+        elif unlocked_tier > 0:
+            eff_stage = max(1, min(max_stage, unlocked_tier + 1))
+        elif snap_stage is not None:
+            eff_stage = max(1, min(max_stage, int(snap_stage or 1)))
+        else:
+            eff_stage = 1
+
+        preview_session = ComplexSession(
+            id=f"preview_{complex_obj.id}_{eff_stage}",
+            complex_id=complex_obj.id,
+            user_id="preview",
+            start_time=now or datetime.utcnow(),
+            version=1,
+            iteration=eff_stage,
+            session_mode="stage",
+            target_stage=eff_stage,
+            max_iterations=eff_stage,
+            tier_profile=tier_profile,
+        )
+        all_stage_chunks = self._build_stage_chunks(preview_session, complex_obj, eff_stage, tier_profile)
+        all_item_keys = [
+            self._queued_task_item_key(t)
+            for ch in all_stage_chunks
+            for t in ch
         ]
 
-        def _take_first_slice(start_idx: int) -> Tuple[int, float]:
-            rem_total = sum(chunk_mins[start_idx:])
-            rem_count = len(chunk_mins) - start_idx
-            if rem_total < 30.0 or rem_count <= 1:
-                return len(chunk_mins), rem_total
+        completed_keys: set = set()
+        remaining_chunks = list(all_stage_chunks)
+        sprints_done = 0
+        if isinstance(active_plan, dict) and int(active_plan.get("stage") or 0) == eff_stage:
+            raw_done = set(str(k) for k in (active_plan.get("completed_item_keys") or []) if k)
+            filtered_chunks: List[List[QueuedTask]] = []
+            for ch in all_stage_chunks:
+                uncompleted = [t for t in ch if self._queued_task_item_key(t) not in raw_done]
+                if uncompleted:
+                    filtered_chunks.append(uncompleted)
+            if filtered_chunks:
+                completed_keys = raw_done & set(all_item_keys)
+                remaining_chunks = filtered_chunks
+                sprints_done = max(0, int(active_plan.get("sprints_completed") or 0))
 
-            k = max(1, int(rem_total // 15.0))
-            if k <= 1:
-                return len(chunk_mins), rem_total
+        raw_prefs = override_preferences if override_preferences is not None else saved_prefs
+        effective_prefs = self.normalize_sprint_preferences(raw_prefs)
+        # Check if custom chunk_counts actually matched remaining_chunks; if stale, reflect fallback
+        custom_fallback = False
+        if effective_prefs["mode"] == "custom":
+            counts = effective_prefs.get("chunk_counts") or []
+            if sum(counts) != len(remaining_chunks):
+                custom_fallback = True
+                effective_prefs = {"mode": "auto"}
 
-            target = rem_total / k
-            acc = chunk_mins[start_idx]
-            idx = start_idx + 1
-            while idx < len(chunk_mins):
-                after_acc = acc + chunk_mins[idx]
-                tail_after = rem_total - after_acc
-                if tail_after < 15.0:
-                    if acc >= 15.0:
-                        break
-                    # Невозможен сплит с хвостом >= 15 мин — объединяем остаток целиком
-                    return len(chunk_mins), rem_total
-                if acc >= target:
-                    break
-                if acc >= 15.0 and abs(after_acc - target) > abs(acc - target):
-                    break
-                acc = after_acc
-                idx += 1
-            return idx, acc
+        planned_parts = self.slice_chunks_into_sprints(
+            remaining_chunks,
+            sprint_preferences=effective_prefs,
+        )
 
-        # Выбираем requested_parts последовательных частей
-        cursor = 0
-        taken_parts = 0
-        while cursor < len(remaining_chunks) and taken_parts < requested_parts:
-            next_end, _ = _take_first_slice(cursor)
-            taken_parts += 1
-            if next_end <= cursor:
-                cursor = len(remaining_chunks)
-                break
-            cursor = next_end
+        def _canonical_task_type(qt: QueuedTask) -> str:
+            meta = self._load_task_metadata(qt.task_ref)
+            if self._is_error_detection_metadata(meta):
+                return "error_detection"
+            raw_type = str(meta.get("type") or self._get_task_type(qt.task_ref) or "task").strip().lower()
+            return raw_type or "task"
 
-        sprint_chunks = list(remaining_chunks[:cursor])
+        def _task_spoiler_title(qt: QueuedTask) -> str:
+            meta = self._load_task_metadata(qt.task_ref)
+            name = str(meta.get("name") or "").strip()
+            if not name:
+                _, _, tid = self._split_task_ref(qt.task_ref)
+                name = tid or qt.task_ref
+            if getattr(qt, "question_index", None) is not None:
+                return f"{name} (#{int(qt.question_index) + 1})"
+            return name
 
-        # Считаем, сколько запусков осталось всего (текущий объединённый запуск + оставшиеся части)
-        total_sprints_rem = 1
-        tail_cursor = cursor
-        while tail_cursor < len(remaining_chunks):
-            next_end, _ = _take_first_slice(tail_cursor)
-            total_sprints_rem += 1
-            if next_end <= tail_cursor:
-                break
-            tail_cursor = next_end
+        parts_payload: List[Dict[str, Any]] = []
+        global_chunk_idx = 0
+        total_remaining_minutes = 0.0
+        for up_idx, part_chunks in enumerate(planned_parts):
+            part_type_counts: Dict[str, int] = {}
+            part_chain_count = 0
+            part_items = 0
+            part_minutes = 0.0
+            chunks_payload: List[Dict[str, Any]] = []
+            for ch in part_chunks:
+                ch_minutes = sum(
+                    float(getattr(t, "estimated_minutes", None) or self._estimate_queued_task_minutes(t))
+                    for t in ch
+                )
+                ch_types: List[str] = []
+                ch_titles: List[str] = []
+                for t in ch:
+                    t_type = _canonical_task_type(t)
+                    part_type_counts[t_type] = part_type_counts.get(t_type, 0) + 1
+                    ch_types.append(t_type)
+                    ch_titles.append(_task_spoiler_title(t))
+                is_chain = len(ch) > 1
+                if is_chain:
+                    part_chain_count += 1
+                part_items += len(ch)
+                part_minutes += ch_minutes
+                chunks_payload.append(
+                    {
+                        "chunk_index": global_chunk_idx,
+                        "is_chain": is_chain,
+                        "item_count": len(ch),
+                        "estimated_minutes": round(ch_minutes, 1),
+                        "types": ch_types,
+                        "spoiler_titles": ch_titles,
+                    }
+                )
+                global_chunk_idx += 1
 
-        return sprint_chunks, total_sprints_rem
+            total_remaining_minutes += part_minutes
+            parts_payload.append(
+                {
+                    "part_index": sprints_done + up_idx + 1,
+                    "upcoming_index": up_idx,
+                    "status": "next" if up_idx == 0 else "upcoming",
+                    "chunk_count": len(part_chunks),
+                    "item_count": part_items,
+                    "estimated_minutes": round(part_minutes, 1),
+                    "type_counts": part_type_counts,
+                    "chain_count": part_chain_count,
+                    "chunks": chunks_payload,
+                }
+            )
+
+        total_stage_minutes = round(
+            sum(
+                float(getattr(t, "estimated_minutes", None) or self._estimate_queued_task_minutes(t))
+                for ch in all_stage_chunks
+                for t in ch
+            ),
+            1,
+        )
+        chunk_counts = [len(part_chunks) for part_chunks in planned_parts]
+
+        return {
+            "complex_id": complex_obj.id,
+            "complex_name": getattr(complex_obj, "name", "") or complex_obj.id,
+            "stage": eff_stage,
+            "max_stage": max_stage,
+            "stage_options": list(range(1, max_stage + 1)),
+            "unlocked_tier": unlocked_tier,
+            "preferences": effective_prefs,
+            "saved_preferences": self.normalize_sprint_preferences(saved_prefs),
+            "custom_fallback": custom_fallback,
+            "total_items": len(all_item_keys),
+            "completed_items": len(completed_keys),
+            "remaining_items": sum(len(ch) for ch in remaining_chunks),
+            "remaining_chunks": len(remaining_chunks),
+            "can_split": len(remaining_chunks) > 1,
+            "total_minutes": total_stage_minutes,
+            "remaining_minutes": round(total_remaining_minutes, 1),
+            "sprints_completed": sprints_done,
+            "upcoming_parts_count": len(parts_payload),
+            "sprint_total": sprints_done + max(1, len(parts_payload)) if remaining_chunks else max(1, sprints_done),
+            "chunk_counts": chunk_counts,
+            "parts": parts_payload,
+        }
 
     def _select_warmup_tasks(
         self,
@@ -2913,9 +3238,18 @@ class AdaptiveSessionManager:
                     all_stage_chunks, completed_keys, progress_snapshot, now
                 )
 
+        sprint_preferences = None
+        if progress_snapshot is not None:
+            sprint_preferences = (
+                progress_snapshot.get("sprint_preferences")
+                if isinstance(progress_snapshot, dict)
+                else getattr(progress_snapshot, "sprint_preferences", None)
+            )
+
         sprint_chunks, rem_sprint_count = self._slice_next_sprint_chunks(
             remaining_chunks,
             parts_count=parts_count,
+            sprint_preferences=sprint_preferences,
         )
         sprint_tasks = [t for ch in sprint_chunks for t in ch]
 

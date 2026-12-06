@@ -8,6 +8,10 @@ function wt(key, fallback) {
             if (window.i18n) window.i18n.updateDOM();
             if (typeof updateSortUi === "function") updateSortUi();
             if (typeof updateComplexFilterUi === "function") updateComplexFilterUi();
+            if (typeof renderPartsPlanBody === "function") {
+              const dialog = document.getElementById("parts-plan-dialog");
+              if (dialog && dialog.open) renderPartsPlanBody();
+            }
             fetchComplexes();
           }
 
@@ -2219,6 +2223,7 @@ function wt(key, fallback) {
               sequence_assembly: wt('complexes.task_type_sequence', 'Последовательность'),
               image_labeling: wt('complexes.task_type_image_labeling', 'Подписи на рисунке'),
               open_answer: wt('complexes.task_type_open', 'Открытый ответ'),
+              error_detection: wt('complexes.task_type_error_detection', 'Поиск ошибок'),
             };
             return map[key] || key;
           }
@@ -2526,9 +2531,13 @@ function wt(key, fallback) {
               return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
             }
 
-            // Default: Start Bronze / Silver / Gold (with split part-picker if tasksCount > 15)
-            const estimatedParts = tasksCount > 15 ? Math.ceil(tasksCount / 15) : 1;
+            // Default: Start Bronze / Silver / Gold (with split part-picker if tasksCount > 15 or custom parts plan)
+            const savedPrefParts = Number(healthEntry?.sprint_preferences?.planned_parts_count || 0);
+            const estimatedParts = savedPrefParts >= 1
+              ? savedPrefParts
+              : (tasksCount > 15 ? Math.ceil(tasksCount / 15) : 1);
             if (estimatedParts > 1 && !blockedActionAttr) {
+              const perPartEst = Math.max(1, Math.round(tasksCount / estimatedParts));
               const pickerHtml = buildLtmPartPickerHtml({
                 safeComplexId,
                 stageNum: nextStageNum,
@@ -2542,7 +2551,7 @@ function wt(key, fallback) {
                     <button type="button" class="start-btn ltm-action-tile ltm-action-tile--${nextTier.key}" data-complex-id="${safeComplexId}" data-start-mode="stage" data-start-stage="${nextStageNum}" data-start-parts="1" ${blockedActionAttr}>
                       <span class="material-symbols-outlined" aria-hidden="true">${nextTier.icon}</span>
                       <span class="ltm-action-tile__label">${escapeHtml(nextTier.name)}</span>
-                      <span class="ltm-action-tile__meta">${escapeHtml(formatLtmMinutesEstimate(Math.min(15, tasksCount)))}</span>
+                      <span class="ltm-action-tile__meta">${escapeHtml(formatLtmMinutesEstimate(perPartEst))}</span>
                     </button>
                     <button type="button" class="ltm-action-split__toggle" ${blockedActionAttr} aria-label="${escapeHtml(wt('complexes.ltm_choose_parts_aria', 'Выбрать количество частей'))}" title="${escapeHtml(wt('complexes.ltm_choose_parts_aria', 'Выбрать количество частей'))}" aria-haspopup="menu" aria-expanded="false">
                       <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
@@ -2578,7 +2587,10 @@ function wt(key, fallback) {
             const plan = healthEntry?.active_stage_plan && typeof healthEntry.active_stage_plan === "object"
               ? healthEntry.active_stage_plan
               : null;
-            const totalParts = plan ? Math.max(1, Number(plan.sprint_total_estimate || 1)) : (tasksCount > 15 ? Math.ceil(tasksCount / 15) : 1);
+            const savedPrefParts = Number(healthEntry?.sprint_preferences?.planned_parts_count || 0);
+            const totalParts = plan
+              ? Math.max(1, Number(plan.sprint_total_estimate || 1))
+              : (savedPrefParts >= 1 ? savedPrefParts : (tasksCount > 15 ? Math.ceil(tasksCount / 15) : 1));
             const perPart = totalParts > 1 ? Math.ceil(tasksCount / totalParts) : tasksCount;
 
             const sourceText = ownershipContext?.isLinked
@@ -2733,7 +2745,14 @@ function wt(key, fallback) {
                         <button class="ltm-detail-tab" type="button" role="tab" data-detail-tab="stages" aria-selected="true" aria-controls="cx-pane-stages-${safeComplexId}">${escapeHtml(wt('complexes.ltm_tab_stages', 'Ступени'))}</button>
                         <button class="ltm-detail-tab" type="button" role="tab" data-detail-tab="tasks" aria-selected="false" aria-controls="cx-pane-tasks-${safeComplexId}">${escapeHtml(wt('complexes.tasks_eyebrow', 'Задания'))} (${tasksCount})</button>
                       </div>
-                      <span class="ltm-detail-source">${escapeHtml(`${sourceText}${partsMeta}`)}</span>
+                      <div class="ltm-detail-header-right">
+                        <span class="ltm-detail-source">${escapeHtml(`${sourceText}${partsMeta}`)}</span>
+                        ${(!isLinkedSourceDeleted && linkedAccessState !== "revoked" && tasksCount > 0) ? `
+                          <button type="button" class="parts-plan-btn ltm-detail-parts-btn" data-complex-id="${safeComplexId}" data-complex-name="${safeComplexName}">
+                            <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+                            <span>${escapeHtml(wt('complexes.parts_plan_configure_btn', 'Настроить части'))}</span>
+                          </button>` : ""}
+                      </div>
                     </div>
                     <div id="cx-pane-stages-${safeComplexId}" class="ltm-detail-pane" data-detail-pane="stages" role="tabpanel">
                       <div class="ltm-stage-track" aria-label="${escapeHtml(wt('complexes.ltm_stage_track_aria', 'Обзор прогресса по ступеням'))}">
@@ -2746,6 +2765,422 @@ function wt(key, fallback) {
                   </div>
                 </div>
               </div>`;
+          }
+
+          const partsPlanModalState = {
+            initialized: false,
+            complexId: "",
+            complexName: "",
+            stage: null,
+            prefs: null,
+            plan: null,
+            showTitles: false,
+            loading: false,
+            saving: false,
+            reqSeq: 0,
+            pointerDownOutside: false,
+          };
+
+          function initPartsPlanDialogOnce() {
+            if (partsPlanModalState.initialized) return;
+            const dialog = document.getElementById("parts-plan-dialog");
+            if (!dialog) return;
+            partsPlanModalState.initialized = true;
+
+            const closeBtn = document.getElementById("parts-plan-close-btn");
+            const cancelBtn = document.getElementById("parts-plan-cancel-btn");
+            const resetBtn = document.getElementById("parts-plan-reset-btn");
+            const saveBtn = document.getElementById("parts-plan-save-btn");
+
+            const closeDialog = () => {
+              if (dialog.open) dialog.close();
+            };
+
+            closeBtn?.addEventListener("click", closeDialog);
+            cancelBtn?.addEventListener("click", closeDialog);
+
+            // Light-dismiss fallback for browsers without closedBy attribute support
+            if (!("closedBy" in HTMLDialogElement.prototype)) {
+              const isOutsideRect = (ev) => {
+                const rect = dialog.getBoundingClientRect();
+                return (
+                  ev.clientX < rect.left ||
+                  ev.clientX > rect.right ||
+                  ev.clientY < rect.top ||
+                  ev.clientY > rect.bottom
+                );
+              };
+              dialog.addEventListener("pointerdown", (ev) => {
+                partsPlanModalState.pointerDownOutside = isOutsideRect(ev);
+              });
+              dialog.addEventListener("pointerup", (ev) => {
+                if (partsPlanModalState.pointerDownOutside && isOutsideRect(ev)) {
+                  closeDialog();
+                }
+                partsPlanModalState.pointerDownOutside = false;
+              });
+            }
+
+            resetBtn?.addEventListener("click", () => {
+              if (partsPlanModalState.loading || partsPlanModalState.saving) return;
+              partsPlanModalState.prefs = { mode: "auto" };
+              loadPartsPlanPreview();
+            });
+
+            saveBtn?.addEventListener("click", () => {
+              savePartsPlanPreferences();
+            });
+          }
+
+          function buildPartsPlanQuery(prefs, stage) {
+            const params = new URLSearchParams();
+            if (stage != null) {
+              params.set("stage", String(stage));
+            }
+            if (prefs && typeof prefs === "object") {
+              const mode = String(prefs.mode || "auto").toLowerCase();
+              params.set("mode", mode);
+              if (mode === "minutes" && prefs.target_minutes != null) {
+                params.set("target_minutes", String(prefs.target_minutes));
+              } else if (mode === "parts" && prefs.target_parts != null) {
+                params.set("target_parts", String(prefs.target_parts));
+              } else if (mode === "custom" && Array.isArray(prefs.chunk_counts) && prefs.chunk_counts.length) {
+                params.set("chunk_counts", prefs.chunk_counts.join(","));
+              }
+            }
+            const qs = params.toString();
+            return qs ? `?${qs}` : "";
+          }
+
+          function formatPartsPlanMinutes(minutes) {
+            const rounded = Math.max(1, Math.round(Number(minutes) || 0));
+            return wt('complexes.parts_plan_approx_min', '~{m} мин').replace('{m}', String(rounded));
+          }
+
+          function renderPartsPlanBody() {
+            const bodyEl = document.getElementById("parts-plan-body");
+            const subtitleEl = document.getElementById("parts-plan-subtitle");
+            const resetBtn = document.getElementById("parts-plan-reset-btn");
+            const saveBtn = document.getElementById("parts-plan-save-btn");
+            if (!bodyEl) return;
+
+            const plan = partsPlanModalState.plan;
+            if (subtitleEl) {
+              subtitleEl.textContent = plan?.complex_name || partsPlanModalState.complexName || "";
+            }
+
+            if (partsPlanModalState.loading && !plan) {
+              bodyEl.innerHTML = `<div class="cx-parts-empty">${escapeHtml(wt('complexes.parts_plan_loading', 'Загружаем план частей...'))}</div>`;
+              if (saveBtn) saveBtn.disabled = true;
+              if (resetBtn) resetBtn.disabled = true;
+              return;
+            }
+
+            if (!plan) {
+              bodyEl.innerHTML = `<div class="cx-parts-empty">${escapeHtml(wt('complexes.parts_plan_error', 'Не удалось загрузить план частей.'))}</div>`;
+              if (saveBtn) saveBtn.disabled = true;
+              if (resetBtn) resetBtn.disabled = true;
+              return;
+            }
+
+            const prefs = plan.preferences || { mode: "auto" };
+            const mode = String(prefs.mode || "auto");
+            const maxStage = Number(plan.max_stage || 1);
+            const activeStage = Number(plan.stage || 1);
+            const remainingChunks = Number(plan.remaining_chunks || 0);
+            const upcomingParts = Array.isArray(plan.parts) ? plan.parts : [];
+            const currentPartsCount = Math.max(1, upcomingParts.length);
+
+            if (saveBtn) saveBtn.disabled = partsPlanModalState.saving || remainingChunks === 0;
+            if (resetBtn) resetBtn.disabled = partsPlanModalState.saving || (mode === "auto" && (plan.saved_preferences?.mode || "auto") === "auto");
+
+            const stageOptions = Array.isArray(plan.stage_options) ? plan.stage_options : [1];
+            const stageTabsHtml = maxStage > 1
+              ? `<div class="cx-parts-stage-tabs" role="tablist" aria-label="${escapeHtml(wt('complexes.parts_plan_stage_aria', 'Ступень'))}">
+                  ${stageOptions.map((stNum) => {
+                    const tier = getLtmTierMeta(stNum);
+                    const isActive = Number(stNum) === activeStage;
+                    return `<button type="button" role="tab" class="cx-parts-stage-tab${isActive ? " is-active" : ""}" data-parts-stage="${stNum}" aria-selected="${isActive ? "true" : "false"}">${escapeHtml(tier.name)}</button>`;
+                  }).join("")}
+                </div>`
+              : `<span class="cx-parts-summary-meta">${escapeHtml(getLtmTierMeta(activeStage).name)}</span>`;
+
+            const summaryText = wt('complexes.parts_plan_summary', '{min} · {tasks} · частей: {parts}')
+              .replace('{min}', formatPartsPlanMinutes(plan.remaining_minutes ?? plan.total_minutes ?? 0))
+              .replace('{tasks}', formatLtmTasksCountLabel(plan.remaining_items ?? plan.total_items ?? 0))
+              .replace('{parts}', String(plan.sprint_total || currentPartsCount));
+
+            const presetDefs = [
+              { id: "auto", label: wt('complexes.parts_plan_preset_auto', 'Авто'), active: mode === "auto" },
+              { id: "min-10", mins: 10, label: wt('complexes.parts_plan_preset_10m', '10 мин'), active: mode === "minutes" && Number(prefs.target_minutes) === 10 },
+              { id: "min-15", mins: 15, label: wt('complexes.parts_plan_preset_15m', '15 мин'), active: mode === "minutes" && Number(prefs.target_minutes) === 15 },
+              { id: "min-20", mins: 20, label: wt('complexes.parts_plan_preset_20m', '20 мин'), active: mode === "minutes" && Number(prefs.target_minutes) === 20 },
+              { id: "min-30", mins: 30, label: wt('complexes.parts_plan_preset_30m', '30 мин'), active: mode === "minutes" && Number(prefs.target_minutes) === 30 },
+              { id: "all", label: wt('complexes.parts_plan_preset_all', 'Целиком (1 часть)'), active: mode === "parts" && Number(prefs.target_parts) === 1 },
+            ];
+
+            const completedNoteHtml = Number(plan.sprints_completed || 0) > 0
+              ? `<div class="cx-parts-completed-note">
+                  <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                  <span>${escapeHtml(
+                    wt('complexes.parts_plan_completed_note', 'Пройдено частей: {done} ({items} из {total} заданий). Границы пройденных частей защищены.')
+                      .replace('{done}', String(plan.sprints_completed))
+                      .replace('{items}', String(plan.completed_items || 0))
+                      .replace('{total}', String(plan.total_items || 0))
+                  )}</span>
+                </div>`
+              : "";
+
+            const partsListHtml = upcomingParts.length === 0
+              ? `<div class="cx-parts-empty">${escapeHtml(wt('complexes.parts_plan_no_items', 'В этой ступени нет оставшихся заданий.'))}</div>`
+              : upcomingParts.map((part, idx) => {
+                  const isNext = part.status === "next";
+                  const statusLabel = isNext
+                    ? wt('complexes.parts_plan_status_next', 'Следующая')
+                    : wt('complexes.parts_plan_status_upcoming', 'В очереди');
+                  const typeEntries = Object.entries(part.type_counts || {});
+                  const typeChipsHtml = typeEntries.map(([tKey, tCnt]) =>
+                    `<span class="cx-parts-type-chip">${escapeHtml(`${getLtmCanonicalTaskTypeLabel(tKey)} ×${tCnt}`)}</span>`
+                  ).join("");
+                  const chainChipHtml = Number(part.chain_count || 0) > 0
+                    ? `<span class="cx-parts-type-chip cx-parts-type-chip--chain" title="${escapeHtml(wt('complexes.parts_plan_chains_tooltip', 'Связанные задания идут подряд и не разрываются между частями'))}"><span class="material-symbols-outlined" aria-hidden="true">link</span><span>${escapeHtml(wt('complexes.parts_plan_chains_chip', 'Сцепок: {n}').replace('{n}', String(part.chain_count)))}</span></span>`
+                    : "";
+
+                  const canMoveUp = upcomingParts.length >= 2 && idx > 0 && Number(part.chunk_count || 0) > 1;
+                  const canMoveDown = upcomingParts.length >= 2 && idx < upcomingParts.length - 1 && Number(part.chunk_count || 0) > 1;
+                  const shiftControlsHtml = upcomingParts.length >= 2
+                    ? `<div class="cx-parts-shift-group">
+                        <button type="button" class="cx-parts-shift-btn" data-parts-shift="up" data-part-idx="${idx}" ${canMoveUp ? "" : "disabled"} title="${escapeHtml(wt('complexes.parts_plan_shift_up_title', 'Перенести первый блок в предыдущую часть'))}" aria-label="${escapeHtml(wt('complexes.parts_plan_shift_up_title', 'Перенести первый блок в предыдущую часть'))}">
+                          <span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span>
+                        </button>
+                        <button type="button" class="cx-parts-shift-btn" data-parts-shift="down" data-part-idx="${idx}" ${canMoveDown ? "" : "disabled"} title="${escapeHtml(wt('complexes.parts_plan_shift_down_title', 'Перенести последний блок в следующую часть'))}" aria-label="${escapeHtml(wt('complexes.parts_plan_shift_down_title', 'Перенести последний блок в следующую часть'))}">
+                          <span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span>
+                        </button>
+                      </div>`
+                    : "";
+
+                  let spoilerListHtml = "";
+                  if (partsPlanModalState.showTitles && Array.isArray(part.chunks)) {
+                    const itemsLi = part.chunks.map((ch) => {
+                      const titles = Array.isArray(ch.spoiler_titles) ? ch.spoiler_titles : [];
+                      const joined = titles.join(" → ");
+                      const chainTag = ch.is_chain
+                        ? ` (${wt('complexes.parts_plan_chain_badge', 'сцепка')})`
+                        : "";
+                      return `<li>${escapeHtml(`${joined}${chainTag}`)}</li>`;
+                    }).join("");
+                    spoilerListHtml = `<ol class="cx-parts-spoiler-list">${itemsLi}</ol>`;
+                  }
+
+                  return `
+                    <div class="cx-parts-item${isNext ? " is-next" : ""}">
+                      <div class="cx-parts-item__head">
+                        <div class="cx-parts-item__lead">
+                          <span class="cx-parts-item__title">${escapeHtml(wt('complexes.ltm_part_n', 'Часть {n}').replace('{n}', String(part.part_index)))}</span>
+                          <span class="cx-parts-status-pill${isNext ? " is-next" : ""}">${escapeHtml(statusLabel)}</span>
+                        </div>
+                        <div class="cx-parts-item__trail">
+                          <span class="cx-parts-item__meta">${escapeHtml(`${formatPartsPlanMinutes(part.estimated_minutes)} · ${formatLtmTasksCountLabel(part.item_count)}`)}</span>
+                          ${shiftControlsHtml}
+                        </div>
+                      </div>
+                      <div class="cx-parts-chips">${typeChipsHtml}${chainChipHtml}</div>
+                      ${spoilerListHtml}
+                    </div>`;
+                }).join("");
+
+            bodyEl.innerHTML = `
+              <div class="cx-parts-stage-row">
+                ${stageTabsHtml}
+                <span class="cx-parts-summary-meta">${escapeHtml(summaryText)}</span>
+              </div>
+              <div class="cx-parts-controls">
+                <div class="cx-parts-presets" role="group" aria-label="${escapeHtml(wt('complexes.parts_plan_pace_aria', 'Темп прохождения'))}">
+                  ${presetDefs.map((p) => `
+                    <button type="button" class="cx-parts-preset-chip${p.active ? " is-active" : ""}" data-parts-preset="${p.id}" ${p.mins ? `data-parts-mins="${p.mins}"` : ""} aria-pressed="${p.active ? "true" : "false"}">${escapeHtml(p.label)}</button>
+                  `).join("")}
+                </div>
+                <div class="cx-parts-stepper-row">
+                  <div class="cx-parts-stepper">
+                    <span>${escapeHtml(wt('complexes.parts_plan_count_label', 'Число частей:'))}</span>
+                    <button type="button" class="cx-parts-stepper-btn" data-parts-step="-1" ${currentPartsCount <= 1 ? "disabled" : ""} aria-label="${escapeHtml(wt('complexes.parts_plan_dec_aria', 'Уменьшить число частей'))}">−</button>
+                    <span class="cx-parts-stepper-val">${currentPartsCount}</span>
+                    <button type="button" class="cx-parts-stepper-btn" data-parts-step="1" ${currentPartsCount >= remainingChunks ? "disabled" : ""} aria-label="${escapeHtml(wt('complexes.parts_plan_inc_aria', 'Увеличить число частей'))}">+</button>
+                  </div>
+                  ${mode === "custom" ? `<span class="cx-parts-custom-badge">${escapeHtml(wt('complexes.parts_plan_custom_badge', 'Свои границы'))}</span>` : ""}
+                </div>
+              </div>
+              ${completedNoteHtml}
+              <div class="cx-parts-list-header">
+                <label class="cx-parts-spoiler-toggle">
+                  <input type="checkbox" id="parts-plan-show-titles" ${partsPlanModalState.showTitles ? "checked" : ""} />
+                  <span>${escapeHtml(wt('complexes.parts_plan_show_titles', 'Показать названия заданий (может содержать подсказки)'))}</span>
+                </label>
+              </div>
+              <div class="cx-parts-list">${partsListHtml}</div>
+            `;
+
+            // Bind dynamic controls inside body
+            bodyEl.querySelectorAll("[data-parts-stage]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const st = Number(btn.getAttribute("data-parts-stage"));
+                if (!Number.isFinite(st) || st === partsPlanModalState.stage) return;
+                partsPlanModalState.stage = st;
+                // Reset custom chunk counts when switching stage because chunk counts differ per stage
+                if (partsPlanModalState.prefs && partsPlanModalState.prefs.mode === "custom") {
+                  partsPlanModalState.prefs = null;
+                }
+                loadPartsPlanPreview();
+              });
+            });
+
+            bodyEl.querySelectorAll("[data-parts-preset]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const id = btn.getAttribute("data-parts-preset");
+                if (id === "auto") {
+                  partsPlanModalState.prefs = { mode: "auto" };
+                } else if (id === "all") {
+                  partsPlanModalState.prefs = { mode: "parts", target_parts: 1 };
+                } else {
+                  const mins = Number(btn.getAttribute("data-parts-mins") || 15);
+                  partsPlanModalState.prefs = { mode: "minutes", target_minutes: mins };
+                }
+                loadPartsPlanPreview();
+              });
+            });
+
+            bodyEl.querySelectorAll("[data-parts-step]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const delta = Number(btn.getAttribute("data-parts-step") || 0);
+                const nextCount = Math.max(1, Math.min(remainingChunks, currentPartsCount + delta));
+                if (nextCount === currentPartsCount) return;
+                partsPlanModalState.prefs = { mode: "parts", target_parts: nextCount };
+                loadPartsPlanPreview();
+              });
+            });
+
+            bodyEl.querySelectorAll("[data-parts-shift]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const dir = btn.getAttribute("data-parts-shift");
+                const pIdx = Number(btn.getAttribute("data-part-idx"));
+                const counts = Array.isArray(plan.chunk_counts) ? plan.chunk_counts.slice() : [];
+                if (!Number.isInteger(pIdx) || pIdx < 0 || pIdx >= counts.length) return;
+                if (counts[pIdx] <= 1) return;
+                if (dir === "up" && pIdx > 0) {
+                  counts[pIdx] -= 1;
+                  counts[pIdx - 1] += 1;
+                } else if (dir === "down" && pIdx < counts.length - 1) {
+                  counts[pIdx] -= 1;
+                  counts[pIdx + 1] += 1;
+                } else {
+                  return;
+                }
+                partsPlanModalState.prefs = { mode: "custom", chunk_counts: counts };
+                loadPartsPlanPreview();
+              });
+            });
+
+            const showTitlesInput = bodyEl.querySelector("#parts-plan-show-titles");
+            if (showTitlesInput) {
+              showTitlesInput.addEventListener("change", () => {
+                partsPlanModalState.showTitles = Boolean(showTitlesInput.checked);
+                renderPartsPlanBody();
+              });
+            }
+          }
+
+          async function loadPartsPlanPreview() {
+            const seq = ++partsPlanModalState.reqSeq;
+            partsPlanModalState.loading = true;
+            renderPartsPlanBody();
+            try {
+              const qs = buildPartsPlanQuery(partsPlanModalState.prefs, partsPlanModalState.stage);
+              const resp = await fetch(`/api/complexes/${encodeURIComponent(partsPlanModalState.complexId)}/parts-plan${qs}`);
+              const data = await resp.json().catch(() => ({}));
+              if (seq !== partsPlanModalState.reqSeq) return;
+              if (!resp.ok || !data.ok || !data.plan) {
+                partsPlanModalState.plan = null;
+              } else {
+                partsPlanModalState.plan = data.plan;
+                partsPlanModalState.stage = data.plan.stage;
+                partsPlanModalState.prefs = data.plan.preferences || { mode: "auto" };
+              }
+            } catch (err) {
+              if (seq !== partsPlanModalState.reqSeq) return;
+              console.error("Failed to load parts plan", err);
+              partsPlanModalState.plan = null;
+            } finally {
+              if (seq === partsPlanModalState.reqSeq) {
+                partsPlanModalState.loading = false;
+                renderPartsPlanBody();
+              }
+            }
+          }
+
+          async function savePartsPlanPreferences() {
+            if (!partsPlanModalState.complexId || partsPlanModalState.saving) return;
+            const dialog = document.getElementById("parts-plan-dialog");
+            const prefs = partsPlanModalState.prefs || partsPlanModalState.plan?.preferences || { mode: "auto" };
+            partsPlanModalState.saving = true;
+            renderPartsPlanBody();
+            try {
+              const resp = await fetch(`/api/complexes/${encodeURIComponent(partsPlanModalState.complexId)}/parts-plan`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  stage: partsPlanModalState.stage,
+                  ...prefs,
+                }),
+              });
+              const data = await resp.json().catch(() => ({}));
+              if (!resp.ok || !data.ok) {
+                showComplexVoiceToast({
+                  severity: "error",
+                  what: wt('complexes.parts_plan_save_fail_what', 'Не удалось сохранить план частей.'),
+                  impact: wt('complexes.parts_plan_save_fail_impact', 'Остался предыдущий режим деления.'),
+                  next: wt('complexes.check_network_retry', 'Проверьте сеть и повторите попытку.'),
+                });
+                return;
+              }
+              if (dialog && dialog.open) {
+                dialog.close();
+              }
+              showComplexVoiceToast({
+                severity: "success",
+                what: wt('complexes.parts_plan_saved_what', 'План частей сохранён.'),
+                impact: wt('complexes.parts_plan_saved_impact', 'Следующий запуск ступени учтёт выбранное деление.'),
+                next: wt('complexes.parts_plan_saved_next', 'Можно сразу начинать прохождение.'),
+              });
+              fetchComplexes();
+            } catch (err) {
+              console.error("Failed to save parts plan", err);
+              showComplexVoiceToast({
+                severity: "error",
+                what: wt('complexes.parts_plan_save_fail_what', 'Не удалось сохранить план частей.'),
+                impact: wt('complexes.parts_plan_save_fail_impact', 'Остался предыдущий режим деления.'),
+                next: wt('complexes.check_network_retry', 'Проверьте сеть и повторите попытку.'),
+              });
+            } finally {
+              partsPlanModalState.saving = false;
+              renderPartsPlanBody();
+            }
+          }
+
+          function openPartsPlanModal(complexId, complexName = "") {
+            initPartsPlanDialogOnce();
+            const dialog = document.getElementById("parts-plan-dialog");
+            if (!dialog) return;
+            partsPlanModalState.complexId = String(complexId || "");
+            partsPlanModalState.complexName = String(complexName || "");
+            partsPlanModalState.stage = null;
+            partsPlanModalState.prefs = null;
+            partsPlanModalState.plan = null;
+            partsPlanModalState.showTitles = false;
+            partsPlanModalState.saving = false;
+            if (!dialog.open) {
+              dialog.showModal();
+            }
+            loadPartsPlanPreview();
           }
 
           function buildLinkedComplexDetailBody(detail) {
@@ -4090,6 +4525,10 @@ function wt(key, fallback) {
                         <span class="truncate">${wt('complexes.btn_edit', 'Редактировать')}</span>
                       </button>
                     ` : ""}
+                    <button type="button" role="menuitem" class="parts-plan-btn cx-card-menu-item" data-complex-id="${safeComplexId}" data-complex-name="${safeComplexName}" ${blockedActionAttr}>
+                      <span class="material-symbols-outlined">view_agenda</span>
+                      <span class="truncate">${wt('complexes.parts_plan_menu_item', 'План частей')}</span>
+                    </button>
                     <button type="button" role="menuitem" class="export-btn cx-card-menu-item" data-complex-id="${safeComplexId}" ${blockedActionAttr}>
                       <span class="material-symbols-outlined">download</span>
                       <span class="truncate">${wt('complexes.btn_export', 'Экспорт')}</span>
@@ -4416,6 +4855,18 @@ function wt(key, fallback) {
                     next: wt('complexes.check_network_retry', 'Проверьте сеть и повторите попытку.'),
                   });
                   btn.removeAttribute("disabled");
+                }
+              });
+            });
+
+            const partsPlanButtons = document.querySelectorAll("button.parts-plan-btn[data-complex-id]");
+            partsPlanButtons.forEach((btn) => {
+              btn.addEventListener("click", () => {
+                closeAllCardMenus();
+                const complexId = btn.getAttribute("data-complex-id");
+                const complexName = btn.getAttribute("data-complex-name") || "";
+                if (complexId) {
+                  openPartsPlanModal(complexId, complexName);
                 }
               });
             });

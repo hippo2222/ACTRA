@@ -824,6 +824,7 @@ class CalendarService(HostedShadowFallbackMixin):
                     "completed_count": len(active_plan.get("completed_item_keys") or []),
                     "total_count": len(active_plan.get("ordered_item_keys") or []),
                 } if active_plan else None,
+                "sprint_preferences": dict(getattr(p, "sprint_preferences", None) or {}),
             })
             if self.health_service.is_critical(p.health_score):
                 critical_count += 1
@@ -1613,6 +1614,53 @@ class CalendarService(HostedShadowFallbackMixin):
 
         progress.active_stage_plan = updated_plan
         progress.current_stage = eff_stage
+        progress.updated_at = ref_now
+        self.save_complex_progress(progress)
+        return progress
+
+    def save_sprint_preferences(
+        self,
+        complex_id: str,
+        preferences: Dict[str, Any],
+        *,
+        stage: Optional[int] = None,
+        sprint_total_estimate: Optional[int] = None,
+        now: Optional[datetime] = None,
+    ) -> ComplexProgress:
+        """Сохранить пользовательские настройки деления ступени на части."""
+        progress = self.get_complex_progress(complex_id)
+        if not progress:
+            progress = ComplexProgress(
+                complex_id=complex_id,
+                user_id=self.user_id,
+                status=ComplexStatus.NEW,
+            )
+
+        ref_now = now or datetime.now()
+        clean_prefs = dict(preferences) if isinstance(preferences, dict) else {}
+        mode = str(clean_prefs.get("mode") or "auto").strip().lower()
+        if mode == "auto":
+            progress.sprint_preferences = {}
+        else:
+            if sprint_total_estimate is not None:
+                try:
+                    clean_prefs["planned_parts_count"] = max(1, int(sprint_total_estimate))
+                except (TypeError, ValueError):
+                    pass
+            progress.sprint_preferences = clean_prefs
+
+        existing = progress.active_stage_plan if isinstance(progress.active_stage_plan, dict) else None
+        if existing and sprint_total_estimate is not None:
+            existing_stage = int(existing.get("stage") or 1)
+            if stage is None or existing_stage == int(stage):
+                updated_plan = dict(existing)
+                done_sprints = max(0, int(updated_plan.get("sprints_completed") or 0))
+                updated_plan["sprint_total_estimate"] = max(
+                    done_sprints + 1,
+                    int(sprint_total_estimate),
+                )
+                progress.active_stage_plan = updated_plan
+
         progress.updated_at = ref_now
         self.save_complex_progress(progress)
         return progress

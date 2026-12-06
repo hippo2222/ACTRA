@@ -118,6 +118,7 @@ class ComplexProgress:
     item_states: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     active_stage_plan: Optional[Dict[str, Any]] = None
     stage_first_attempt_errors: Dict[str, int] = field(default_factory=dict)
+    sprint_preferences: Dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
     
@@ -243,6 +244,7 @@ class ComplexProgress:
             "item_states": item_states_safe,
             "active_stage_plan": active_plan_safe,
             "stage_first_attempt_errors": stage_errors_safe,
+            "sprint_preferences": dict(self.sprint_preferences) if isinstance(self.sprint_preferences, dict) else {},
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "mastery_category": self.get_mastery_category().value,
@@ -333,6 +335,9 @@ class ComplexProgress:
                 except (TypeError, ValueError):
                     pass
 
+        raw_sprint_prefs = data.get("sprint_preferences")
+        sprint_preferences = dict(raw_sprint_prefs) if isinstance(raw_sprint_prefs, dict) else {}
+
         return cls(
             complex_id=data["complex_id"],
             user_id=data["user_id"],
@@ -356,6 +361,7 @@ class ComplexProgress:
             item_states=item_states,
             active_stage_plan=active_stage_plan,
             stage_first_attempt_errors=stage_first_attempt_errors,
+            sprint_preferences=sprint_preferences,
             created_at=datetime.fromisoformat(data["created_at"]) if data.get("created_at") else datetime.now(),
             updated_at=datetime.fromisoformat(data["updated_at"]) if data.get("updated_at") else datetime.now(),
         )

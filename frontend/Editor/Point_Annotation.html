@@ -317,6 +317,25 @@
                             </div>
                         </div>
                         <hr class="border-border-subtle" />
+                        <div class="flex flex-col gap-2" data-onboarding-target="click-explanation"
+                            data-onboarding-spotlight="frame">
+                            <button id="explanation-toggle-btn" type="button"
+                                class="flex items-center justify-between w-full text-left rounded-lg px-1 py-1.5 hover:bg-bg-hover transition"
+                                aria-expanded="true">
+                                <span
+                                    class="text-xs font-semibold uppercase tracking-wider text-text-secondary" data-i18n="pa.explanation_label">Пояснение после проверки</span>
+                                <span id="explanation-toggle-icon"
+                                    class="material-symbols-outlined text-text-disabled text-[18px]">expand_less</span>
+                            </button>
+                            <div id="explanation-content" class="flex flex-col gap-1.5 mt-1">
+                                <textarea id="explanation-textarea"
+                                    class="w-full rounded-lg border-border-subtle bg-surface-2 focus:border-primary focus:ring-0 sm:text-sm text-text-main shadow-sm p-2.5 min-h-[84px]"
+                                    placeholder="Разбор ответа, ключевые признаки, дифференциальный ряд..."
+                                    data-i18n-placeholder="pa.explanation_ph"></textarea>
+                                <p class="text-[11px] leading-4 text-text-secondary" data-i18n="pa.explanation_hint">Показывается только после проверки ответа — в отличие от дополнительных материалов выше.</p>
+                            </div>
+                        </div>
+                        <hr class="border-border-subtle" />
                         <div class="flex flex-col gap-3" data-onboarding-target="click-annotations-panel"
                             data-onboarding-spotlight="frame">
                             <div class="flex items-center justify-between">
