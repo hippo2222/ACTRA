@@ -37,10 +37,27 @@
       .replace(/'/g, "&#39;");
   }
 
-  function getCanonicalTypeLabel(taskType, taskSubtype) {
+  function isErrorDetectionTask(taskType, taskSubtype, taskData, answerKey) {
+    const tType = String(taskType || "").trim().toLowerCase();
     const sub = String(taskSubtype || "").trim().toLowerCase();
+    const content = (taskData && taskData.content) || {};
+    const mode = String(content.mode || taskData?.mode || "").trim().toLowerCase();
+    return (
+      tType === "error_detection" ||
+      sub === "error_detection" ||
+      sub === "text_errors" ||
+      sub === "text_choice" ||
+      mode === "text_errors" ||
+      mode === "text_choice" ||
+      Array.isArray(content.error_spans) ||
+      Array.isArray(content.errorSpans) ||
+      Array.isArray(answerKey?.error_spans)
+    );
+  }
+
+  function getCanonicalTypeLabel(taskType, taskSubtype, taskData, answerKey) {
     const normalized = String(taskType || "").trim().toLowerCase();
-    if (sub === "text_errors" || normalized === "error_detection") {
+    if (isErrorDetectionTask(normalized, taskSubtype, taskData, answerKey)) {
       return t("complexes.task_type_error_detection", "Поиск ошибок");
     }
     const map = {
@@ -135,60 +152,122 @@
     return { taskData: innerTd, answerKey, metadata };
   }
 
-  function normalizeSvgPoints(rawPoints) {
-    if (!Array.isArray(rawPoints) || rawPoints.length === 0) return [];
-    return rawPoints
-      .map((p) => {
-        const x = Array.isArray(p) ? Number(p[0]) : Number(p?.x);
-        const y = Array.isArray(p) ? Number(p[1]) : Number(p?.y);
-        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-        return { x: x <= 1 ? x * 100 : x, y: y <= 1 ? y * 100 : y };
-      })
-      .filter(Boolean);
+  function extractPointPair(raw) {
+    if (!raw) return null;
+    if (Array.isArray(raw) && raw.length >= 2) {
+      const x = Number(raw[0]);
+      const y = Number(raw[1]);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    }
+    if (typeof raw === "object") {
+      const x = Number(raw.x);
+      const y = Number(raw.y);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    }
+    return null;
   }
 
-  function buildTargetSvgOverlay(targets) {
+  function scalePointToNatural(pt, isNormalized, naturalW, naturalH) {
+    return {
+      x: isNormalized ? pt.x * naturalW : pt.x,
+      y: isNormalized ? pt.y * naturalH : pt.y,
+    };
+  }
+
+  function buildTargetSvgContent(targets, naturalW, naturalH) {
     if (!Array.isArray(targets) || targets.length === 0) return "";
+    const w = Math.max(1, Number(naturalW) || 100);
+    const h = Math.max(1, Number(naturalH) || 100);
+    const unit = Math.max(w, h) / 100;
+    const strokeW = (unit * 0.45).toFixed(2);
+    const lineW = (unit * 0.6).toFixed(2);
+    const outerR = (unit * 2.5).toFixed(2);
+    const innerR = (unit * 1.65).toFixed(2);
+    const badgeStroke = (unit * 0.28).toFixed(2);
+    const fontSize = (unit * 2.05).toFixed(2);
+
     return targets
       .map((tgt) => {
-        const pts = normalizeSvgPoints(tgt.points);
+        const rawPts = Array.isArray(tgt.points) ? tgt.points.map(extractPointPair).filter(Boolean) : [];
         let shapeSvg = "";
         let cx = null;
         let cy = null;
 
-        if (pts.length >= 2) {
-          const ptsAttr = pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
+        if (rawPts.length >= 2) {
+          const maxCoord = rawPts.reduce((m, p) => Math.max(m, p.x, p.y), -Infinity);
+          const isNorm = maxCoord <= 1.05;
+          const pts = rawPts.map((p) => scalePointToNatural(p, isNorm, w, h));
+          const ptsAttr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
           const shape = String(tgt.shape || "").toLowerCase();
           if (pts.length >= 3 && shape !== "freehand" && shape !== "line") {
-            shapeSvg = `<polygon points="${ptsAttr}" fill="${tgt.color}" fill-opacity="0.22" stroke="${tgt.color}" stroke-width="1.6" stroke-linejoin="round" />`;
+            shapeSvg = `<polygon points="${ptsAttr}" fill="${tgt.color}" fill-opacity="0.24" stroke="${tgt.color}" stroke-width="${strokeW}" stroke-linejoin="round" />`;
           } else {
-            shapeSvg = `<polyline points="${ptsAttr}" fill="none" stroke="${tgt.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`;
+            shapeSvg = `<polyline points="${ptsAttr}" fill="none" stroke="${tgt.color}" stroke-width="${lineW}" stroke-linecap="round" stroke-linejoin="round" />`;
           }
           cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
           cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
         } else {
-          let rx = typeof tgt.x === "number" ? tgt.x : null;
-          let ry = typeof tgt.y === "number" ? tgt.y : null;
-          if (rx !== null && ry !== null && typeof tgt.width === "number" && typeof tgt.height === "number") {
-            rx = rx + tgt.width / 2;
-            ry = ry + tgt.height / 2;
-          }
-          if (rx !== null && ry !== null && Number.isFinite(rx) && Number.isFinite(ry)) {
-            cx = rx <= 1 ? rx * 100 : rx;
-            cy = ry <= 1 ? ry * 100 : ry;
+          const directPt =
+            extractPointPair(tgt.point) ||
+            extractPointPair(tgt.coordinates) ||
+            (typeof tgt.x === "number" && typeof tgt.y === "number" ? { x: tgt.x, y: tgt.y } : null);
+          if (directPt) {
+            let rx = directPt.x;
+            let ry = directPt.y;
+            const hasRect = typeof tgt.width === "number" && typeof tgt.height === "number" && tgt.width > 0 && tgt.height > 0;
+            const maxCoord = hasRect
+              ? Math.max(rx, ry, rx + tgt.width, ry + tgt.height)
+              : Math.max(rx, ry);
+            const isNorm = maxCoord <= 1.05;
+            if (hasRect) {
+              const bx = isNorm ? rx * w : rx;
+              const by = isNorm ? ry * h : ry;
+              const bw = isNorm ? tgt.width * w : tgt.width;
+              const bh = isNorm ? tgt.height * h : tgt.height;
+              shapeSvg = `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${(unit * 0.6).toFixed(1)}" fill="${tgt.color}" fill-opacity="0.2" stroke="${tgt.color}" stroke-width="${strokeW}" />`;
+              cx = bx + bw / 2;
+              cy = by + bh / 2;
+            } else {
+              const scaled = scalePointToNatural(directPt, isNorm, w, h);
+              cx = scaled.x;
+              cy = scaled.y;
+            }
           }
         }
 
         if (cx === null || cy === null || !Number.isFinite(cx) || !Number.isFinite(cy)) return shapeSvg;
         return `<g>
           ${shapeSvg}
-          <circle cx="${cx.toFixed(2)}%" cy="${cy.toFixed(2)}%" r="4.2" fill="${tgt.color}" fill-opacity="0.28" stroke="${tgt.color}" stroke-width="0.9" />
-          <circle cx="${cx.toFixed(2)}%" cy="${cy.toFixed(2)}%" r="2.6" fill="${tgt.color}" />
-          <text x="${cx.toFixed(2)}%" y="${cy.toFixed(2)}%" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-size="3.2" font-weight="700">${tgt.index}</text>
+          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${outerR}" fill="${tgt.color}" fill-opacity="0.28" stroke="${tgt.color}" stroke-width="${badgeStroke}" />
+          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${innerR}" fill="${tgt.color}" />
+          <text x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-size="${fontSize}" font-weight="700">${tgt.index}</text>
         </g>`;
       })
       .filter(Boolean)
       .join("");
+  }
+
+  let activeOverlayTargets = null;
+
+  function hydratePreviewSvgOverlay(rootEl) {
+    if (!rootEl || !Array.isArray(activeOverlayTargets) || activeOverlayTargets.length === 0) return;
+    const svg = rootEl.querySelector("svg[data-preview-overlay]");
+    const img = rootEl.querySelector("img[data-preview-img]");
+    if (!svg || !img) return;
+    const targets = activeOverlayTargets;
+
+    const paint = () => {
+      const nw = img.naturalWidth || img.clientWidth || 100;
+      const nh = img.naturalHeight || img.clientHeight || 100;
+      svg.setAttribute("viewBox", `0 0 ${nw} ${nh}`);
+      svg.innerHTML = buildTargetSvgContent(targets, nw, nh);
+    };
+
+    if (img.complete && img.naturalWidth > 0) {
+      paint();
+    } else {
+      img.addEventListener("load", paint, { once: true });
+    }
   }
 
   function buildClickTargets(taskData, answerKey) {
@@ -220,6 +299,8 @@
         width: typeof zone.width === "number" ? zone.width : null,
         height: typeof zone.height === "number" ? zone.height : null,
         radius: typeof zone.radius === "number" ? zone.radius : null,
+        point: zone.point || null,
+        coordinates: zone.coordinates || null,
         points: Array.isArray(zone.points) ? zone.points : null,
       }));
     }
@@ -284,15 +365,15 @@
       `;
     }
 
-    const svgMarkers = isSolution ? buildTargetSvgOverlay(targets) : "";
+    activeOverlayTargets = isSolution && targets.length > 0 ? targets : null;
 
     return `
       <div class="ltm-clickui-grid">
         <div class="ltm-clickui-stage">
           ${imageUrl ? `
             <div class="ltm-clickui-img-wrap">
-              <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
-              ${svgMarkers ? `<svg class="ltm-clickui-overlay" viewBox="0 0 100 100" preserveAspectRatio="none">${svgMarkers}</svg>` : ""}
+              <img data-preview-img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
+              ${activeOverlayTargets ? `<svg class="ltm-clickui-overlay" data-preview-overlay preserveAspectRatio="none"></svg>` : ""}
             </div>
           ` : `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_no_image", "Изображение не прикреплено"))}</p>`}
         </div>
@@ -691,29 +772,27 @@
       (Array.isArray(ak.zones) && ak.zones.length > 0 ? ak.zones : null) ||
       (Array.isArray(ak.labels) && ak.labels.length > 0 ? ak.labels : null) ||
       [];
-    const svgMarkers = isSolution
-      ? buildTargetSvgOverlay(
-          zones.map((z, idx) => {
-            const r = z && typeof z.rect === "object" && z.rect ? z.rect : z || {};
-            return {
-              index: idx + 1,
-              color: CLICK_TARGET_COLORS[idx % CLICK_TARGET_COLORS.length],
-              x: typeof r.x === "number" ? r.x : null,
-              y: typeof r.y === "number" ? r.y : null,
-              width: typeof r.width === "number" ? r.width : null,
-              height: typeof r.height === "number" ? r.height : null,
-            };
-          })
-        )
-      : "";
+    activeOverlayTargets = isSolution && zones.length > 0
+      ? zones.map((z, idx) => {
+          const r = z && typeof z.rect === "object" && z.rect ? z.rect : z || {};
+          return {
+            index: idx + 1,
+            color: CLICK_TARGET_COLORS[idx % CLICK_TARGET_COLORS.length],
+            x: typeof r.x === "number" ? r.x : null,
+            y: typeof r.y === "number" ? r.y : null,
+            width: typeof r.width === "number" ? r.width : null,
+            height: typeof r.height === "number" ? r.height : null,
+          };
+        })
+      : null;
 
     return `
       <div class="ltm-clickui-grid">
         <div class="ltm-clickui-stage">
           ${imageUrl ? `
             <div class="ltm-clickui-img-wrap">
-              <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
-              ${svgMarkers ? `<svg class="ltm-clickui-overlay" viewBox="0 0 100 100" preserveAspectRatio="none">${svgMarkers}</svg>` : ""}
+              <img data-preview-img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
+              ${activeOverlayTargets ? `<svg class="ltm-clickui-overlay" data-preview-overlay preserveAspectRatio="none"></svg>` : ""}
             </div>
           ` : `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_no_image", "Изображение не прикреплено"))}</p>`}
         </div>
@@ -751,7 +830,7 @@
     );
     const shownImage = isSolution && referenceImage ? referenceImage : baseImage;
     const targets = buildClickTargets(td, answerKey);
-    const svgMarkers = isSolution && !referenceImage ? buildTargetSvgOverlay(targets) : "";
+    activeOverlayTargets = isSolution && !referenceImage && targets.length > 0 ? targets : null;
 
     if (targets.length > 0) {
       return `
@@ -759,8 +838,8 @@
           <div class="ltm-clickui-stage">
             ${shownImage ? `
               <div class="ltm-clickui-img-wrap">
-                <img src="${escapeHtml(shownImage)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
-                ${svgMarkers ? `<svg class="ltm-clickui-overlay" viewBox="0 0 100 100" preserveAspectRatio="none">${svgMarkers}</svg>` : ""}
+                <img data-preview-img src="${escapeHtml(shownImage)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
+                ${activeOverlayTargets ? `<svg class="ltm-clickui-overlay" data-preview-overlay preserveAspectRatio="none"></svg>` : ""}
               </div>
             ` : `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_draw_canvas", "Холст для рисования"))}</p>`}
           </div>
@@ -826,12 +905,7 @@
     ).trim().toLowerCase();
     const isSolution = mode === "solution";
 
-    const isTextErrors =
-      taskSubtype === "text_errors" ||
-      taskType === "error_detection" ||
-      Array.isArray(content?.error_spans) ||
-      Array.isArray(content?.errorSpans) ||
-      Array.isArray(answerKey?.error_spans);
+    const isTextErrors = isErrorDetectionTask(taskType, taskSubtype, taskData, answerKey);
 
     if (isTextErrors) return renderTextErrorsPreview(taskData, answerKey, isSolution);
     if (taskType === "click") return renderClickPreview(taskData, answerKey, isSolution);
@@ -981,8 +1055,9 @@
       payload?.task_subtype ||
       unwrappedTd?.subtype ||
       unwrappedTd?.content?.subtype ||
-      (Array.isArray(unwrappedTd?.content?.error_spans) || Array.isArray(unwrappedAk?.error_spans) ? "text_errors" : "");
-    typePill.textContent = getCanonicalTypeLabel(payload?.task_type || "", resolvedSubtype);
+      unwrappedMeta?.subtype ||
+      "";
+    typePill.textContent = getCanonicalTypeLabel(payload?.task_type || "", resolvedSubtype, unwrappedTd, unwrappedAk);
     titleEl.textContent = displayTitle;
     titleEl.title = fullPrompt && fullPrompt.length > displayTitle.length ? fullPrompt : displayTitle;
 
@@ -1011,11 +1086,15 @@
     });
 
     if (state.loading) {
+      activeOverlayTargets = null;
       bodyEl.innerHTML = `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_loading", "Загружаем предпросмотр задания…"))}</p>`;
     } else if (state.error) {
+      activeOverlayTargets = null;
       bodyEl.innerHTML = `<p class="ltm-tasks-empty" style="color:var(--ltm-urgent-fg)">${escapeHtml(state.error)}</p>`;
     } else if (payload) {
+      activeOverlayTargets = null;
       bodyEl.innerHTML = renderTaskBody(payload, state.mode, state.activeTestQ);
+      hydratePreviewSvgOverlay(bodyEl);
     }
 
     const numLabel = `${t("complexes.task_fallback", "Задание")} ${state.taskIndex + 1} / ${Math.max(1, state.taskTotal)}`;

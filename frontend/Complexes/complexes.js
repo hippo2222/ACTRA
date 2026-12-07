@@ -2667,7 +2667,11 @@ function wt(key, fallback) {
               const typeCounts = new Map();
               const normalizedRows = tasksList.map((task, idx) => {
                 const { ref, taskName } = resolveComplexTaskDisplayName(task);
-                const rawType = String(task?.type || complexTaskTypeCache[ref] || "").trim().toLowerCase();
+                const rawSubtype = String(task?.subtype || task?.task_subtype || "").trim().toLowerCase();
+                const isErrSub = rawSubtype === "error_detection" || rawSubtype === "text_errors" || rawSubtype === "text_choice";
+                const rawType = isErrSub
+                  ? "error_detection"
+                  : String(task?.type || complexTaskTypeCache[ref] || "").trim().toLowerCase();
                 const typeLabel = getLtmCanonicalTaskTypeLabel(rawType);
                 if (rawType) {
                   typeCounts.set(rawType, (typeCounts.get(rawType) || 0) + 1);
@@ -4220,7 +4224,13 @@ function wt(key, fallback) {
                           const refKey = `${modId}/${topicId}/${taskId}`;
                           if (task.name) taskNameCache[refKey] = task.name;
                           const rawTaskType = String(task.type || task.task_type || "").trim().toLowerCase();
-                          if (rawTaskType) taskTypeCache[refKey] = rawTaskType;
+                          const rawSubtype = String(task.subtype || task.task_subtype || "").trim().toLowerCase();
+                          const isErrSub = rawSubtype === "error_detection" || rawSubtype === "text_errors" || rawSubtype === "text_choice";
+                          if (isErrSub) {
+                            taskTypeCache[refKey] = "error_detection";
+                          } else if (rawTaskType) {
+                            taskTypeCache[refKey] = rawTaskType;
+                          }
                         }
                       }
                     }
@@ -4602,12 +4612,20 @@ function wt(key, fallback) {
             const selectableCards = document.querySelectorAll("[data-complex-card-id]");
             selectableCards.forEach((card) => {
               card.addEventListener("click", (event) => {
-                if (!selectionMode) return;
-                if (event.target.closest("button, a, input, label, [role='button']")) return;
-                const complexId = card.getAttribute("data-complex-card-id");
-                const checkbox = card.querySelector("input.complex-select-checkbox");
-                const nextChecked = checkbox ? !checkbox.checked : !selectedComplexes.has(normalizeComplexId(complexId));
-                handleComplexSelection(complexId, nextChecked);
+                if (selectionMode) {
+                  if (event.target.closest("button, a, input, label, [role='button']")) return;
+                  const complexId = card.getAttribute("data-complex-card-id");
+                  const checkbox = card.querySelector("input.complex-select-checkbox");
+                  const nextChecked = checkbox ? !checkbox.checked : !selectedComplexes.has(normalizeComplexId(complexId));
+                  handleComplexSelection(complexId, nextChecked);
+                  return;
+                }
+                // Outside selection mode: clicking anywhere on the card header/body toggles "Подробнее"
+                if (!event.target.closest(".cx-card-body")) return;
+                if (event.target.closest("button, a, input, select, textarea, label, [role='button'], .ltm-split-group, .cx-card-menu-wrapper, .ltm-action-tile, .pin-btn")) return;
+                if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
+                const detailBtn = card.querySelector("button.detail-toggle-btn[data-complex-id]");
+                if (detailBtn) detailBtn.click();
               });
             });
 

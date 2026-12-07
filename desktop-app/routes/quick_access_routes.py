@@ -1322,14 +1322,23 @@ def preview_complex_task(complex_id: str, task_index: int) -> Any:
             or raw_meta.get("subtype")
             or ""
         ).strip().lower()
-        if not task_subtype and (
-            isinstance(inner_content.get("error_spans"), list)
+        content_mode = str(
+            inner_content.get("mode")
+            or inner_task_data.get("mode")
+            or ""
+        ).strip().lower()
+        is_error_detection = (
+            task_type == "error_detection"
+            or task_subtype in ("error_detection", "text_errors", "text_choice")
+            or content_mode in ("text_errors", "text_choice")
+            or isinstance(inner_content.get("error_spans"), list)
             or isinstance(inner_content.get("errorSpans"), list)
             or isinstance(answer_key.get("error_spans"), list)
-        ):
-            task_subtype = "text_errors"
+        )
+        if is_error_detection and not task_subtype:
+            task_subtype = "error_detection"
 
-        if task_subtype == "text_errors" or task_type == "error_detection":
+        if is_error_detection:
             available_levels = [1]
         else:
             available_levels = dm.get_available_levels(

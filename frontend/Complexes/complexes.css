@@ -1611,6 +1611,7 @@
       position: relative;
       padding: 0.85rem 2.5rem 0.85rem 1.25rem !important;
       gap: 0 !important;
+      cursor: pointer;
     }
 
     .ltm-pin-corner-btn,
