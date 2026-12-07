@@ -9318,10 +9318,13 @@ class EditorDashboard {
         try {
             const pruneFromComplexes = Boolean(this._pendingPruneFromComplexes);
             this._pendingPruneFromComplexes = false;
+            const deletePayload = pruneFromComplexes
+                ? { tasks: serverTasks, prune_from_complexes: true }
+                : { tasks: serverTasks };
             const response = await fetch('/api/editor/tasks/delete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tasks: serverTasks, prune_from_complexes: pruneFromComplexes })
+                body: JSON.stringify(deletePayload)
             });
             const data = await response.json();
 
