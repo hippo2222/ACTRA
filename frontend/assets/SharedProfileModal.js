@@ -456,6 +456,7 @@
                         </div>
                     </div>
                 </div>
+                ${buildAuthorHealthAlertRowHtml()}
             </div>
             <div class="border-t border-border-subtle p-2">
                 <button id="sharedProfileLogout" type="button"
@@ -505,6 +506,14 @@
                 if (isThemeSectionExpanded) {
                     renderHostedThemeOptions(getCurrentThemeId());
                 }
+            });
+        }
+
+        const healthBtn = document.getElementById('sharedProfileComplexHealthBtn');
+        if (healthBtn) {
+            healthBtn.addEventListener('click', () => {
+                closeProfileMenu();
+                openAuthorComplexHealthModal();
             });
         }
 
@@ -952,6 +961,133 @@
             console.error('[SharedProfileMenu] Failed to select profile:', error);
             showToast(wt('profile_modal.toast_switch_network', 'Ошибка сети при переключении профиля'));
         }
+    }
+
+    function buildAuthorHealthAlertRowHtml() {
+        const health = (window.GlobalHeader && typeof window.GlobalHeader.getAuthorHealth === 'function')
+            ? window.GlobalHeader.getAuthorHealth()
+            : window.__ACTRA_AUTHOR_HEALTH;
+        const count = Number(health?.broken_count || 0);
+        if (!(count > 0)) return '';
+        const title = wt('profile_modal.author_health_title', 'Проблемы в комплексах ({count})').replace('{count}', String(count));
+        const sub = wt('profile_modal.author_health_sub', 'Найдены удалённые или битые задания');
+        return `
+            <button id="sharedProfileComplexHealthBtn" type="button"
+                class="shared-profile-focus-target flex w-full items-center justify-between gap-3 rounded-2xl border border-error/40 bg-error/5 px-4 py-3 text-left transition-colors hover:bg-error/10">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-error/30 bg-surface-1 text-error">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">warning</span>
+                        <span style="position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:999px;background:#EF4444;box-shadow:0 0 0 2px var(--color-surface-1,#fff)"></span>
+                    </span>
+                    <div class="min-w-0">
+                        <div class="text-sm font-semibold text-error">${escapeHtml(title)}</div>
+                        <div class="mt-0.5 text-xs text-text-secondary">${escapeHtml(sub)}</div>
+                    </div>
+                </div>
+                <span class="material-symbols-outlined text-error" aria-hidden="true">chevron_right</span>
+            </button>
+        `;
+    }
+
+    function openAuthorComplexHealthModal() {
+        const existing = document.getElementById('actraAuthorHealthModal');
+        if (existing) existing.remove();
+
+        const backdrop = document.createElement('div');
+        backdrop.id = 'actraAuthorHealthModal';
+        backdrop.className = 'fixed inset-0 z-[1300] flex items-center justify-center p-4';
+        backdrop.style.background = 'rgba(15, 23, 42, 0.48)';
+        backdrop.style.backdropFilter = 'blur(3px)';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+
+        const renderBody = () => {
+            const health = (window.GlobalHeader && typeof window.GlobalHeader.getAuthorHealth === 'function')
+                ? window.GlobalHeader.getAuthorHealth()
+                : (window.__ACTRA_AUTHOR_HEALTH || { items: [] });
+            const items = Array.isArray(health?.items) ? health.items : [];
+
+            const listHtml = items.length === 0
+                ? `<div class="rounded-xl border border-success/30 bg-success/5 p-4 text-center text-sm text-text-main">${escapeHtml(wt('profile_modal.author_health_all_clean', 'Все комплексы в порядке — битых заданий нет.'))}</div>`
+                : items.map((item) => {
+                    const tasksHtml = (item.broken_tasks || []).map((bt) => {
+                        const num = Number(bt.task_index || 0) + 1;
+                        return `<li class="flex items-center justify-between gap-2 text-xs text-text-secondary py-1 border-b border-border-subtle last:border-b-0">
+                            <span class="truncate"><strong>#${num}</strong> · ${escapeHtml(bt.task_ref || wt('profile_modal.author_health_invalid_ref', 'Некорректная ссылка'))}</span>
+                            <span class="shrink-0 font-semibold text-error">${escapeHtml(wt('complexes.ltm_task_missing_badge', 'Не найдено'))}</span>
+                        </li>`;
+                    }).join('');
+                    return `
+                        <div class="rounded-xl border border-border-subtle bg-surface-1 p-3.5 flex flex-col gap-2.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="font-semibold text-sm text-text-main truncate">${escapeHtml(item.complex_name)}</div>
+                                <span class="shrink-0 rounded-full bg-error/10 px-2 py-0.5 text-xs font-bold text-error">${Number(item.broken_count || 0)}</span>
+                            </div>
+                            <ul class="m-0 list-none p-0">${tasksHtml}</ul>
+                            <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+                                <a href="/complexes/create?edit=${encodeURIComponent(item.complex_id)}"
+                                   class="inline-flex items-center gap-1 rounded-lg border border-border-strong bg-surface-1 px-3 py-1.5 text-xs font-semibold text-text-main hover:bg-bg-hover">
+                                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
+                                    <span>${escapeHtml(wt('profile_modal.author_health_open_editor', 'Открыть в редакторе'))}</span>
+                                </a>
+                                <button type="button" data-prune-complex-id="${escapeHtml(item.complex_id)}"
+                                    class="inline-flex items-center gap-1 rounded-lg bg-error px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90">
+                                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">cleaning_services</span>
+                                    <span>${escapeHtml(wt('profile_modal.author_health_prune_btn', 'Убрать битые ссылки'))}</span>
+                                </button>
+                            </div>
+                        </div>`;
+                }).join('');
+
+            backdrop.innerHTML = `
+                <div class="w-full max-w-lg max-h-[84vh] flex flex-col overflow-hidden rounded-2xl border border-border-strong bg-surface-1 shadow-2xl">
+                    <div class="flex items-center justify-between gap-3 border-b border-border-subtle px-5 py-3.5">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="material-symbols-outlined text-error text-[20px]" aria-hidden="true">warning</span>
+                            <h3 class="m-0 truncate text-base font-bold text-text-main">${escapeHtml(wt('profile_modal.author_health_modal_title', 'Битые задания в комплексах'))}</h3>
+                        </div>
+                        <button type="button" data-close-health-modal class="flex size-8 items-center justify-center rounded-full text-text-secondary hover:bg-bg-secondary hover:text-text-main">
+                            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                        </button>
+                    </div>
+                    <div class="overflow-y-auto p-4 flex flex-col gap-3">${listHtml}</div>
+                </div>`;
+
+            backdrop.querySelector('[data-close-health-modal]')?.addEventListener('click', () => backdrop.remove());
+            backdrop.querySelectorAll('[data-prune-complex-id]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const cid = btn.getAttribute('data-prune-complex-id');
+                    if (!cid) return;
+                    btn.disabled = true;
+                    try {
+                        const resp = await fetch(`/api/complexes/${encodeURIComponent(cid)}/prune-broken-tasks`, {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                        });
+                        const res = await resp.json().catch(() => ({}));
+                        if (resp.ok && res.ok) {
+                            showToast(wt('profile_modal.author_health_pruned_toast', 'Битые ссылки удалены из комплекса'), 'success', 2000);
+                            if (window.GlobalHeader && typeof window.GlobalHeader.refreshAuthorAlerts === 'function') {
+                                await window.GlobalHeader.refreshAuthorAlerts();
+                            }
+                            renderBody();
+                        } else {
+                            btn.disabled = false;
+                            showToast(wt('profile_modal.author_health_prune_error', 'Не удалось очистить битые ссылки'));
+                        }
+                    } catch (_) {
+                        btn.disabled = false;
+                        showToast(wt('profile_modal.author_health_prune_error', 'Не удалось очистить битые ссылки'));
+                    }
+                });
+            });
+        };
+
+        backdrop.addEventListener('click', (e) => {
+            if (e.target === backdrop) backdrop.remove();
+        });
+        document.body.appendChild(backdrop);
+        renderBody();
     }
 
     window.openProfileMenu = openProfileMenu;

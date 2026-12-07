@@ -111,6 +111,49 @@
     return `/api/local-image?path=${encodeURIComponent(raw)}`;
   }
 
+  function collectImageUrls(...sources) {
+    const out = [];
+    const seen = new Set();
+    const visit = (val) => {
+      if (!val) return;
+      if (Array.isArray(val)) {
+        val.forEach(visit);
+        return;
+      }
+      const url = resolveImageUrl(val);
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        out.push(url);
+      }
+    };
+    sources.forEach(visit);
+    return out;
+  }
+
+  function renderPreviewImagesHtml(urls, altText, maxHeightRem) {
+    const list = Array.isArray(urls) ? urls.filter(Boolean) : [];
+    if (list.length === 0) return "";
+    const alt = escapeHtml(altText || "");
+    const maxH = maxHeightRem || 16;
+    if (list.length === 1) {
+      return `
+        <div class="ltm-clickui-stage" style="padding:0.5rem;min-height:0">
+          <div class="ltm-clickui-img-wrap">
+            <img src="${escapeHtml(list[0])}" alt="${alt}" style="max-height:${maxH}rem;object-fit:contain" />
+          </div>
+        </div>`;
+    }
+    const gridItems = list
+      .map(
+        (u) => `
+          <div class="ltm-clickui-img-wrap" style="flex:1 1 11rem;max-width:100%">
+            <img src="${escapeHtml(u)}" alt="${alt}" style="max-height:${Math.max(10, maxH - 3)}rem;max-width:100%;object-fit:contain" />
+          </div>`
+      )
+      .join("");
+    return `<div class="ltm-clickui-stage" style="padding:0.5rem;min-height:0;display:flex;flex-wrap:wrap;gap:0.5rem;justify-content:center">${gridItems}</div>`;
+  }
+
   function extractTaskImageUrl(taskData) {
     const td = taskData || {};
     const content = td.content || {};
@@ -278,15 +321,19 @@
       ? ak.targets
       : Array.isArray(content.targets) && content.targets.length > 0
         ? content.targets
-        : Array.isArray(content.zones) && content.zones.length > 0
-          ? content.zones
-          : Array.isArray(content.areas) && content.areas.length > 0
-            ? content.areas
-            : Array.isArray(td.targets) && td.targets.length > 0
-              ? td.targets
-              : Array.isArray(td.zones) && td.zones.length > 0
-                ? td.zones
-                : [];
+        : Array.isArray(content.annotations) && content.annotations.length > 0
+          ? content.annotations
+          : Array.isArray(content.regions) && content.regions.length > 0
+            ? content.regions
+            : Array.isArray(content.zones) && content.zones.length > 0
+              ? content.zones
+              : Array.isArray(content.areas) && content.areas.length > 0
+                ? content.areas
+                : Array.isArray(td.targets) && td.targets.length > 0
+                  ? td.targets
+                  : Array.isArray(td.zones) && td.zones.length > 0
+                    ? td.zones
+                    : [];
 
     if (zones.length > 0) {
       return zones.map((zone, idx) => ({
@@ -429,11 +476,35 @@
       Number(td?.settings?.difficulty || td?.difficulty || 1) >= 2
     );
 
+    const qImages = collectImageUrls(
+      q.image_asset_url,
+      q.image_url,
+      q.image_asset_id ? { asset_id: q.image_asset_id } : "",
+      q.asset_id ? { asset_id: q.asset_id } : "",
+      q.image_path,
+      q.image,
+      q.images,
+      content.images,
+      extractTaskImageUrl(td)
+    );
+
     const correctTextAnswers = [];
     const optionsHtml = options.map((opt, idx) => {
-      const optText = typeof opt === "object" && opt !== null ? String(opt.text || opt.label || opt.value || "") : String(opt);
+      const isObj = typeof opt === "object" && opt !== null;
+      const optText = isObj ? String(opt.text || opt.label || opt.value || "") : String(opt);
+      const optImgUrl = isObj
+        ? resolveImageUrl(
+            opt.image_asset_url ||
+            opt.image_url ||
+            (opt.image_asset_id ? { asset_id: opt.image_asset_id } : "") ||
+            (opt.asset_id ? { asset_id: opt.asset_id } : "") ||
+            opt.image_path ||
+            opt.image ||
+            ""
+          )
+        : "";
       const isCorrect =
-        (typeof opt === "object" && opt !== null && (opt.is_correct || opt.correct)) ||
+        (isObj && (opt.is_correct || opt.correct)) ||
         correctSet.has(String(idx)) ||
         correctSet.has(optText);
       if (isCorrect && optText) correctTextAnswers.push(optText);
@@ -441,14 +512,19 @@
       return `
         <div class="ltm-testui-opt${showCorrect ? " is-correct" : ""}">
           <span class="ltm-testui-radio" aria-hidden="true">${showCorrect ? '<span class="material-symbols-outlined" style="font-size:0.8rem">check</span>' : ""}</span>
-          <span>${escapeHtml(optText)}</span>
+          <span style="display:flex;flex-direction:column;gap:0.35rem;min-width:0">
+            ${optImgUrl ? `<img src="${escapeHtml(optImgUrl)}" alt="" style="max-height:7.5rem;max-width:100%;object-fit:contain;border-radius:0.45rem;align-self:flex-start" />` : ""}
+            ${optText ? `<span>${escapeHtml(optText)}</span>` : ""}
+          </span>
         </div>
       `;
     }).join("");
 
+    const qImageHtml = renderPreviewImagesHtml(qImages, qText, 15);
+
     const bodyContentHtml = isLevel2TextMode
-      ? `<textarea class="ltm-oaui-textarea${isSolution ? " is-correct" : ""}" readonly placeholder="${escapeHtml(t("complexes.preview_open_placeholder", "Поле для ввода ответа ученика…"))}">${isSolution ? escapeHtml(correctTextAnswers.join("; ") || String(q.reference_answer || "")) : ""}</textarea>`
-      : `<div class="ltm-testui-options">${optionsHtml || `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_no_options", "Варианты ответа отсутствуют"))}</p>`}</div>`;
+      ? `${qImageHtml}<textarea class="ltm-oaui-textarea${isSolution ? " is-correct" : ""}" readonly placeholder="${escapeHtml(t("complexes.preview_open_placeholder", "Поле для ввода ответа ученика…"))}">${isSolution ? escapeHtml(correctTextAnswers.join("; ") || String(q.reference_answer || "")) : ""}</textarea>`
+      : `${qImageHtml}<div class="ltm-testui-options">${optionsHtml || `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_no_options", "Варианты ответа отсутствуют"))}</p>`}</div>`;
 
     const sidebarHtml = questions.length > 1 ? `
       <aside class="ltm-testui-sidebar">
@@ -498,6 +574,14 @@
     const akQuestions = Array.isArray(ak.questions) && ak.questions.length > 0 ? ak.questions : null;
     const firstAk = akQuestions ? akQuestions[0] : ak;
     const promptText = String(firstQ.question || firstQ.prompt || content.question || content.prompt || td.question || td.description || "").trim();
+    const formatKeywords = (kw) =>
+      Array.isArray(kw)
+        ? kw
+            .map((k) => (typeof k === "object" && k !== null ? String(k.text || k.keyword || k.value || "") : String(k || "")))
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join(", ")
+        : "";
     const reference = String(
       firstQ.reference_answer ||
       firstQ.correct_answer ||
@@ -509,17 +593,31 @@
       firstAk.expected_answer ||
       firstAk.correct_answer ||
       (Array.isArray(firstAk.accepted_answers) ? firstAk.accepted_answers[0] : "") ||
-      (Array.isArray(firstAk.keywords) ? firstAk.keywords.join(", ") : "") ||
+      formatKeywords(firstAk.keywords) ||
+      formatKeywords(firstQ.keywords) ||
+      formatKeywords(content.keywords) ||
       ak.reference_answer ||
       ak.expected_answer ||
       ""
     ).trim();
     const hintText = String(firstQ.hint || content.hint || "").trim();
+    const openImages = collectImageUrls(
+      firstQ.image_asset_url,
+      firstQ.image_url,
+      firstQ.image_asset_id ? { asset_id: firstQ.image_asset_id } : "",
+      firstQ.asset_id ? { asset_id: firstQ.asset_id } : "",
+      firstQ.image_path,
+      firstQ.image,
+      firstQ.images,
+      content.images,
+      extractTaskImageUrl(td)
+    );
 
     return `
       <div class="ltm-oaui-shell">
         <div class="ltm-oaui-body">
           <p class="ltm-testui-q">${escapeHtml(promptText || td.name || td.meta?.name || "")}</p>
+          ${renderPreviewImagesHtml(openImages, td.name || td.meta?.name || "", 17)}
           <textarea class="ltm-oaui-textarea${isSolution ? " is-correct" : ""}" readonly placeholder="${escapeHtml(t("complexes.preview_open_placeholder", "Поле для ввода ответа ученика…"))}">${isSolution ? escapeHtml(reference) : ""}</textarea>
         </div>
         ${hintText ? `<div class="ltm-oaui-hint-bar">${escapeHtml(hintText)}</div>` : ""}
@@ -685,6 +783,11 @@
       });
     }
 
+    const seqImgUrl = extractTaskImageUrl(td);
+    const seqImgHtml = seqImgUrl
+      ? `<div class="ltm-clickui-stage" style="padding:0.5rem;min-height:0"><div class="ltm-clickui-img-wrap"><img src="${escapeHtml(seqImgUrl)}" alt="" style="max-height:15rem;object-fit:contain" /></div></div>`
+      : "";
+
     if (groups.length > 0) {
       const poolItems = isSolution
         ? []
@@ -718,6 +821,7 @@
       return `
         <div class="ltm-sequi-wrap">
           ${promptText ? `<p class="ltm-testui-q">${escapeHtml(promptText)}</p>` : ""}
+          ${seqImgHtml}
           <div class="ltm-seq-groups">${groupsHtml}</div>
           ${!isSolution && poolItems.length ? `
             <div class="ltm-sequi-pool">

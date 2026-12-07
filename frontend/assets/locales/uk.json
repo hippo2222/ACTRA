@@ -982,7 +982,8 @@
     "parts_plan_saved_impact": "Наступний запуск ступеня врахує обраний поділ.",
     "parts_plan_saved_next": "Можна одразу починати проходження.",
     "parts_plan_custom_badge": "Власні межі",
-    "parts_plan_chains_tooltip": "Пов'язані завдання йдуть поспіль і не розриваються між частинами"
+    "parts_plan_chains_tooltip": "Пов'язані завдання йдуть поспіль і не розриваються між частинами",
+    "ltm_task_missing_badge": "Не знайдено"
   },
   "create": {
     "button": "Створити",
@@ -1652,7 +1653,8 @@
     "profile_fallback": "Профіль",
     "nav_aria": "Основна навігація",
     "brand_aria": "ACTRA, на головну",
-    "lang_aria": "Вибір мови"
+    "lang_aria": "Вибір мови",
+    "author_broken_tasks_tooltip": "У ваших комплексах знайдено биті завдання ({count})"
   },
   "lang": {
     "ru": "Русский",
@@ -2706,7 +2708,16 @@
     "premium_promo_trigger_complexes_limit_title": "Більше комплексів у Premium",
     "premium_promo_trigger_complexes_limit_lead": "Більше особистих комплексів та матеріалів у бібліотеці.",
     "premium_promo_trigger_microcards_limit_title": "Більше колод мікрокарток у Premium",
-    "premium_promo_trigger_microcards_limit_lead": "Free-план: до 4 своїх колод та 8 загалом з каталогом. Premium знімає ліміт."
+    "premium_promo_trigger_microcards_limit_lead": "Free-план: до 4 своїх колод та 8 загалом з каталогом. Premium знімає ліміт.",
+    "author_health_title": "Проблеми в комплексах ({count})",
+    "author_health_sub": "Знайдено видалені або биті завдання",
+    "author_health_all_clean": "Усі комплекси в порядку — битих завдань немає.",
+    "author_health_invalid_ref": "Некоректне посилання",
+    "author_health_open_editor": "Відкрити в редакторі",
+    "author_health_prune_btn": "Прибрати биті посилання",
+    "author_health_modal_title": "Биті завдання в комплексах",
+    "author_health_pruned_toast": "Биті посилання видалено з комплексу",
+    "author_health_prune_error": "Не вдалося очистити биті посилання"
   },
   "reference": {
     "default_category": "Знайомимось з проєктом",
@@ -5907,7 +5918,8 @@
     "k_create_draft_skipped_next": "До комплексу додано лише збережені завдання.",
     "k_delete_task": "Видалити завдання",
     "k_task_deleted": "Завдання видалено",
-    "k_tasks_deleted_plural": "Видалено завдань:"
+    "k_tasks_deleted_plural": "Видалено завдань:",
+    "delete_task_used_in_complexes_confirm": "Це завдання використовується в комплексах: {names}. Видалити завдання та прибрати його з цих комплексів?"
   },
   "wl": {
     "k001": "Ласкаво просимо",

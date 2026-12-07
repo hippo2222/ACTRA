@@ -1380,3 +1380,235 @@ def preview_complex_task(complex_id: str, task_index: int) -> Any:
             exc,
         )
         return jsonify({"ok": False, "error": "task_preview_failed"}), 500
+
+
+def _collect_existing_task_refs(storage_service: Any) -> Optional[set]:
+    """Fast single-pass collection of existing (module_id, topic_id, task_id) refs without loading JSON bodies."""
+    refs: set = set()
+    content_repo = getattr(storage_service, "content_repository", None)
+    if content_repo is not None and hasattr(content_repo, "list_task_refs"):
+        try:
+            for item in content_repo.list_task_refs() or []:
+                if isinstance(item, (tuple, list)) and len(item) >= 3:
+                    refs.add(f"{str(item[0]).strip()}/{str(item[1]).strip()}/{str(item[2]).strip()}")
+                elif isinstance(item, str) and item.strip():
+                    refs.add(item.strip().replace("\\", "/"))
+            return refs
+        except Exception:
+            pass
+    if hasattr(storage_service, "load_modules"):
+        try:
+            modules = storage_service.load_modules() or []
+            for mod in modules:
+                if not isinstance(mod, dict):
+                    continue
+                mod_id = str(mod.get("id") or "").strip()
+                for topic in (mod.get("topics") or []):
+                    if not isinstance(topic, dict):
+                        continue
+                    topic_id = str(topic.get("id") or "").strip()
+                    for task in (topic.get("tasks") or []):
+                        if not isinstance(task, dict):
+                            continue
+                        task_id = str(task.get("id") or "").strip()
+                        if mod_id and topic_id and task_id:
+                            refs.add(f"{mod_id}/{topic_id}/{task_id}")
+            return refs
+        except Exception:
+            pass
+    return None
+
+
+def _extract_complex_task_ref(raw_entry: Any) -> str:
+    if isinstance(raw_entry, str):
+        return raw_entry.strip().replace("\\", "/")
+    if isinstance(raw_entry, dict):
+        ref = str(raw_entry.get("task_ref") or raw_entry.get("ref") or "").strip().replace("\\", "/")
+        if ref:
+            return ref
+        cat = str(raw_entry.get("module_id") or raw_entry.get("category") or "").strip()
+        top = str(raw_entry.get("topic_id") or "").strip()
+        tid = str(raw_entry.get("id") or raw_entry.get("task_id") or "").strip()
+        if cat and top and tid:
+            return f"{cat}/{top}/{tid}"
+        if cat and tid:
+            return f"{cat}/{tid}"
+    return ""
+
+
+def _find_broken_tasks_in_complex(obj: Any, existing_refs: Optional[set], storage_service: Any) -> List[Dict[str, Any]]:
+    tasks = list(obj.get("tasks") or []) if isinstance(obj, dict) else list(getattr(obj, "tasks", None) or [])
+    broken: List[Dict[str, Any]] = []
+    for idx, entry in enumerate(tasks):
+        ref = _extract_complex_task_ref(entry)
+        parts = [p for p in ref.split("/") if p]
+        if len(parts) < 2:
+            broken.append({"task_index": idx, "task_ref": ref, "reason": "invalid_ref"})
+            continue
+        if len(parts) >= 3:
+            canonical = f"{parts[0]}/{parts[1]}/{parts[-1]}"
+            if existing_refs is not None:
+                if canonical not in existing_refs:
+                    broken.append({"task_index": idx, "task_ref": canonical, "reason": "missing_task"})
+            else:
+                loaded = None
+                try:
+                    loaded = storage_service.load_task(parts[0], parts[1], parts[-1])
+                except Exception:
+                    loaded = None
+                if not isinstance(loaded, dict):
+                    broken.append({"task_index": idx, "task_ref": canonical, "reason": "missing_task"})
+        else:
+            loaded = None
+            try:
+                loaded = storage_service.load_task(parts[0], parts[1])
+            except Exception:
+                loaded = None
+            if not isinstance(loaded, dict):
+                broken.append({"task_index": idx, "task_ref": ref, "reason": "missing_task"})
+    return broken
+
+
+def _is_owned_author_complex(obj: Any, current_user_id: str) -> bool:
+    if not is_hosted_web_runtime():
+        return True
+    if not isinstance(obj, dict):
+        return False
+    scope = str(obj.get("content_scope") or "").strip().lower()
+    if scope == "linked_library":
+        return False
+    ownership = obj.get("ownership") if isinstance(obj.get("ownership"), dict) else {}
+    if ownership.get("is_owned_by_current_user") is True:
+        return True
+    owner = str(obj.get("owner_user_id") or obj.get("created_by_user_id") or "").strip()
+    return bool(owner and owner == str(current_user_id or "").strip())
+
+
+@quick_access_bp.route("/api/author/complex-health", methods=["GET"])
+def get_author_complex_health() -> Any:
+    """Быстрый аудит целостности авторских комплексов: выявляет удалённые/битые задания."""
+    try:
+        ctx = get_ctx()
+        if str(getattr(ctx, "user_id", "") or "").strip() == "guest":
+            return jsonify({"ok": True, "broken_count": 0, "affected_complexes_count": 0, "items": []})
+
+        raw_complexes = ctx.complex_service.get_all_complexes() or []
+        if is_hosted_web_runtime():
+            raw_complexes = _adopt_ownerless_complexes_for_current_user(
+                raw_complexes,
+                current_user_id=ctx.user_id,
+            )
+            all_complexes = [
+                _serialize_complex_payload(c, current_user_id=ctx.user_id)
+                for c in raw_complexes
+            ]
+        else:
+            all_complexes = raw_complexes
+        owned = [c for c in all_complexes if _is_owned_author_complex(c, ctx.user_id)]
+        if not owned:
+            return jsonify({"ok": True, "broken_count": 0, "affected_complexes_count": 0, "items": []})
+
+        existing_refs = _collect_existing_task_refs(ctx.storage_service)
+        items: List[Dict[str, Any]] = []
+        total_broken = 0
+        for comp in owned:
+            broken = _find_broken_tasks_in_complex(comp, existing_refs, ctx.storage_service)
+            if not broken:
+                continue
+            cid = str(comp.get("id") if isinstance(comp, dict) else getattr(comp, "id", "") or "")
+            cname = str(comp.get("name") if isinstance(comp, dict) else getattr(comp, "name", "") or cid)
+            total_broken += len(broken)
+            items.append(
+                {
+                    "complex_id": cid,
+                    "complex_name": cname,
+                    "broken_count": len(broken),
+                    "broken_tasks": broken,
+                }
+            )
+
+        return jsonify(
+            {
+                "ok": True,
+                "broken_count": total_broken,
+                "affected_complexes_count": len(items),
+                "items": items,
+            }
+        )
+    except Exception as exc:
+        logger.exception("[HTTP] Failed to compute author complex health: %s", exc)
+        return jsonify({"ok": False, "error": "complex_health_failed"}), 500
+
+
+@quick_access_bp.route("/api/complexes/<string:complex_id>/prune-broken-tasks", methods=["POST"])
+def prune_broken_complex_tasks(complex_id: str) -> Any:
+    """Удаляет несуществующие/битые ссылки на задания из авторского комплекса."""
+    try:
+        ctx = get_ctx()
+        if str(getattr(ctx, "user_id", "") or "").strip() == "guest":
+            return jsonify({"ok": False, "error": "guest_cannot_edit"}), 403
+
+        obj = _get_complex_by_id(complex_id)
+        if not obj or not _is_owned_author_complex(obj, ctx.user_id):
+            return jsonify({"ok": False, "error": "complex_not_found"}), 404
+
+        existing_refs = _collect_existing_task_refs(ctx.storage_service)
+        broken = _find_broken_tasks_in_complex(obj, existing_refs, ctx.storage_service)
+        if not broken:
+            tasks_now = list(obj.get("tasks") or []) if isinstance(obj, dict) else list(getattr(obj, "tasks", None) or [])
+            return jsonify({"ok": True, "complex_id": complex_id, "removed_count": 0, "remaining_count": len(tasks_now)})
+
+        broken_indices = {int(b["task_index"]) for b in broken}
+        broken_refs = {str(b["task_ref"]) for b in broken if b.get("task_ref")}
+        raw_tasks = list(obj.get("tasks") or []) if isinstance(obj, dict) else list(getattr(obj, "tasks", None) or [])
+        cleaned_tasks = [t for i, t in enumerate(raw_tasks) if i not in broken_indices]
+
+        new_chains = None
+        if isinstance(obj, dict):
+            obj["tasks"] = cleaned_tasks
+            if isinstance(obj.get("chains"), list):
+                new_chains = []
+                for ch in obj["chains"]:
+                    if isinstance(ch, dict) and isinstance(ch.get("tasks"), list):
+                        kept = [t for t in ch["tasks"] if str(t).strip().replace("\\", "/") not in broken_refs]
+                        if len(kept) >= 2:
+                            ch["tasks"] = kept
+                            new_chains.append(ch)
+                obj["chains"] = new_chains
+        else:
+            obj.tasks = cleaned_tasks
+            if isinstance(getattr(obj, "chains", None), list):
+                new_chains = []
+                for ch in obj.chains:
+                    ch_tasks = ch.get("tasks") if isinstance(ch, dict) else getattr(ch, "tasks", None)
+                    if isinstance(ch_tasks, list):
+                        kept = [t for t in ch_tasks if str(t).strip().replace("\\", "/") not in broken_refs]
+                        if len(kept) >= 2:
+                            if isinstance(ch, dict):
+                                ch["tasks"] = kept
+                            else:
+                                ch.tasks = kept
+                            new_chains.append(ch)
+                obj.chains = new_chains
+
+        if hasattr(ctx.complex_service, "update_complex"):
+            updates: Dict[str, Any] = {"tasks": cleaned_tasks}
+            if new_chains is not None:
+                updates["chains"] = new_chains
+            ctx.complex_service.update_complex(complex_id, updates)
+        else:
+            ctx.complex_service.save_complex(obj)
+        return jsonify(
+            {
+                "ok": True,
+                "complex_id": complex_id,
+                "removed_count": len(broken_indices),
+                "remaining_count": len(cleaned_tasks),
+            }
+        )
+    except Exception as exc:
+        degraded_response = _maybe_hosted_shadow_write_error_response(exc)
+        if degraded_response is not None:
+            return degraded_response
+        logger.exception("[HTTP] Failed to prune broken tasks from complex %s: %s", complex_id, exc)
+        return jsonify({"ok": False, "error": "prune_broken_failed"}), 500

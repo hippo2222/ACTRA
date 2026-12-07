@@ -2664,6 +2664,8 @@ function wt(key, fallback) {
                   ? healthEntry.weak_task_refs.map((r) => String(r || "").split("#")[0].trim())
                   : []
               );
+              const isLinkedComplex = Boolean(complex?.content_scope === "linked_library" || String(complex?.id || "").startsWith("linked_"));
+              const hasCatalog = Object.keys(complexTaskTypeCache).length > 0 || Object.keys(complexTaskNameCache).length > 0;
               const typeCounts = new Map();
               const normalizedRows = tasksList.map((task, idx) => {
                 const { ref, taskName } = resolveComplexTaskDisplayName(task);
@@ -2678,7 +2680,8 @@ function wt(key, fallback) {
                 }
                 const partNum = totalParts > 1 ? Math.min(totalParts, Math.floor(idx / Math.max(1, perPart)) + 1) : 1;
                 const isWeak = Boolean(ref && weakRefSet.has(ref));
-                return { idx, taskName: taskName || `${wt('complexes.task_fallback', 'Задание')} ${idx + 1}`, rawType, typeLabel, partNum, isWeak };
+                const isMissing = Boolean(!isLinkedComplex && hasCatalog && ref && !(ref in complexTaskTypeCache) && !(ref in complexTaskNameCache));
+                return { idx, taskName: taskName || `${wt('complexes.task_fallback', 'Задание')} ${idx + 1}`, rawType, typeLabel, partNum, isWeak, isMissing };
               });
 
               const filterChipsHtml = [
@@ -2703,14 +2706,15 @@ function wt(key, fallback) {
                     </div>
                     <div class="ltm-task-row-trail">
                       ${metaText ? `<span class="ltm-task-meta">${escapeHtml(metaText)}</span>` : ""}
-                      ${row.isWeak ? `<span class="ltm-task-status ltm-task-status--weak">${escapeHtml(wt('complexes.ltm_task_weak_badge', 'Ослабло'))}</span>` : ""}
+                      ${row.isMissing ? `<span class="ltm-task-status ltm-task-status--weak">${escapeHtml(wt('complexes.ltm_task_missing_badge', 'Не найдено'))}</span>` : (row.isWeak ? `<span class="ltm-task-status ltm-task-status--weak">${escapeHtml(wt('complexes.ltm_task_weak_badge', 'Ослабло'))}</span>` : "")}
                       <button class="ltm-task-preview-btn" type="button"
                         data-preview-complex-id="${safeComplexId}"
                         data-preview-complex-name="${safeComplexName}"
                         data-preview-task-index="${row.idx}"
                         data-preview-task-total="${normalizedRows.length}"
-                        title="${escapeHtml(wt('complexes.preview_btn_title', 'Предпросмотр задания'))}"
-                        aria-label="${escapeHtml(wt('complexes.preview_btn_aria', 'Предпросмотр задания {n}').replace('{n}', numStr))}">
+                        ${row.isMissing ? "disabled" : ""}
+                        title="${escapeHtml(row.isMissing ? wt('complexes.ltm_task_missing_badge', 'Не найдено') : wt('complexes.preview_btn_title', 'Предпросмотр задания'))}"
+                        aria-label="${escapeHtml(row.isMissing ? wt('complexes.ltm_task_missing_badge', 'Не найдено') : wt('complexes.preview_btn_aria', 'Предпросмотр задания {n}').replace('{n}', numStr))}">
                         <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
                       </button>
                     </div>
@@ -4566,16 +4570,15 @@ function wt(key, fallback) {
                       </div>
                       <div class="cx-card-badges">
                         ${premiumArchiveBadge}${linkedStatusBadge}${ltmStatusPill}${tasksPlainMeta}${memoryMeterHtml}
-                        <button type="button" class="detail-toggle-btn ltm-detail-trigger" data-complex-id="${safeComplexId}" aria-expanded="false" aria-controls="cx-detail-${safeComplexId}">
-                          <span class="truncate">${wt('complexes.ltm_btn_details_short', 'Подробнее')}</span>
-                          <span class="material-symbols-outlined cx-toggle-chevron" aria-hidden="true">expand_more</span>
-                        </button>
                       </div>
                     </div>
                     ${extraAlertsHtml ? `<div class="cx-card-meta-stack">${extraAlertsHtml}</div>` : ""}
                   </div>
                   ${actionTilesHtml}
                 </div>
+                <button type="button" class="detail-toggle-btn ltm-detail-trigger" data-complex-id="${safeComplexId}" aria-expanded="false" aria-controls="cx-detail-${safeComplexId}" title="${escapeHtml(wt('complexes.ltm_btn_details_short', 'Подробнее'))}" aria-label="${escapeHtml(wt('complexes.ltm_btn_details_short', 'Подробнее'))}">
+                  <span class="material-symbols-outlined cx-toggle-chevron" aria-hidden="true">expand_more</span>
+                </button>
               </div>
               ${detailPanelHtml}
             </div>`;
@@ -5035,8 +5038,11 @@ function wt(key, fallback) {
                 const isExpanded = panel.classList.contains("expanded");
                 panel.classList.toggle("expanded", !isExpanded);
                 btn.setAttribute("aria-expanded", String(!isExpanded));
+                const nextTitle = !isExpanded ? wt('complexes.btn_collapse', 'Свернуть') : wt('complexes.ltm_btn_details_short', 'Подробнее');
+                btn.setAttribute("title", nextTitle);
+                btn.setAttribute("aria-label", nextTitle);
                 const label = btn.querySelector(".truncate");
-                if (label) label.textContent = !isExpanded ? wt('complexes.btn_collapse', 'Свернуть') : wt('complexes.ltm_btn_details_short', 'Подробнее');
+                if (label) label.textContent = nextTitle;
                 const chevron = btn.querySelector(".cx-toggle-chevron");
                 if (chevron) chevron.classList.toggle("is-expanded", !isExpanded);
               });

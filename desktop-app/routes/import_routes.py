@@ -877,20 +877,59 @@ def _save_task_to_storage(
 # ---------------------------------------------------------------------------
 
 
+@import_bp.route("/api/editor/tasks/usage", methods=["POST"])
+def check_editor_tasks_usage() -> Any:
+    """Return author complexes that currently reference the given tasks."""
+    ctx = get_ctx()
+    try:
+        payload = request.get_json(silent=True) or {}
+        tasks = payload.get("tasks", [])
+        target_refs = set()
+        for task_info in tasks:
+            if not isinstance(task_info, dict):
+                continue
+            m = str(task_info.get("module_id") or "").strip()
+            t = str(task_info.get("topic_id") or "").strip()
+            tid = str(task_info.get("task_id") or "").strip()
+            if m and t and tid:
+                target_refs.add(f"{m}/{t}/{tid}")
+        if not target_refs or getattr(ctx, "complex_service", None) is None:
+            return jsonify({"ok": True, "affected_complexes": []})
+
+        affected = []
+        for comp in ctx.complex_service.get_all_complexes() or []:
+            comp_tasks = list(comp.get("tasks") or []) if isinstance(comp, dict) else list(getattr(comp, "tasks", None) or [])
+            matched = []
+            for entry in comp_tasks:
+                ref = entry.strip().replace("\\", "/") if isinstance(entry, str) else str((entry or {}).get("task_ref") or (entry or {}).get("ref") or "").strip().replace("\\", "/")
+                if ref in target_refs:
+                    matched.append(ref)
+            if matched:
+                cid = str(comp.get("id") if isinstance(comp, dict) else getattr(comp, "id", "") or "")
+                cname = str(comp.get("name") if isinstance(comp, dict) else getattr(comp, "name", "") or cid)
+                affected.append({"complex_id": cid, "complex_name": cname, "task_refs": matched})
+        return jsonify({"ok": True, "affected_complexes": affected})
+    except Exception as exc:
+        logger.exception("[HTTP] Failed to check task usage: %s", exc)
+        return jsonify({"ok": False, "error": "usage_check_failed"}), 500
+
+
 @import_bp.route("/api/editor/tasks/delete", methods=["POST"])
 def delete_editor_tasks() -> Any:
-    """Delete tasks from the editor."""
+    """Delete tasks from the editor (optionally pruning them from author complexes)."""
     ctx = get_ctx()
     if ctx.user_id == "guest":
         return jsonify({"ok": False, "error": "guest_cannot_edit"}), 403
     try:
         payload = request.get_json(silent=True) or {}
         tasks = payload.get("tasks", [])
+        prune_from_complexes = bool(payload.get("prune_from_complexes", False))
 
         if not tasks:
             return jsonify({"ok": False, "error": "no_tasks_provided"}), 400
 
         deleted_count = 0
+        deleted_refs = set()
         errors = []
 
         for task_info in tasks:
@@ -905,10 +944,38 @@ def delete_editor_tasks() -> Any:
             success = ctx.storage_service.delete_task(module_id, topic_id, task_id)
             if success:
                 deleted_count += 1
+                deleted_refs.add(f"{str(module_id).strip()}/{str(topic_id).strip()}/{str(task_id).strip()}")
             else:
                 errors.append(f"Failed to delete {task_id}")
 
-        return jsonify({"ok": True, "deleted": deleted_count, "errors": errors})
+        pruned_complexes = 0
+        if prune_from_complexes and deleted_refs and getattr(ctx, "complex_service", None) is not None:
+            for comp in ctx.complex_service.get_all_complexes() or []:
+                comp_tasks = list(comp.get("tasks") or []) if isinstance(comp, dict) else list(getattr(comp, "tasks", None) or [])
+                kept_tasks = []
+                changed = False
+                for entry in comp_tasks:
+                    ref = entry.strip().replace("\\", "/") if isinstance(entry, str) else str((entry or {}).get("task_ref") or (entry or {}).get("ref") or "").strip().replace("\\", "/")
+                    if ref in deleted_refs:
+                        changed = True
+                    else:
+                        kept_tasks.append(entry)
+                if changed:
+                    if isinstance(comp, dict):
+                        comp["tasks"] = kept_tasks
+                    else:
+                        comp.tasks = kept_tasks
+                    try:
+                        cid = str(comp.get("id") if isinstance(comp, dict) else getattr(comp, "id", "") or "")
+                        if cid and hasattr(ctx.complex_service, "update_complex"):
+                            ctx.complex_service.update_complex(cid, {"tasks": kept_tasks})
+                        else:
+                            ctx.complex_service.save_complex(comp)
+                        pruned_complexes += 1
+                    except Exception:
+                        logger.warning("[HTTP] Failed to prune deleted tasks from complex", exc_info=True)
+
+        return jsonify({"ok": True, "deleted": deleted_count, "pruned_complexes": pruned_complexes, "errors": errors})
 
     except Exception as exc:
         degraded_response = _maybe_hosted_shadow_write_error_response(exc)

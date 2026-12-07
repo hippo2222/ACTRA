@@ -982,7 +982,8 @@
     "parts_plan_saved_impact": "Следующий запуск ступени учтёт выбранное деление.",
     "parts_plan_saved_next": "Можно сразу начинать прохождение.",
     "parts_plan_custom_badge": "Свои границы",
-    "parts_plan_chains_tooltip": "Связанные задания идут подряд и не разрываются между частями"
+    "parts_plan_chains_tooltip": "Связанные задания идут подряд и не разрываются между частями",
+    "ltm_task_missing_badge": "Не найдено"
   },
   "create": {
     "button": "Создать",
@@ -1652,7 +1653,8 @@
     "profile_fallback": "Профиль",
     "nav_aria": "Основная навигация",
     "brand_aria": "ACTRA, на главную",
-    "lang_aria": "Выбор языка"
+    "lang_aria": "Выбор языка",
+    "author_broken_tasks_tooltip": "В ваших комплексах найдены битые задания ({count})"
   },
   "lang": {
     "ru": "Русский",
@@ -2706,7 +2708,16 @@
     "toast_profile_switched": "Профиль переключен",
     "toast_switch_failed": "Не удалось переключить профиль",
     "toast_switch_network": "Ошибка сети при переключении профиля",
-    "toast_logout_failed": "Не удалось выйти из аккаунта"
+    "toast_logout_failed": "Не удалось выйти из аккаунта",
+    "author_health_title": "Проблемы в комплексах ({count})",
+    "author_health_sub": "Найдены удалённые или битые задания",
+    "author_health_all_clean": "Все комплексы в порядке — битых заданий нет.",
+    "author_health_invalid_ref": "Некорректная ссылка",
+    "author_health_open_editor": "Открыть в редакторе",
+    "author_health_prune_btn": "Убрать битые ссылки",
+    "author_health_modal_title": "Битые задания в комплексах",
+    "author_health_pruned_toast": "Битые ссылки удалены из комплекса",
+    "author_health_prune_error": "Не удалось очистить битые ссылки"
   },
   "reference": {
     "default_category": "Знакомимся с проектом",
@@ -5907,7 +5918,8 @@
     "k_create_draft_skipped_next": "В комплекс добавлены только сохранённые задания.",
     "k_delete_task": "Удалить задание",
     "k_task_deleted": "Задание удалено",
-    "k_tasks_deleted_plural": "Удалено заданий:"
+    "k_tasks_deleted_plural": "Удалено заданий:",
+    "delete_task_used_in_complexes_confirm": "Это задание используется в комплексах: {names}. Удалить задание и убрать его из этих комплексов?"
   },
   "wl": {
     "k001": "Добро пожаловать",

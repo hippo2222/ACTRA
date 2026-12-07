@@ -9090,16 +9090,38 @@ class EditorDashboard {
         }
     }
 
-    requestDeleteTask(uniqueId) {
+    async requestDeleteTask(uniqueId) {
         const [moduleId, topicId, ...taskIdParts] = String(uniqueId || '').split(':');
         const taskId = taskIdParts.join(':');
         if (!moduleId || !topicId || !taskId) return;
 
-        this.executeSoftDeleteTasks([{
+        const targetList = [{
             module_id: moduleId,
             topic_id: topicId,
             task_id: taskId
-        }]);
+        }];
+        let pruneFromComplexes = false;
+        try {
+            const usageResp = await fetch('/api/editor/tasks/usage', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tasks: targetList })
+            });
+            const usageData = await usageResp.json().catch(() => null);
+            const affected = Array.isArray(usageData?.affected_complexes) ? usageData.affected_complexes : [];
+            if (affected.length > 0) {
+                const names = affected.map(c => `«${c.complex_name}»`).join(', ');
+                const msg = wt(
+                    'db.delete_task_used_in_complexes_confirm',
+                    'Это задание используется в комплексах: {names}. Удалить задание и убрать его из этих комплексов?'
+                ).replace('{names}', names);
+                if (!window.confirm(msg)) return;
+                pruneFromComplexes = true;
+            }
+        } catch (_) {}
+
+        this._pendingPruneFromComplexes = pruneFromComplexes;
+        this.executeSoftDeleteTasks(targetList);
     }
 
     animateCardsFLIP(action) {
@@ -9294,14 +9316,19 @@ class EditorDashboard {
         }
 
         try {
+            const pruneFromComplexes = Boolean(this._pendingPruneFromComplexes);
+            this._pendingPruneFromComplexes = false;
             const response = await fetch('/api/editor/tasks/delete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tasks: serverTasks })
+                body: JSON.stringify({ tasks: serverTasks, prune_from_complexes: pruneFromComplexes })
             });
             const data = await response.json();
 
             if (data.ok) {
+                if (window.GlobalHeader && typeof window.GlobalHeader.refreshAuthorAlerts === 'function') {
+                    void window.GlobalHeader.refreshAuthorAlerts();
+                }
                 cardsToDelete.forEach(c => c.remove());
                 sidebarBtnsToDelete.forEach(b => b.remove());
                 this.removeTasksFromLocalCatalog(tasksToDelete);

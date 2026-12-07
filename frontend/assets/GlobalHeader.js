@@ -252,11 +252,12 @@
             langItemsHtml +
             '</div>' +
             '</div>' +
-            '<button class="global-header__profile" type="button" data-profile-menu-anchor aria-haspopup="menu" aria-expanded="false">' +
+            '<button class="global-header__profile" type="button" data-profile-menu-anchor aria-haspopup="menu" aria-expanded="false" style="position:relative">' +
             '<img src="' + escapeHtml(avatarSrc) + '" class="global-header__avatar" alt="" id="headerAvatar" data-global-avatar>' +
             '<span class="global-header__plan-badge' + (isPremium ? ' is-premium' : '') + '" data-global-plan-badge' + (hasBadge ? '' : ' hidden') + '>' + escapeHtml(planText) + '</span>' +
             '<span class="global-header__user-name" id="headerUserName" data-global-user-name>' + escapeHtml(displayName) + '</span>' +
             '<span class="material-symbols-outlined" aria-hidden="true">expand_more</span>' +
+            '<span data-global-author-alert-dot hidden aria-hidden="true" style="position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:999px;background:#EF4444;box-shadow:0 0 0 2px var(--color-surface-1, #fff);pointer-events:none"></span>' +
             '</button>' +
             '</div>' +
             '</div>' +
@@ -315,6 +316,59 @@
                 name.textContent = _tf('header.profile_fallback', 'Profile');
             }
         }
+        void hydrateAuthorAlerts(root, { force: false });
+    }
+
+    var AUTHOR_HEALTH_CACHE_KEY = 'actra_author_complex_health_v1';
+    var AUTHOR_HEALTH_TTL_MS = 60000;
+
+    function applyAuthorAlertDot(root, payload) {
+        window.__ACTRA_AUTHOR_HEALTH = payload || { ok: true, broken_count: 0, affected_complexes_count: 0, items: [] };
+        var dot = root && root.querySelector('[data-global-author-alert-dot]');
+        var profileBtn = root && root.querySelector('[data-profile-menu-anchor]');
+        var count = Number(window.__ACTRA_AUTHOR_HEALTH.broken_count || 0);
+        if (dot) dot.hidden = !(count > 0);
+        if (profileBtn) {
+            if (count > 0) {
+                profileBtn.setAttribute(
+                    'title',
+                    _tf('header.author_broken_tasks_tooltip', 'Broken tasks found in your complexes ({count})').replace('{count}', String(count))
+                );
+            } else {
+                profileBtn.removeAttribute('title');
+            }
+        }
+    }
+
+    async function hydrateAuthorAlerts(root, opts) {
+        var force = Boolean(opts && opts.force);
+        if (!force) {
+            try {
+                var raw = window.sessionStorage && window.sessionStorage.getItem(AUTHOR_HEALTH_CACHE_KEY);
+                if (raw) {
+                    var parsed = JSON.parse(raw);
+                    if (parsed && parsed.ts && (Date.now() - parsed.ts < AUTHOR_HEALTH_TTL_MS) && parsed.payload) {
+                        applyAuthorAlertDot(root, parsed.payload);
+                        return parsed.payload;
+                    }
+                }
+            } catch (_) {}
+        }
+        try {
+            var resp = await fetch('/api/author/complex-health', { credentials: 'same-origin' });
+            if (!resp.ok) return null;
+            var payload = await resp.json().catch(function () { return null; });
+            if (payload && payload.ok) {
+                try {
+                    if (window.sessionStorage) {
+                        window.sessionStorage.setItem(AUTHOR_HEALTH_CACHE_KEY, JSON.stringify({ ts: Date.now(), payload: payload }));
+                    }
+                } catch (_) {}
+                applyAuthorAlertDot(root, payload);
+                return payload;
+            }
+        } catch (_) {}
+        return null;
     }
 
     function bindHeader(root) {
@@ -459,6 +513,15 @@
         },
         clearUserCache: function () {
             setCachedUser(null);
+            try { window.sessionStorage && window.sessionStorage.removeItem(AUTHOR_HEALTH_CACHE_KEY); } catch (_) {}
+        },
+        refreshAuthorAlerts: function () {
+            try { window.sessionStorage && window.sessionStorage.removeItem(AUTHOR_HEALTH_CACHE_KEY); } catch (_) {}
+            var r = document.querySelector('[data-global-header-root]') || document.body;
+            return hydrateAuthorAlerts(r, { force: true });
+        },
+        getAuthorHealth: function () {
+            return window.__ACTRA_AUTHOR_HEALTH || { ok: true, broken_count: 0, affected_complexes_count: 0, items: [] };
         },
     };
 

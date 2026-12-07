@@ -982,7 +982,8 @@
     "parts_plan_saved_impact": "Next stage launch will use the selected split.",
     "parts_plan_saved_next": "You can start studying right away.",
     "parts_plan_custom_badge": "Custom split",
-    "parts_plan_chains_tooltip": "Chained tasks stay together and are never split across parts"
+    "parts_plan_chains_tooltip": "Chained tasks stay together and are never split across parts",
+    "ltm_task_missing_badge": "Not found"
   },
   "create": {
     "button": "Create",
@@ -1652,7 +1653,8 @@
     "profile_fallback": "Profile",
     "nav_aria": "Main navigation",
     "brand_aria": "ACTRA, go to home",
-    "lang_aria": "Language selection"
+    "lang_aria": "Language selection",
+    "author_broken_tasks_tooltip": "Broken tasks found in your complexes ({count})"
   },
   "lang": {
     "ru": "Русский",
@@ -2706,7 +2708,16 @@
     "toast_profile_switched": "Profile switched",
     "toast_switch_failed": "Could not switch profile",
     "toast_switch_network": "Network error switching profile",
-    "toast_logout_failed": "Could not sign out"
+    "toast_logout_failed": "Could not sign out",
+    "author_health_title": "Complex issues ({count})",
+    "author_health_sub": "Missing or broken tasks detected",
+    "author_health_all_clean": "All complexes are healthy — no broken tasks found.",
+    "author_health_invalid_ref": "Invalid reference",
+    "author_health_open_editor": "Open in editor",
+    "author_health_prune_btn": "Remove broken links",
+    "author_health_modal_title": "Broken tasks in complexes",
+    "author_health_pruned_toast": "Broken links removed from complex",
+    "author_health_prune_error": "Failed to prune broken links"
   },
   "reference": {
     "default_category": "Getting Started",
@@ -5907,7 +5918,8 @@
     "k_create_draft_skipped_next": "Only saved tasks were added to the complex.",
     "k_delete_task": "Delete task",
     "k_task_deleted": "Task deleted",
-    "k_tasks_deleted_plural": "Tasks deleted:"
+    "k_tasks_deleted_plural": "Tasks deleted:",
+    "delete_task_used_in_complexes_confirm": "This task is used in complexes: {names}. Delete it and remove it from those complexes?"
   },
   "wl": {
     "k001": "Welcome",

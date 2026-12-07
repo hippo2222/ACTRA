@@ -807,3 +807,66 @@ def test_preview_complex_task_unwraps_storage_envelope_and_linked_snapshot(monke
     assert dl["task_type"] == "click"
     assert dl["task_data"]["content"]["image_asset_url"] == "/api/assets/asset_42/content"
     assert len(dl["answer_key"]["targets"]) == 1
+
+
+def test_author_complex_health_and_prune_broken_tasks(monkeypatch):
+    """GET /api/author/complex-health и POST /api/complexes/<id>/prune-broken-tasks."""
+    from flask import Flask
+    import routes.quick_access_routes as qar
+
+    saved_complexes = []
+    c_obj = {
+        "id": "cx_broken",
+        "name": "Сломанный комплекс",
+        "owner_user_id": "u1",
+        "tasks": ["m1/t1/ok_1", "m1/t1/deleted_2", "badref"],
+        "chains": [{"tasks": ["m1/t1/ok_1", "m1/t1/deleted_2"]}],
+    }
+
+    class _Repo:
+        def list_task_refs(self):
+            return [("m1", "t1", "ok_1")]
+
+    class _Storage:
+        content_repository = _Repo()
+
+    class _ComplexSvc:
+        def get_all_complexes(self):
+            return [c_obj]
+
+        def save_complex(self, obj):
+            saved_complexes.append(obj)
+
+    class _Ctx:
+        user_id = "u1"
+        storage_service = _Storage()
+        complex_service = _ComplexSvc()
+
+    monkeypatch.setattr(qar, "get_ctx", lambda: _Ctx())
+    monkeypatch.setattr(qar, "is_hosted_web_runtime", lambda: False)
+    monkeypatch.setattr(qar, "_get_complex_by_id", lambda cid: c_obj if cid == "cx_broken" else None)
+
+    app = Flask(__name__)
+    app.register_blueprint(qar.quick_access_bp)
+    client = app.test_client()
+
+    r1 = client.get("/api/author/complex-health")
+    assert r1.status_code == 200
+    d1 = r1.get_json()
+    assert d1["ok"] is True
+    assert d1["broken_count"] == 2
+    assert d1["affected_complexes_count"] == 1
+    assert [b["reason"] for b in d1["items"][0]["broken_tasks"]] == ["missing_task", "invalid_ref"]
+
+    r2 = client.post("/api/complexes/cx_broken/prune-broken-tasks")
+    assert r2.status_code == 200
+    d2 = r2.get_json()
+    assert d2["ok"] is True
+    assert d2["removed_count"] == 2
+    assert d2["remaining_count"] == 1
+    assert c_obj["tasks"] == ["m1/t1/ok_1"]
+    assert c_obj["chains"] == []
+    assert len(saved_complexes) == 1
+
+    r3 = client.get("/api/author/complex-health")
+    assert r3.get_json()["broken_count"] == 0
