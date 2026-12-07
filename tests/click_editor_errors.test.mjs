@@ -1808,6 +1808,102 @@ describe("ClickEditor contour color picker and randomizer", () => {
     });
 });
 
+describe("ClickEditor error_detection choice_prompt hydration & require_all_errors sync", () => {
+    it("hydrates choicePromptTextarea from content.prompt for imported text_choice tasks", () => {
+        const pane = buildErrorsPane();
+        document.body.innerHTML = "";
+        document.body.appendChild(pane);
+
+        const editor = createEditorInstance();
+        editor.errorsModePane = pane;
+        editor.task = {
+            metadata: { id: "t_ct_1", name: "1.19C" },
+            task_data: {
+                type: "click",
+                subtype: "error_detection",
+                content: {
+                    subtype: "error_detection",
+                    mode: "text_choice",
+                    prompt: "1.19C Выберите верный вариант",
+                    options: [
+                        { id: "o1", text: "Верно", is_correct: true },
+                        { id: "o2", text: "Неверно", is_correct: false },
+                    ],
+                },
+            },
+        };
+
+        editor.initErrorsPaneComponents();
+        editor.hydrateErrorDetectionStateFromTask();
+        editor.renderUI();
+
+        expect(editor.choicePromptTextarea.value).toBe("1.19C Выберите верный вариант");
+        expect(editor.choicePromptPreviewEl.textContent).toBe("1.19C Выберите верный вариант");
+    });
+
+    it("locks required_correct input to total when require_all_errors is checked and unlocks when unchecked", () => {
+        const pane = buildErrorsPane();
+        const extraHtml = document.createElement("div");
+        extraHtml.innerHTML = `
+            <span data-errors-required-current>0</span>
+            <input type="checkbox" id="errors-require-all" data-errors-require-all checked />
+        `;
+        pane.appendChild(extraHtml);
+        document.body.innerHTML = "";
+        document.body.appendChild(pane);
+
+        const editor = createEditorInstance();
+        editor.errorsModePane = pane;
+        editor.task = {
+            metadata: { id: "t_cw_1", name: "1.19A" },
+            task_data: {
+                type: "click",
+                subtype: "error_detection",
+                content: {
+                    subtype: "error_detection",
+                    mode: "text_errors",
+                    prompt: "Найдите 3 ошибки",
+                    text: "Первая ошибка, вторая ошибка, третья ошибка.",
+                    error_spans: [
+                        { start: 0, end: 6, is_correct: false },
+                        { start: 15, end: 21, is_correct: false },
+                        { start: 30, end: 36, is_correct: false },
+                    ],
+                    required_correct: 1,
+                    require_all_errors: true,
+                },
+            },
+        };
+
+        editor.initErrorsPaneComponents();
+        editor.hydrateErrorDetectionStateFromTask();
+
+        expect(editor.errorsRequireAllCheckbox.checked).toBe(true);
+        expect(editor.errorsRequiredCorrectInput.disabled).toBe(true);
+        expect(editor.errorsRequiredCorrectInput.value).toBe("3");
+        expect(editor.errorsRequiredCurrentLabel.textContent).toBe("3");
+
+        // Uncheck require_all_errors -> input unlocks and allows custom value
+        editor.errorsRequireAllCheckbox.checked = false;
+        editor.errorsRequireAllCheckbox.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+        expect(editor.errorsRequiredCorrectInput.disabled).toBe(false);
+        expect(editor.task.task_data.content.require_all_errors).toBe(false);
+
+        editor.errorsRequiredCorrectInput.value = "2";
+        editor.errorsRequiredCorrectInput.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+        expect(editor.errorsRequiredCurrentLabel.textContent).toBe("2");
+        expect(editor.task.task_data.content.required_correct).toBe(2);
+
+        // Re-check require_all_errors -> locks back to 3
+        editor.errorsRequireAllCheckbox.checked = true;
+        editor.errorsRequireAllCheckbox.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+        expect(editor.errorsRequiredCorrectInput.disabled).toBe(true);
+        expect(editor.errorsRequiredCorrectInput.value).toBe("3");
+        expect(editor.errorsRequiredCurrentLabel.textContent).toBe("3");
+        expect(editor.task.task_data.content.required_correct).toBe(3);
+    });
+});
+
 
 
 

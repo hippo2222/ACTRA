@@ -688,6 +688,14 @@ class TestClickWordsReferenceAndMixedMarkers:
         payload = _build_imported_task_payload(tasks[0], "m1", "t1", "task_cw_ref", user_id="user_1")
         assert payload['content']['reference_text'] == data['reference_text']
         assert payload['content']['reference_spans'] == spans
+        assert payload['content']['require_all_errors'] is True
+        assert payload['content']['required_correct'] == 2
+
+        ct_parser = ClickTextParser()
+        ct_tasks = ct_parser.parse_text("@CLICK_TEXT\n# Выберите верный вариант\n+ Да\n- Нет\n")
+        ct_payload = _build_imported_task_payload(ct_tasks[0], "m1", "t1", "task_ct_1", user_id="user_1")
+        assert ct_payload['content']['prompt'] == 'Выберите верный вариант'
+        assert ct_payload['content']['choice_prompt'] == 'Выберите верный вариант'
 
     def test_mixed_task_types_in_single_file_do_not_bleed(self):
         mixed_text = """

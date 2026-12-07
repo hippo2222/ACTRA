@@ -2689,9 +2689,21 @@ class ClickEditor extends BaseEditor {
         this.populateReferencePaneFromState();
     }
 
+    isErrorsRequireAllEnabled() {
+        if (this.errorsRequireAllCheckbox) {
+            return Boolean(this.errorsRequireAllCheckbox.checked);
+        }
+        const content = this.task?.task_data?.content;
+        return content ? content.require_all_errors !== false : true;
+    }
+
     deriveErrorsRequiredCorrect(content) {
         const spans = Array.isArray(content.error_spans) ? content.error_spans : [];
         const total = Math.max(0, spans.length || 0);
+        const requireAll = content.require_all_errors !== false;
+        if (requireAll) {
+            return { value: total, manual: false };
+        }
         const raw = Number(content.required_correct);
         if (Number.isFinite(raw) && raw >= 1) {
             const cappedTotal = Math.max(total, 1);
@@ -2725,8 +2737,9 @@ class ClickEditor extends BaseEditor {
         const { forceInputUpdate = false } = options;
         const maxAllowed = Math.max(total, 0);
         const minAllowed = total === 0 ? 0 : 1;
+        const requireAll = this.isErrorsRequireAllEnabled();
         let changed = false;
-        if (!this.errorDetection.requiredCorrectManual) {
+        if (requireAll || !this.errorDetection.requiredCorrectManual) {
             if (this.errorDetection.requiredCorrect !== maxAllowed) {
                 this.errorDetection.requiredCorrect = maxAllowed;
                 changed = true;
@@ -2734,11 +2747,17 @@ class ClickEditor extends BaseEditor {
         } else if (this.errorDetection.requiredCorrect > maxAllowed) {
             this.errorDetection.requiredCorrect = maxAllowed;
             changed = true;
+        } else if (this.errorDetection.requiredCorrect < minAllowed) {
+            this.errorDetection.requiredCorrect = minAllowed;
+            changed = true;
         }
         if (this.errorsRequiredCorrectInput) {
             this.errorsRequiredCorrectInput.min = String(minAllowed);
             this.errorsRequiredCorrectInput.max = String(Math.max(maxAllowed, 1));
-            if (forceInputUpdate || changed) {
+            this.errorsRequiredCorrectInput.disabled = requireAll;
+            this.errorsRequiredCorrectInput.classList.toggle("opacity-60", requireAll);
+            this.errorsRequiredCorrectInput.classList.toggle("cursor-not-allowed", requireAll);
+            if (requireAll || forceInputUpdate || changed) {
                 this.errorsRequiredCorrectInput.value = String(
                     Number.isFinite(this.errorDetection.requiredCorrect) ? this.errorDetection.requiredCorrect : minAllowed
                 );
@@ -2931,6 +2950,27 @@ class ClickEditor extends BaseEditor {
             this.errorsRequiredCorrectInputListenerAttached = true;
             this.errorsRequiredCorrectInput.addEventListener("input", () => this.handleErrorsRequiredCorrectInput());
             this.errorsRequiredCorrectInput.addEventListener("blur", () => this.handleErrorsRequiredCorrectInput());
+        }
+
+        if (this.errorsRequireAllCheckbox && !this.errorsRequireAllListenerAttached) {
+            this.errorsRequireAllListenerAttached = true;
+            this.errorsRequireAllCheckbox.addEventListener("change", () => this.handleErrorsRequireAllChange());
+        }
+
+        if (this.choicePromptTextarea && !this.choicePromptInputListenerAttached) {
+            this.choicePromptInputListenerAttached = true;
+            this.choicePromptTextarea.addEventListener("input", () => {
+                const content = this.ensureTaskContentObject();
+                if (content) {
+                    const val = this.choicePromptTextarea.value ?? "";
+                    content.choice_prompt = val;
+                    if (this.errorDetection.mode === "text_choice") {
+                        content.prompt = val;
+                    }
+                }
+                this.markUnsaved();
+                this.updateChoicePromptPreview();
+            });
         }
 
         if (this.errorsClearAllBtn) {
@@ -3735,8 +3775,34 @@ class ClickEditor extends BaseEditor {
         this.updateErrorsTotalCount();
     }
 
+    handleErrorsRequireAllChange() {
+        if (!this.errorsRequireAllCheckbox) return;
+        const requireAll = Boolean(this.errorsRequireAllCheckbox.checked);
+        const spans = this.getErrorSpansArray();
+        const total = Math.max(spans.length, 0);
+        const content = this.ensureTaskContentObject();
+        if (content) {
+            content.require_all_errors = requireAll;
+        }
+        if (requireAll) {
+            this.errorDetection.requiredCorrectManual = false;
+            this.errorDetection.requiredCorrect = total;
+        } else {
+            this.errorDetection.requiredCorrectManual = true;
+            const minAllowed = total === 0 ? 0 : 1;
+            if (!Number.isFinite(this.errorDetection.requiredCorrect) || this.errorDetection.requiredCorrect < minAllowed) {
+                this.errorDetection.requiredCorrect = total;
+            }
+        }
+        if (content) {
+            this.applyErrorsRequiredCorrectToContent(content);
+        }
+        this.refreshErrorsRequiredCorrectUI(true);
+        this.markUnsaved();
+    }
+
     handleErrorsRequiredCorrectInput() {
-        if (!this.errorsRequiredCorrectInput) return;
+        if (!this.errorsRequiredCorrectInput || this.isErrorsRequireAllEnabled()) return;
         const spans = this.getErrorSpansArray();
         const total = Math.max(spans.length, 0);
         const minAllowed = total === 0 ? 0 : 1;
@@ -4291,7 +4357,9 @@ class ClickEditor extends BaseEditor {
             this.promptArea.value = savedPrompt || "";
         }
         if (this.choicePromptTextarea) {
-            let choicePrompt = this.task.task_data?.content?.choice_prompt || "";
+            const content = this.task.task_data?.content || {};
+            const isTextChoice = this.isErrorDetectionTask() && (this.errorDetection?.mode === "text_choice" || content.mode === "text_choice");
+            let choicePrompt = content.choice_prompt || (isTextChoice ? (content.prompt || "") : "");
             if (ALL_DEFAULT_CHOICE_PROMPTS.includes(choicePrompt.trim())) {
                 choicePrompt = "";
             }

@@ -781,22 +781,30 @@ def _build_imported_task_payload(
         task_json_data["subtype"] = data.get("subtype", "error_detection")
 
         if data.get("mode") == "text_choice":
+            prompt_text = task.get("prompt", "")
             task_json_data["content"] = {
-                "prompt": task.get("prompt", ""),
+                "prompt": prompt_text,
+                "choice_prompt": prompt_text,
                 "mode": "text_choice",
                 "subtype": "error_detection",
                 "options": data.get("options", []),
             }
         elif data.get("mode") == "text_errors":
+            error_spans = data.get("error_spans", [])
             content = {
                 "prompt": task.get("prompt", ""),
                 "mode": "text_errors",
                 "subtype": "error_detection",
                 "text": data.get("text", ""),
-                "error_spans": data.get("error_spans", []),
+                "error_spans": error_spans,
             }
             if isinstance(data.get("required_correct"), int):
-                content["required_correct"] = data.get("required_correct")
+                req_val = data.get("required_correct")
+                content["required_correct"] = req_val
+                content["require_all_errors"] = req_val >= len(error_spans) if error_spans else True
+            else:
+                content["required_correct"] = len(error_spans)
+                content["require_all_errors"] = True
             if isinstance(data.get("reference_text"), str):
                 content["reference_text"] = data.get("reference_text")
             if isinstance(data.get("reference_spans"), list):
