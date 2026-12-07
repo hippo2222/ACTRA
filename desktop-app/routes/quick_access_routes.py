@@ -1209,16 +1209,39 @@ def preview_complex_task(complex_id: str, task_index: int) -> Any:
 
     try:
         ctx = get_ctx()
-        if is_hosted_web_runtime():
-            _adopt_ownerless_complexes_for_current_user(
-                ctx.complex_service.get_all_complexes(),
-                current_user_id=ctx.user_id,
-            )
-        obj = _get_complex_by_id(complex_id)
-        if not obj:
-            return jsonify({"ok": False, "error": "complex_not_found"}), 404
-        if is_hosted_web_runtime() and not _is_visible_library_complex_for_current_user(obj):
-            return jsonify({"ok": False, "error": "complex_not_found"}), 404
+        obj = None
+        snapshot_tasks: Optional[Dict[str, Any]] = None
+        linked_entry_id = parse_linked_runtime_complex_id(complex_id)
+        if linked_entry_id:
+            catalog_service = getattr(ctx, "catalog_service", None)
+            if catalog_service is not None:
+                try:
+                    detail = catalog_service.get_complex_library_entry(
+                        linked_entry_id,
+                        requested_by_user_id=ctx.user_id,
+                    )
+                except ValueError:
+                    detail = None
+                if isinstance(detail, dict):
+                    snapshot = detail.get("snapshot") if isinstance(detail.get("snapshot"), dict) else {}
+                    snap_complex = snapshot.get("complex") if isinstance(snapshot.get("complex"), dict) else None
+                    if snap_complex:
+                        obj = snap_complex
+                        raw_snap_tasks = snapshot.get("tasks")
+                        if isinstance(raw_snap_tasks, dict):
+                            snapshot_tasks = raw_snap_tasks
+
+        if obj is None:
+            if is_hosted_web_runtime():
+                _adopt_ownerless_complexes_for_current_user(
+                    ctx.complex_service.get_all_complexes(),
+                    current_user_id=ctx.user_id,
+                )
+            obj = _get_complex_by_id(complex_id)
+            if not obj:
+                return jsonify({"ok": False, "error": "complex_not_found"}), 404
+            if is_hosted_web_runtime() and not _is_visible_library_complex_for_current_user(obj):
+                return jsonify({"ok": False, "error": "complex_not_found"}), 404
 
         tasks = list(obj.get("tasks") or []) if isinstance(obj, dict) else list(getattr(obj, "tasks", None) or [])
         if task_index < 0 or task_index >= len(tasks):
@@ -1251,35 +1274,54 @@ def preview_complex_task(complex_id: str, task_index: int) -> Any:
         if not category or not task_id:
             return jsonify({"ok": False, "error": "invalid_task_ref"}), 404
 
-        if topic_id:
-            try:
-                raw_task = ctx.storage_service.load_task(category, topic_id, task_id)
-            except TypeError:
-                raw_task = ctx.storage_service.load_task(category, f"{topic_id}/{task_id}")
-        else:
-            raw_task = ctx.storage_service.load_task(category, task_id)
+        raw_task: Optional[Dict[str, Any]] = None
+        if isinstance(snapshot_tasks, dict):
+            raw_task = snapshot_tasks.get(task_ref)
+            if not isinstance(raw_task, dict) and topic_id:
+                raw_task = snapshot_tasks.get(f"{category}/{topic_id}/{task_id}")
+        if not isinstance(raw_task, dict):
+            if topic_id:
+                try:
+                    raw_task = ctx.storage_service.load_task(category, topic_id, task_id)
+                except TypeError:
+                    raw_task = ctx.storage_service.load_task(category, f"{topic_id}/{task_id}")
+            else:
+                raw_task = ctx.storage_service.load_task(category, task_id)
         if not isinstance(raw_task, dict):
             return jsonify({"ok": False, "error": "task_not_found"}), 404
 
+        import copy
         from services.difficulty_manager import DifficultyManager
 
+        # Unwrap storage envelope {"task_data": {...}, "answer_key": {...}, "metadata": {...}}
+        # while staying backward-compatible with flat task dicts in unit tests.
+        if isinstance(raw_task.get("task_data"), dict):
+            inner_task_data = copy.deepcopy(raw_task["task_data"])
+        else:
+            inner_task_data = copy.deepcopy(raw_task)
+        answer_key = copy.deepcopy(raw_task.get("answer_key")) if isinstance(raw_task.get("answer_key"), dict) else {}
+        raw_meta = copy.deepcopy(raw_task.get("metadata")) if isinstance(raw_task.get("metadata"), dict) else {}
+        inner_meta = inner_task_data.get("meta") if isinstance(inner_task_data.get("meta"), dict) else {}
+        inner_content = inner_task_data.get("content") if isinstance(inner_task_data.get("content"), dict) else {}
+
         dm = getattr(ctx, "difficulty_manager", None) or DifficultyManager()
-        raw_meta = raw_task.get("metadata") if isinstance(raw_task.get("metadata"), dict) else {}
         task_type = str(
-            raw_task.get("type")
-            or raw_task.get("task_type")
+            inner_task_data.get("type")
+            or inner_task_data.get("task_type")
+            or inner_meta.get("task_type")
+            or inner_meta.get("type")
             or raw_meta.get("task_type")
             or raw_meta.get("type")
-            or (raw_task.get("content") or {}).get("type")
+            or inner_content.get("type")
             or ""
         ).strip().lower()
 
-        available_levels = dm.get_available_levels(task_type, task_ref, task_data=raw_task) or [1]
+        available_levels = dm.get_available_levels(task_type, task_ref, task_data=inner_task_data) or [1]
         available_levels = sorted({int(lvl) for lvl in available_levels if int(lvl) in (1, 2, 3)}) or [1]
         effective_level = requested_diff if requested_diff in available_levels else available_levels[
             min(len(available_levels) - 1, max(0, requested_diff - 1))
         ]
-        enhanced = dm.enhance_task_for_level(raw_task, effective_level, task_ref=task_ref)
+        enhanced = dm.enhance_task_for_level(inner_task_data, effective_level, task_ref=task_ref)
 
         return jsonify(
             {
@@ -1292,6 +1334,8 @@ def preview_complex_task(complex_id: str, task_index: int) -> Any:
                 "difficulty": effective_level,
                 "available_levels": available_levels,
                 "task_data": _json_safe(enhanced),
+                "answer_key": _json_safe(answer_key),
+                "metadata": _json_safe(raw_meta),
             }
         )
     except Exception as exc:

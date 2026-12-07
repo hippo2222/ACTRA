@@ -111,26 +111,106 @@
     );
   }
 
-  function buildClickTargets(taskData) {
+  function unwrapPreviewPayload(payload) {
+    const rawTd = payload && typeof payload.task_data === "object" && payload.task_data ? payload.task_data : {};
+    const innerTd = rawTd && typeof rawTd.task_data === "object" && rawTd.task_data ? rawTd.task_data : rawTd;
+    const answerKey =
+      (payload && typeof payload.answer_key === "object" && payload.answer_key && Object.keys(payload.answer_key).length
+        ? payload.answer_key
+        : null) ||
+      (rawTd && typeof rawTd.answer_key === "object" && rawTd.answer_key ? rawTd.answer_key : null) ||
+      (innerTd && typeof innerTd.answer_key === "object" && innerTd.answer_key ? innerTd.answer_key : null) ||
+      {};
+    const metadata =
+      (payload && typeof payload.metadata === "object" && payload.metadata && Object.keys(payload.metadata).length
+        ? payload.metadata
+        : null) ||
+      (rawTd && typeof rawTd.metadata === "object" && rawTd.metadata ? rawTd.metadata : null) ||
+      (innerTd && typeof innerTd.metadata === "object" && innerTd.metadata ? innerTd.metadata : null) ||
+      {};
+    return { taskData: innerTd, answerKey, metadata };
+  }
+
+  function normalizeSvgPoints(rawPoints) {
+    if (!Array.isArray(rawPoints) || rawPoints.length === 0) return [];
+    return rawPoints
+      .map((p) => {
+        const x = Array.isArray(p) ? Number(p[0]) : Number(p?.x);
+        const y = Array.isArray(p) ? Number(p[1]) : Number(p?.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        return { x: x <= 1 ? x * 100 : x, y: y <= 1 ? y * 100 : y };
+      })
+      .filter(Boolean);
+  }
+
+  function buildTargetSvgOverlay(targets) {
+    if (!Array.isArray(targets) || targets.length === 0) return "";
+    return targets
+      .map((tgt) => {
+        const pts = normalizeSvgPoints(tgt.points);
+        let shapeSvg = "";
+        let cx = null;
+        let cy = null;
+
+        if (pts.length >= 2) {
+          const ptsAttr = pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
+          const shape = String(tgt.shape || "").toLowerCase();
+          if (pts.length >= 3 && shape !== "freehand" && shape !== "line") {
+            shapeSvg = `<polygon points="${ptsAttr}" fill="${tgt.color}" fill-opacity="0.22" stroke="${tgt.color}" stroke-width="1.6" stroke-linejoin="round" />`;
+          } else {
+            shapeSvg = `<polyline points="${ptsAttr}" fill="none" stroke="${tgt.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`;
+          }
+          cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+          cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+        } else {
+          let rx = typeof tgt.x === "number" ? tgt.x : null;
+          let ry = typeof tgt.y === "number" ? tgt.y : null;
+          if (rx !== null && ry !== null && typeof tgt.width === "number" && typeof tgt.height === "number") {
+            rx = rx + tgt.width / 2;
+            ry = ry + tgt.height / 2;
+          }
+          if (rx !== null && ry !== null && Number.isFinite(rx) && Number.isFinite(ry)) {
+            cx = rx <= 1 ? rx * 100 : rx;
+            cy = ry <= 1 ? ry * 100 : ry;
+          }
+        }
+
+        if (cx === null || cy === null || !Number.isFinite(cx) || !Number.isFinite(cy)) return shapeSvg;
+        return `<g>
+          ${shapeSvg}
+          <circle cx="${cx.toFixed(2)}%" cy="${cy.toFixed(2)}%" r="4.2" fill="${tgt.color}" fill-opacity="0.28" stroke="${tgt.color}" stroke-width="0.9" />
+          <circle cx="${cx.toFixed(2)}%" cy="${cy.toFixed(2)}%" r="2.6" fill="${tgt.color}" />
+          <text x="${cx.toFixed(2)}%" y="${cy.toFixed(2)}%" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-size="3.2" font-weight="700">${tgt.index}</text>
+        </g>`;
+      })
+      .filter(Boolean)
+      .join("");
+  }
+
+  function buildClickTargets(taskData, answerKey) {
     const td = taskData || {};
+    const ak = answerKey || {};
     const content = td.content || {};
-    const zones = Array.isArray(content.zones)
-      ? content.zones
-      : Array.isArray(content.targets)
+    const zones = Array.isArray(ak.targets) && ak.targets.length > 0
+      ? ak.targets
+      : Array.isArray(content.targets) && content.targets.length > 0
         ? content.targets
-        : Array.isArray(content.areas)
-          ? content.areas
-          : Array.isArray(td.targets)
-            ? td.targets
-            : Array.isArray(td.zones)
-              ? td.zones
-              : [];
+        : Array.isArray(content.zones) && content.zones.length > 0
+          ? content.zones
+          : Array.isArray(content.areas) && content.areas.length > 0
+            ? content.areas
+            : Array.isArray(td.targets) && td.targets.length > 0
+              ? td.targets
+              : Array.isArray(td.zones) && td.zones.length > 0
+                ? td.zones
+                : [];
 
     if (zones.length > 0) {
       return zones.map((zone, idx) => ({
         index: idx + 1,
         label: String(zone.label || zone.name || zone.title || zone.text || `${t("complexes.preview_target_fallback", "Цель")} ${idx + 1}`),
         color: CLICK_TARGET_COLORS[idx % CLICK_TARGET_COLORS.length],
+        shape: String(zone.shape || zone.type || ""),
         x: typeof zone.x === "number" ? zone.x : null,
         y: typeof zone.y === "number" ? zone.y : null,
         width: typeof zone.width === "number" ? zone.width : null,
@@ -141,12 +221,18 @@
     }
 
     // Subtype error_detection (text_errors)
-    const errors = Array.isArray(content.errors) ? content.errors : [];
+    const errors =
+      (Array.isArray(content.errors) && content.errors.length > 0 ? content.errors : null) ||
+      (Array.isArray(content.error_spans) && content.error_spans.length > 0 ? content.error_spans : null) ||
+      (Array.isArray(content.reference_spans) && content.reference_spans.length > 0 ? content.reference_spans : null) ||
+      (Array.isArray(ak.error_spans) && ak.error_spans.length > 0 ? ak.error_spans : null) ||
+      (Array.isArray(ak.reference_spans) && ak.reference_spans.length > 0 ? ak.reference_spans : null) ||
+      [];
     if (errors.length > 0) {
       return errors.map((err, idx) => ({
         index: idx + 1,
-        label: String(err.wrong || err.text || err.original || err.correction || `${t("complexes.preview_target_fallback", "Цель")} ${idx + 1}`),
-        correction: String(err.correct || err.correction || ""),
+        label: String(err.wrong || err.text || err.original || err.fragment || err.correction || `${t("complexes.preview_target_fallback", "Цель")} ${idx + 1}`),
+        correction: String(err.correct || err.correction || err.replacement || ""),
         color: CLICK_TARGET_COLORS[idx % CLICK_TARGET_COLORS.length],
       }));
     }
@@ -154,12 +240,12 @@
     return [];
   }
 
-  function renderClickPreview(taskData, isSolution) {
+  function renderClickPreview(taskData, answerKey, isSolution) {
     const td = taskData || {};
     const content = td.content || {};
-    const promptText = String(content.question || content.instruction || td.question || td.description || "").trim();
+    const promptText = String(content.question || content.prompt || content.instruction || td.question || td.prompt || td.description || "").trim();
     const imageUrl = extractTaskImageUrl(td);
-    const targets = buildClickTargets(td);
+    const targets = buildClickTargets(td, answerKey);
     const textBody = String(content.text || content.passage || "").trim();
 
     // Text-based click (error detection)
@@ -194,43 +280,14 @@
       `;
     }
 
-    // Image-based ClickUI (supports point x/y, rect center, and polygon points centroid)
-    const svgMarkers = isSolution
-      ? targets
-          .map((tgt) => {
-            let rx = typeof tgt.x === "number" ? tgt.x : null;
-            let ry = typeof tgt.y === "number" ? tgt.y : null;
-            if (rx !== null && ry !== null && typeof tgt.width === "number" && typeof tgt.height === "number") {
-              rx = rx + tgt.width / 2;
-              ry = ry + tgt.height / 2;
-            } else if ((rx === null || ry === null) && Array.isArray(tgt.points) && tgt.points.length > 0) {
-              const pts = tgt.points
-                .map((p) => (Array.isArray(p) ? { x: Number(p[0]), y: Number(p[1]) } : { x: Number(p?.x), y: Number(p?.y) }))
-                .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
-              if (pts.length > 0) {
-                rx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-                ry = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-              }
-            }
-            if (rx === null || ry === null || !Number.isFinite(rx) || !Number.isFinite(ry)) return "";
-            const cx = rx <= 1 ? rx * 100 : rx;
-            const cy = ry <= 1 ? ry * 100 : ry;
-            return `<g>
-              <circle cx="${cx}%" cy="${cy}%" r="12" fill="${tgt.color}" fill-opacity="0.28" stroke="${tgt.color}" stroke-width="2" />
-              <circle cx="${cx}%" cy="${cy}%" r="7" fill="${tgt.color}" />
-              <text x="${cx}%" y="${cy}%" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-size="9" font-weight="700">${tgt.index}</text>
-            </g>`;
-          })
-          .filter(Boolean)
-          .join("")
-      : "";
+    const svgMarkers = isSolution ? buildTargetSvgOverlay(targets) : "";
 
     return `
       <div class="ltm-clickui-grid">
         <div class="ltm-clickui-stage">
           ${imageUrl ? `
             <div class="ltm-clickui-img-wrap">
-              <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(td.name || "")}" />
+              <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
               ${svgMarkers ? `<svg class="ltm-clickui-overlay" viewBox="0 0 100 100" preserveAspectRatio="none">${svgMarkers}</svg>` : ""}
             </div>
           ` : `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_no_image", "Изображение не прикреплено"))}</p>`}
@@ -347,12 +404,15 @@
     `;
   }
 
-  function renderOpenAnswerPreview(taskData, isSolution) {
+  function renderOpenAnswerPreview(taskData, answerKey, isSolution) {
     const td = taskData || {};
+    const ak = answerKey || {};
     const content = td.content || {};
     const questions = Array.isArray(content.questions) && content.questions.length > 0 ? content.questions : null;
     const firstQ = questions ? questions[0] : content;
-    const promptText = String(firstQ.question || content.question || td.question || td.description || "").trim();
+    const akQuestions = Array.isArray(ak.questions) && ak.questions.length > 0 ? ak.questions : null;
+    const firstAk = akQuestions ? akQuestions[0] : ak;
+    const promptText = String(firstQ.question || firstQ.prompt || content.question || content.prompt || td.question || td.description || "").trim();
     const reference = String(
       firstQ.reference_answer ||
       firstQ.correct_answer ||
@@ -360,6 +420,13 @@
       (Array.isArray(firstQ.accepted_answers) ? firstQ.accepted_answers[0] : "") ||
       content.reference_answer ||
       content.correct_answer ||
+      firstAk.reference_answer ||
+      firstAk.expected_answer ||
+      firstAk.correct_answer ||
+      (Array.isArray(firstAk.accepted_answers) ? firstAk.accepted_answers[0] : "") ||
+      (Array.isArray(firstAk.keywords) ? firstAk.keywords.join(", ") : "") ||
+      ak.reference_answer ||
+      ak.expected_answer ||
       ""
     ).trim();
     const hintText = String(firstQ.hint || content.hint || "").trim();
@@ -367,7 +434,7 @@
     return `
       <div class="ltm-oaui-shell">
         <div class="ltm-oaui-body">
-          <p class="ltm-testui-q">${escapeHtml(promptText || td.name || "")}</p>
+          <p class="ltm-testui-q">${escapeHtml(promptText || td.name || td.meta?.name || "")}</p>
           <textarea class="ltm-oaui-textarea${isSolution ? " is-correct" : ""}" readonly placeholder="${escapeHtml(t("complexes.preview_open_placeholder", "Поле для ввода ответа ученика…"))}">${isSolution ? escapeHtml(reference) : ""}</textarea>
         </div>
         ${hintText ? `<div class="ltm-oaui-hint-bar">${escapeHtml(hintText)}</div>` : ""}
@@ -448,19 +515,41 @@
     `;
   }
 
-  function renderImageLabelingPreview(taskData, isSolution) {
+  function renderImageLabelingPreview(taskData, answerKey, isSolution) {
     const td = taskData || {};
+    const ak = answerKey || {};
     const content = td.content || {};
-    const promptText = String(content.question || content.instruction || td.description || "").trim();
+    const promptText = String(content.question || content.prompt || content.instruction || td.description || "").trim();
     const imageUrl = extractTaskImageUrl(td);
-    const zones = Array.isArray(content.zones) ? content.zones : (Array.isArray(content.labels) ? content.labels : []);
+    const zones =
+      (Array.isArray(content.zones) && content.zones.length > 0 ? content.zones : null) ||
+      (Array.isArray(content.labels) && content.labels.length > 0 ? content.labels : null) ||
+      (Array.isArray(ak.zones) && ak.zones.length > 0 ? ak.zones : null) ||
+      (Array.isArray(ak.labels) && ak.labels.length > 0 ? ak.labels : null) ||
+      [];
+    const svgMarkers = isSolution
+      ? buildTargetSvgOverlay(
+          zones.map((z, idx) => {
+            const r = z && typeof z.rect === "object" && z.rect ? z.rect : z || {};
+            return {
+              index: idx + 1,
+              color: CLICK_TARGET_COLORS[idx % CLICK_TARGET_COLORS.length],
+              x: typeof r.x === "number" ? r.x : null,
+              y: typeof r.y === "number" ? r.y : null,
+              width: typeof r.width === "number" ? r.width : null,
+              height: typeof r.height === "number" ? r.height : null,
+            };
+          })
+        )
+      : "";
 
     return `
       <div class="ltm-clickui-grid">
         <div class="ltm-clickui-stage">
           ${imageUrl ? `
             <div class="ltm-clickui-img-wrap">
-              <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(td.name || "")}" />
+              <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
+              ${svgMarkers ? `<svg class="ltm-clickui-overlay" viewBox="0 0 100 100" preserveAspectRatio="none">${svgMarkers}</svg>` : ""}
             </div>
           ` : `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_no_image", "Изображение не прикреплено"))}</p>`}
         </div>
@@ -488,15 +577,52 @@
     `;
   }
 
-  function renderDrawPreview(taskData, isSolution) {
+  function renderDrawPreview(taskData, answerKey, isSolution) {
     const td = taskData || {};
     const content = td.content || {};
-    const promptText = String(content.question || content.instruction || td.description || "").trim();
+    const promptText = String(content.question || content.prompt || content.instruction || td.description || "").trim();
     const baseImage = extractTaskImageUrl(td);
     const referenceImage = resolveImageUrl(
       content.reference_image_url || content.reference_image || content.solution_image || td.reference_image || ""
     );
     const shownImage = isSolution && referenceImage ? referenceImage : baseImage;
+    const targets = buildClickTargets(td, answerKey);
+    const svgMarkers = isSolution && !referenceImage ? buildTargetSvgOverlay(targets) : "";
+
+    if (targets.length > 0) {
+      return `
+        <div class="ltm-clickui-grid">
+          <div class="ltm-clickui-stage">
+            ${shownImage ? `
+              <div class="ltm-clickui-img-wrap">
+                <img src="${escapeHtml(shownImage)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
+                ${svgMarkers ? `<svg class="ltm-clickui-overlay" viewBox="0 0 100 100" preserveAspectRatio="none">${svgMarkers}</svg>` : ""}
+              </div>
+            ` : `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_draw_canvas", "Холст для рисования"))}</p>`}
+          </div>
+          <aside class="ltm-clickui-sidebar">
+            <div class="ltm-clickui-panel-head">
+              <div class="ltm-clickui-panel-title-row">
+                <span class="material-symbols-outlined" aria-hidden="true">draw</span>
+                <span>${escapeHtml(t("complexes.preview_click_targets", "Цели для поиска"))}</span>
+              </div>
+              ${promptText ? `<div class="ltm-clickui-prompt-wash">${escapeHtml(promptText)}</div>` : ""}
+            </div>
+            <div class="ltm-clickui-target-list">
+              ${targets.map((tgt) => `
+                <div class="ltm-clickui-target-row">
+                  <span class="ltm-clickui-target-lead">
+                    <span class="ltm-clickui-target-badge" style="background:${tgt.color}">${tgt.index}</span>
+                    <span>${escapeHtml(tgt.label)}</span>
+                  </span>
+                  ${isSolution ? '<span class="material-symbols-outlined ltm-clickui-found-check" aria-hidden="true">check_circle</span>' : ""}
+                </div>
+              `).join("")}
+            </div>
+          </aside>
+        </div>
+      `;
+    }
 
     return `
       <div class="ltm-sequi-wrap">
@@ -504,7 +630,7 @@
         <div class="ltm-clickui-stage">
           ${shownImage ? `
             <div class="ltm-clickui-img-wrap">
-              <img src="${escapeHtml(shownImage)}" alt="${escapeHtml(td.name || "")}" />
+              <img src="${escapeHtml(shownImage)}" alt="${escapeHtml(td.name || td.meta?.name || "")}" />
             </div>
           ` : `<p class="ltm-tasks-empty">${escapeHtml(t("complexes.preview_draw_canvas", "Холст для рисования"))}</p>`}
         </div>
@@ -513,26 +639,28 @@
   }
 
   function renderTaskBody(payload, mode, activeTestQ) {
-    const taskData = payload?.task_data || {};
+    const { taskData, answerKey, metadata } = unwrapPreviewPayload(payload);
     const taskType = String(
       payload?.task_type ||
         taskData?.type ||
         taskData?.task_type ||
-        taskData?.metadata?.task_type ||
-        taskData?.metadata?.type ||
+        taskData?.meta?.task_type ||
+        taskData?.meta?.type ||
+        metadata?.task_type ||
+        metadata?.type ||
         taskData?.content?.type ||
         ""
     ).trim().toLowerCase();
     const isSolution = mode === "solution";
 
-    if (taskType === "click") return renderClickPreview(taskData, isSolution);
+    if (taskType === "click" || taskType === "error_detection") return renderClickPreview(taskData, answerKey, isSolution);
     if (taskType === "test") return renderTestPreview(taskData, isSolution, activeTestQ);
-    if (taskType === "open_answer") return renderOpenAnswerPreview(taskData, isSolution);
+    if (taskType === "open_answer") return renderOpenAnswerPreview(taskData, answerKey, isSolution);
     if (taskType === "sequence_assembly") return renderSequencePreview(taskData, isSolution);
-    if (taskType === "image_labeling") return renderImageLabelingPreview(taskData, isSolution);
-    if (taskType === "draw") return renderDrawPreview(taskData, isSolution);
+    if (taskType === "image_labeling") return renderImageLabelingPreview(taskData, answerKey, isSolution);
+    if (taskType === "draw") return renderDrawPreview(taskData, answerKey, isSolution);
 
-    const fallbackText = String(taskData?.description || taskData?.content?.question || "").trim();
+    const fallbackText = String(taskData?.description || taskData?.content?.question || taskData?.content?.prompt || "").trim();
     return `<p class="ltm-tasks-empty">${escapeHtml(fallbackText || t("complexes.preview_unsupported", "Предпросмотр для этого типа задания недоступен."))}</p>`;
   }
 
@@ -648,11 +776,14 @@
     const nextBtn = el.querySelector("[data-preview-next]");
 
     const payload = state.payload;
+    const { taskData: unwrappedTd, metadata: unwrappedMeta } = unwrapPreviewPayload(payload);
     const taskTitle =
-      payload?.task_data?.name ||
-      payload?.task_data?.title ||
-      payload?.task_data?.metadata?.name ||
-      payload?.task_data?.metadata?.title ||
+      unwrappedTd?.meta?.name ||
+      unwrappedTd?.meta?.title ||
+      unwrappedMeta?.name ||
+      unwrappedMeta?.title ||
+      unwrappedTd?.name ||
+      unwrappedTd?.title ||
       `${t("complexes.task_fallback", "Задание")} #${state.taskIndex + 1}`;
     typePill.textContent = getCanonicalTypeLabel(payload?.task_type || "");
     titleEl.textContent = taskTitle;

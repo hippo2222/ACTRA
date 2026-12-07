@@ -700,3 +700,110 @@ def test_preview_complex_task_and_parts_count_route_validation(monkeypatch):
     r_ok = client.post("/api/session/c1/start", json={"mode": "stage", "stage": 1, "parts_count": "all"})
     assert r_ok.status_code == 200
     assert captured_start_calls[-1]["parts_count"] == "all"
+
+
+def test_preview_complex_task_unwraps_storage_envelope_and_linked_snapshot(monkeypatch):
+    """Реальный конверт storage_service.load_task (task_data/answer_key/metadata) и linked_library снапшот."""
+    from flask import Flask
+    import routes.quick_access_routes as qar
+
+    click_envelope = {
+        "task_data": {
+            "type": "click",
+            "meta": {"name": "Клик по коре"},
+            "content": {
+                "prompt": "Отметьте лобную долю",
+                "image_asset_url": "/api/assets/asset_42/content",
+            },
+        },
+        "answer_key": {
+            "targets": [
+                {"label": "Лобная доля", "shape": "polygon", "points": [[0.1, 0.2], [0.3, 0.2], [0.2, 0.4]]}
+            ]
+        },
+        "metadata": {"id": "t_click", "name": "Клик по коре", "task_type": "click"},
+    }
+    test_envelope = {
+        "task_data": {
+            "type": "test",
+            "meta": {"name": "Тест по нервам"},
+            "content": {
+                "questions": [
+                    {"question": "II пара?", "options": ["Зрительный", "Блоковый"], "correct_answers": [0]}
+                ]
+            },
+        },
+        "answer_key": {"questions": [{"correct_answers": [0]}]},
+        "metadata": {"id": "t_test", "name": "Тест по нервам", "task_type": "test"},
+    }
+
+    class _WrappedStorage:
+        def load_task(self, module_id, topic_id, task_id):
+            if (module_id, topic_id, task_id) == ("mod1", "top1", "t_click"):
+                return click_envelope
+            if (module_id, topic_id, task_id) == ("mod1", "top1", "t_test"):
+                return test_envelope
+            return None
+
+    class _DummyCatalogService:
+        def get_complex_library_entry(self, entry_id, requested_by_user_id=None):
+            if entry_id != "entry_99":
+                raise ValueError("library_entry_not_found")
+            return {
+                "library_entry": {"access_state": "active"},
+                "snapshot": {
+                    "complex": {"id": "linked_cx", "tasks": ["pub_mod/pub_top/t_snap"]},
+                    "tasks": {"pub_mod/pub_top/t_snap": click_envelope},
+                },
+            }
+
+    class _DummyCtx:
+        user_id = "u1"
+        storage_service = _WrappedStorage()
+        catalog_service = _DummyCatalogService()
+
+    monkeypatch.setattr(qar, "get_ctx", lambda: _DummyCtx())
+    monkeypatch.setattr(qar, "is_hosted_web_runtime", lambda: False)
+    monkeypatch.setattr(
+        qar,
+        "_get_complex_by_id",
+        lambda cid: {"id": "c_env", "tasks": ["mod1/top1/t_click", "mod1/top1/t_test"]} if cid == "c_env" else None,
+    )
+
+    app = Flask(__name__)
+    app.register_blueprint(qar.quick_access_bp)
+    client = app.test_client()
+
+    # 1. Click envelope unwrapped: no double-nesting, answer_key.targets preserved, L2 mode enhanced
+    rc = client.get("/api/complexes/c_env/tasks/0/preview?difficulty=2")
+    assert rc.status_code == 200
+    dc = rc.get_json()
+    assert dc["ok"] is True
+    assert dc["task_type"] == "click"
+    assert "task_data" not in dc["task_data"]
+    assert dc["task_data"]["content"]["image_asset_url"] == "/api/assets/asset_42/content"
+    assert dc["task_data"]["content"]["mode"] == "click_and_label"
+    assert len(dc["answer_key"]["targets"]) == 1
+    assert dc["answer_key"]["targets"][0]["label"] == "Лобная доля"
+    assert dc["metadata"]["name"] == "Клик по коре"
+
+    # 2. Test envelope unwrapped: L2 sets requires_text_input=True on inner content
+    rt = client.get("/api/complexes/c_env/tasks/1/preview?difficulty=2")
+    assert rt.status_code == 200
+    dt = rt.get_json()
+    assert dt["task_type"] == "test"
+    assert dt["available_levels"] == [1, 2]
+    assert dt["task_data"]["content"]["requires_text_input"] is True
+    assert dt["task_data"]["content"]["questions"][0]["question"] == "II пара?"
+
+    # 3. Linked catalog complex resolved from snapshot without touching local storage
+    from services.linked_complex_runtime import build_linked_runtime_complex_id
+
+    linked_cid = build_linked_runtime_complex_id("entry_99")
+    rl = client.get(f"/api/complexes/{linked_cid}/tasks/0/preview?difficulty=1")
+    assert rl.status_code == 200
+    dl = rl.get_json()
+    assert dl["ok"] is True
+    assert dl["task_type"] == "click"
+    assert dl["task_data"]["content"]["image_asset_url"] == "/api/assets/asset_42/content"
+    assert len(dl["answer_key"]["targets"]) == 1
