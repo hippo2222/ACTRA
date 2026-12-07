@@ -530,4 +530,51 @@ describe('OpenAnswerEditor image handling and saving', () => {
         expect(editor.getTaskDisplayName()).toBe('Renamed Before Back');
         expect(showConfirmSpy).toHaveBeenCalledTimes(1);
     });
+
+    it('pastes an image from clipboard via handleClipboardPaste into handleImageUpload', async () => {
+        const fakeFile = new dom.window.File(['png-bytes'], 'clipboard.png', { type: 'image/png' });
+        const extractSpy = vi.spyOn(editor, 'extractImageFileFromClipboardEvent').mockResolvedValue(fakeFile);
+        const uploadSpy = vi.spyOn(editor, 'handleImageUpload').mockResolvedValue(undefined);
+
+        const preventDefault = vi.fn();
+        await editor.handleClipboardPaste({
+            target: document.querySelector('#question-textarea'),
+            preventDefault
+        });
+
+        expect(extractSpy).toHaveBeenCalledTimes(1);
+        expect(preventDefault).toHaveBeenCalledTimes(1);
+        expect(uploadSpy).toHaveBeenCalledTimes(1);
+        expect(uploadSpy.mock.calls[0][0].target.files).toEqual([fakeFile]);
+    });
+
+    it('does not intercept plain text paste or paste inside a dialog', async () => {
+        const extractSpy = vi.spyOn(editor, 'extractImageFileFromClipboardEvent').mockResolvedValue(null);
+        const uploadSpy = vi.spyOn(editor, 'handleImageUpload').mockResolvedValue(undefined);
+        const preventDefault = vi.fn();
+
+        await editor.handleClipboardPaste({
+            target: document.querySelector('#question-textarea'),
+            preventDefault
+        });
+
+        expect(preventDefault).not.toHaveBeenCalled();
+        expect(uploadSpy).not.toHaveBeenCalled();
+
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        const innerInput = document.createElement('input');
+        dialog.appendChild(innerInput);
+        document.body.appendChild(dialog);
+
+        extractSpy.mockClear();
+        await editor.handleClipboardPaste({
+            target: innerInput,
+            preventDefault
+        });
+
+        expect(extractSpy).not.toHaveBeenCalled();
+        expect(uploadSpy).not.toHaveBeenCalled();
+        dialog.remove();
+    });
 });

@@ -1212,6 +1212,48 @@ class OpenAnswerEditor extends BaseEditor {
 
         this.setupImagePreviewControls();
         this.applyAutoResize();
+
+        if (!this.clipboardPasteListenerAttached) {
+            this.clipboardPasteListenerAttached = true;
+            document.addEventListener('paste', (e) => {
+                this.handleClipboardPaste(e).catch((error) => {
+                    console.error('Clipboard image paste failed', error);
+                    this.showToast(
+                        error?.message || wt('open_answer_editor.err_upload_network', 'Ошибка загрузки изображения. Проверьте соединение и попробуйте снова.'),
+                        'error'
+                    );
+                });
+            });
+        }
+    }
+
+    shouldSuppressImagePasteForElement(element) {
+        if (!element || element.nodeType !== 1 || typeof element.closest !== 'function') {
+            return false;
+        }
+        if (element.closest('.modal') || element.closest('[role="dialog"]')) {
+            return true;
+        }
+        return false;
+    }
+
+    async handleClipboardPaste(event) {
+        if (!this.task) return;
+        const eventTarget = event?.target?.nodeType === 1 ? event.target : document.activeElement;
+        if (this.shouldSuppressImagePasteForElement(eventTarget)) {
+            return;
+        }
+
+        const imageFile = await this.extractImageFileFromClipboardEvent(event);
+        if (!imageFile) return;
+
+        event.preventDefault();
+        await this.handleImageUpload({
+            target: {
+                files: [imageFile],
+                value: ''
+            }
+        });
     }
 
     async handleImageUpload(event) {
