@@ -617,6 +617,11 @@
       cursor: default;
     }
 
+    /* Task title stays hidden in S1 header so it never acts as a spoiler/hint during practice */
+    #current-task-title[hidden] {
+      display: none !important;
+    }
+
     #current-task-title.s1-title-updated {
       animation: s1TitleSoftSwap 180ms ease-out;
       will-change: opacity, transform;
@@ -935,7 +940,7 @@
                     </button>
                     <div id="s1-mode-popover" class="ltm-popover ltm-popover--s1-below" role="tooltip"></div>
                   </div>
-                  <h1 id="current-task-title" class="font-bold tracking-[-0.015em] text-text-main">–</h1>
+                  <h1 id="current-task-title" hidden aria-hidden="true" class="font-bold tracking-[-0.015em] text-text-main">–</h1>
                   <button id="current-task-title-toggle"
                     class="hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"
                     type="button"

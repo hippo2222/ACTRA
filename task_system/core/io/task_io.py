@@ -64,6 +64,10 @@ class TaskIO:
                 task.content["image"] = ""
             if "prompt" not in task.content:
                 task.content["prompt"] = ""
+            if task_type == "click":
+                settings = task.data.setdefault("settings", {})
+                if isinstance(settings, dict) and "allowed_difficulties" not in settings:
+                    settings["allowed_difficulties"] = [1, 2]
         elif task_type == "open_answer":
             # Для open_answer требуется question (Pydantic) и prompt (legacy)
             if "question" not in task.content:
