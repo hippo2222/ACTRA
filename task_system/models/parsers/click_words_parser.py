@@ -44,6 +44,29 @@ class ClickWordsParser(TaskImportParser):
         
         return tasks
     
+    @staticmethod
+    def _extract_reference_text_and_spans(raw_reference: str) -> tuple[str, List[Dict[str, int]]]:
+        """Extract clean reference_text and optional [highlighted] reference_spans."""
+        clean_chars: List[str] = []
+        spans: List[Dict[str, int]] = []
+        span_start: Optional[int] = None
+
+        for ch in raw_reference:
+            if ch == '[':
+                if span_start is None:
+                    span_start = len(clean_chars)
+                continue
+            if ch == ']':
+                if span_start is not None:
+                    span_end = len(clean_chars)
+                    if span_end > span_start:
+                        spans.append({'start': span_start, 'end': span_end})
+                    span_start = None
+                continue
+            clean_chars.append(ch)
+
+        return ''.join(clean_chars).strip(), spans
+
     def _parse_single_task(self, content: str, index: int) -> Optional[Dict[str, Any]]:
         """
         Парсит одно задание Click Words
@@ -60,6 +83,7 @@ class ClickWordsParser(TaskImportParser):
         prompt = None
         error_indices = []
         text_content = None
+        reference_lines: List[str] = []
         
         for line_num, line in enumerate(lines):
             line_stripped = line.strip()
@@ -88,6 +112,13 @@ class ClickWordsParser(TaskImportParser):
                             self.errors.append(
                                 f"Задание #{index + 1}: не удалось распарсить индексы ошибок"
                             )
+                continue
+
+            # Референсный (правильный) текст: строка начинается с '='
+            if line_stripped.startswith('='):
+                ref_part = line_stripped[1:].strip()
+                if ref_part:
+                    reference_lines.append(ref_part)
                 continue
             
             # Если это не промпт и не пустая строка, считаем это текстом задания
@@ -161,20 +192,37 @@ class ClickWordsParser(TaskImportParser):
         # Очищаем текст
         prompt = self.sanitize_text(prompt)
         text_content = self.sanitize_text(text_content)
+
+        # Референсный текст (из строк `=` или метаданных `@ reference_text:`)
+        raw_reference = ' '.join(reference_lines).strip()
+        if not raw_reference and isinstance(metadata.get('reference_text'), str):
+            raw_reference = metadata.get('reference_text', '').strip()
+        reference_text = ''
+        reference_spans: List[Dict[str, int]] = []
+        if raw_reference:
+            sanitized_ref = self.sanitize_text(raw_reference)
+            reference_text, reference_spans = self._extract_reference_text_and_spans(sanitized_ref)
         
         # Создаем задание в формате Click с подтипом error_detection
+        task_data: Dict[str, Any] = {
+            'prompt': prompt,
+            'subtype': 'error_detection',
+            'mode': 'word_errors',
+            'text': text_content,
+            'error_indices': error_indices,
+        }
+        if reference_text:
+            task_data['reference_text'] = reference_text
+            if reference_spans:
+                task_data['reference_spans'] = reference_spans
+        if metadata:
+            task_data['metadata'] = metadata
+
         task = {
             'type': 'click',
             'name': self.generate_task_name('click', index, prompt, title=metadata.get('title') or metadata.get('name')),
             'prompt': prompt,
-            'data': {
-                'prompt': prompt,
-                'subtype': 'error_detection',
-                'mode': 'word_errors',
-                'text': text_content,
-                'error_indices': error_indices,
-                **(({'metadata': metadata} if metadata else {}))
-            }
+            'data': task_data,
         }
         
         return task

@@ -655,5 +655,102 @@ level_2 [Смещение в противоположную сторону]: ele
         assert content["sequence"][1]["title"] == "Смещение в противоположную сторону"
 
 
+class TestClickWordsReferenceAndMixedMarkers:
+    """Tests for ClickWords reference_text/reference_spans and mixed-marker files."""
+
+    def test_click_words_parses_reference_text_and_spans(self):
+        import sys
+        from pathlib import Path
+        desktop_app_path = str(Path(__file__).resolve().parents[2] / 'desktop-app')
+        if desktop_app_path not in sys.path:
+            sys.path.insert(0, desktop_app_path)
+        from routes.import_routes import _build_imported_task_payload
+
+        parser = ClickWordsParser()
+        text = """
+@CLICK_WORDS
+@ name: Аудит острого стридора
+# Найдите 2 ошибки в описании крупа.
+При крупе наблюдается симптом [большого] пальца, а стенки трахеи [неровные] с псевдомембранами.
+= При крупе наблюдается симптом [колокольни], а стенки трахеи [гладкие] без псевдомембран.
+"""
+        tasks = parser.parse_text(text)
+        assert len(tasks) == 1
+        assert parser.errors == []
+        data = tasks[0]['data']
+        assert data['reference_text'] == 'При крупе наблюдается симптом колокольни, а стенки трахеи гладкие без псевдомембран.'
+        spans = data['reference_spans']
+        assert len(spans) == 2
+        assert data['reference_text'][spans[0]['start']:spans[0]['end']] == 'колокольни'
+        assert data['reference_text'][spans[1]['start']:spans[1]['end']] == 'гладкие'
+        assert 'колокольни' not in data['text']
+
+        payload = _build_imported_task_payload(tasks[0], "m1", "t1", "task_cw_ref", user_id="user_1")
+        assert payload['content']['reference_text'] == data['reference_text']
+        assert payload['content']['reference_spans'] == spans
+
+    def test_mixed_task_types_in_single_file_do_not_bleed(self):
+        mixed_text = """
+@TEST
+@ name: Тест стридор
+? Признак эпиглоттита?
++ Симптом большого пальца
+- Симптом колокольни
+
+@SEQUENCE
+@ name: Алгоритм шеи
+# Упорядочьте этапы оценки снимка шеи
+element_1: Укладка
+element_2: Надгортанник
+level_1: element_1
+level_2: element_2
+
+@OPEN_ANSWER
+@ name: Короткий вопрос
+? Чем отличается батарейка от монеты?
+= Двойной ободок (double halo).
+* двойной
+
+@CLICK_WORDS
+@ name: Ошибки 1
+# Найдите 2 ошибки в протоколе.
+При крупе [расширен] надгортанник и [выбухает] превертебральное пространство.
+= При крупе [не изменён] надгортанник и [нормальное] превертебральное пространство.
+
+@CLICK_WORDS
+@ name: Ошибки 2
+# Найдите 2 ошибки по батарейке.
+Монета даёт [двойной] ободок и требует [экстренного] удаления.
+= Батарейка даёт [двойной] ободок и требует [экстренного] удаления.
+
+@CLICK_TEXT
+@ name: Выбор верной формулировки
+# Выберите верное утверждение.
++ Слинг ЛА даёт заднее вдавление трахеи и переднее пищевода.
+- Слинг ЛА даёт переднее вдавление трахеи.
+"""
+        test_p = TestImportParserCls()
+        seq_p = SequenceParser()
+        oa_p = OpenAnswerParser()
+        cw_p = ClickWordsParser()
+        ct_p = ClickTextParser()
+
+        t_tasks = test_p.parse_text(mixed_text)
+        s_tasks = seq_p.parse_text(mixed_text)
+        o_tasks = oa_p.parse_text(mixed_text)
+        cw_tasks = cw_p.parse_text(mixed_text)
+        ct_tasks = ct_p.parse_text(mixed_text)
+
+        assert len(t_tasks) == 1 and len(t_tasks[0]['data']['questions']) == 1
+        assert len(s_tasks) == 1 and len(s_tasks[0]['data']['elements']) == 2
+        assert len(o_tasks) == 1 and len(o_tasks[0]['data']['questions']) == 1
+        assert len(cw_tasks) == 2
+        assert '@CLICK_TEXT' not in cw_tasks[1]['data']['text']
+        assert cw_tasks[0]['data']['reference_text'].startswith('При крупе не изменён')
+        assert cw_tasks[1]['data']['reference_text'].startswith('Батарейка даёт двойной')
+        assert len(ct_tasks) == 1 and len(ct_tasks[0]['data']['options']) == 2
+        assert not test_p.errors and not seq_p.errors and not oa_p.errors and not cw_p.errors and not ct_p.errors
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])

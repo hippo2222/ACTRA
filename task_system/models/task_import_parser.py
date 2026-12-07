@@ -9,6 +9,15 @@ from abc import ABC, abstractmethod
 
 class TaskImportParser(ABC):
     """Базовый класс для импорта заданий из текстового формата"""
+
+    KNOWN_TASK_MARKERS = (
+        '@OPEN_ANSWER',
+        '@SEQUENCE',
+        '@CLICK_TEXT',
+        '@CLICK_WORDS',
+        '@TEST',
+        '@DRAW',
+    )
     
     def __init__(self):
         """Инициализация парсера"""
@@ -204,44 +213,55 @@ class TaskImportParser(ABC):
     
     def split_by_task_markers(self, text: str, markers: List[str]) -> List[tuple]:
         """
-        Разбивает текст на блоки по маркерам типов заданий
+        Разбивает текст на блоки по маркерам типов заданий.
+        Учитывает все известные маркеры типов заданий как границы блоков,
+        чтобы смешанные файлы (@TEST + @OPEN_ANSWER + @CLICK_WORDS + @CLICK_TEXT)
+        не «проглатывали» соседние блоки другого типа.
         
         Args:
             text: Исходный текст
-            markers: Список маркеров (например, ['@OPEN_ANSWER', '@SEQUENCE'])
+            markers: Список целевых маркеров (например, ['@OPEN_ANSWER', '@SEQUENCE'])
             
         Returns:
-            Список кортежей (marker, content)
+            Список кортежей (marker, content) только для запрошенных маркеров
         """
         blocks = []
         lines = text.strip().split('\n')
+        requested_map = {m.upper(): m for m in markers}
+        boundary_markers = list(dict.fromkeys([*(m.upper() for m in markers), *self.KNOWN_TASK_MARKERS]))
         current_marker = None
         current_lines = []
         
         for line_num, line in enumerate(lines):
             line_stripped = line.strip()
+            line_upper = line_stripped.upper()
             
-            # Проверяем, является ли строка маркером
-            is_marker = False
-            for marker in markers:
-                if line_stripped.startswith(marker):
-                    # Сохраняем предыдущий блок
-                    if current_marker is not None and current_lines:
-                        blocks.append((current_marker, '\n'.join(current_lines)))
-                    
-                    # Начинаем новый блок
-                    current_marker = marker
-                    current_lines = []
-                    is_marker = True
+            # Проверяем, является ли строка маркером нового задания (строго: маркер целиком или с пробелом)
+            matched_boundary = None
+            for marker_upper in boundary_markers:
+                if line_upper == marker_upper or (
+                    line_upper.startswith(marker_upper)
+                    and len(line_upper) > len(marker_upper)
+                    and line_upper[len(marker_upper)].isspace()
+                ):
+                    matched_boundary = marker_upper
                     break
             
-            if not is_marker and current_marker is not None:
+            if matched_boundary is not None:
+                # Сохраняем предыдущий блок, если он относится к запрошенным маркерам
+                if current_marker in requested_map and current_lines:
+                    blocks.append((requested_map[current_marker], '\n'.join(current_lines)))
+                
+                # Начинаем новый блок (или сбрасываем, если это чужой маркер)
+                current_marker = matched_boundary
+                current_lines = []
+            elif current_marker is not None:
                 # Добавляем строку к текущему блоку
                 current_lines.append(line)
         
         # Добавляем последний блок
-        if current_marker is not None and current_lines:
-            blocks.append((current_marker, '\n'.join(current_lines)))
+        if current_marker in requested_map and current_lines:
+            blocks.append((requested_map[current_marker], '\n'.join(current_lines)))
         
         return blocks
     
