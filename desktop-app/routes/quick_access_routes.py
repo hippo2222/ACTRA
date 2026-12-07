@@ -1315,9 +1315,30 @@ def preview_complex_task(complex_id: str, task_index: int) -> Any:
             or inner_content.get("type")
             or ""
         ).strip().lower()
+        task_subtype = str(
+            inner_task_data.get("subtype")
+            or inner_content.get("subtype")
+            or inner_meta.get("subtype")
+            or raw_meta.get("subtype")
+            or ""
+        ).strip().lower()
+        if not task_subtype and (
+            isinstance(inner_content.get("error_spans"), list)
+            or isinstance(inner_content.get("errorSpans"), list)
+            or isinstance(answer_key.get("error_spans"), list)
+        ):
+            task_subtype = "text_errors"
 
-        available_levels = dm.get_available_levels(task_type, task_ref, task_data=inner_task_data) or [1]
-        available_levels = sorted({int(lvl) for lvl in available_levels if int(lvl) in (1, 2, 3)}) or [1]
+        if task_subtype == "text_errors" or task_type == "error_detection":
+            available_levels = [1]
+        else:
+            available_levels = dm.get_available_levels(
+                task_type,
+                task_ref,
+                task_data=inner_task_data,
+                subtype=task_subtype or None,
+            ) or [1]
+            available_levels = sorted({int(lvl) for lvl in available_levels if int(lvl) in (1, 2, 3)}) or [1]
         effective_level = requested_diff if requested_diff in available_levels else available_levels[
             min(len(available_levels) - 1, max(0, requested_diff - 1))
         ]
@@ -1331,6 +1352,7 @@ def preview_complex_task(complex_id: str, task_index: int) -> Any:
                 "task_total": len(tasks),
                 "task_ref": task_ref,
                 "task_type": task_type,
+                "task_subtype": task_subtype,
                 "difficulty": effective_level,
                 "available_levels": available_levels,
                 "task_data": _json_safe(enhanced),

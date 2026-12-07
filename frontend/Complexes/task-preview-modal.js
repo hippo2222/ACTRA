@@ -37,8 +37,12 @@
       .replace(/'/g, "&#39;");
   }
 
-  function getCanonicalTypeLabel(taskType) {
+  function getCanonicalTypeLabel(taskType, taskSubtype) {
+    const sub = String(taskSubtype || "").trim().toLowerCase();
     const normalized = String(taskType || "").trim().toLowerCase();
+    if (sub === "text_errors" || normalized === "error_detection") {
+      return t("complexes.task_type_error_detection", "Поиск ошибок");
+    }
     const map = {
       test: t("complexes.task_type_test", "Тест"),
       click: t("complexes.task_type_click", "Клик"),
@@ -442,64 +446,224 @@
     `;
   }
 
-  function renderSequencePreview(taskData, isSolution) {
+  function renderTextErrorsPreview(taskData, answerKey, isSolution) {
     const td = taskData || {};
+    const ak = answerKey || {};
     const content = td.content || {};
-    const promptText = String(content.question || content.instruction || td.description || "").trim();
+    const promptText = String(content.prompt || content.question || content.choice_prompt || td.prompt || td.description || "").trim();
+
+    // Variant A: Choice mode (multiple text options)
+    if (Array.isArray(content.options) && content.options.length >= 2) {
+      const optionsHtml = content.options
+        .map((opt) => {
+          const text = typeof opt === "object" && opt !== null ? String(opt.text || opt.label || "") : String(opt);
+          const isCorrect = Boolean(typeof opt === "object" && opt !== null && opt.is_correct);
+          const showCorrect = isSolution && isCorrect;
+          return `
+            <div class="ltm-testui-opt${showCorrect ? " is-correct" : ""}">
+              <span class="ltm-testui-radio" aria-hidden="true">${showCorrect ? '<span class="material-symbols-outlined" style="font-size:0.8rem">check</span>' : ""}</span>
+              <span>${escapeHtml(text)}</span>
+            </div>`;
+        })
+        .join("");
+      const refText = String(content.reference_text || content.referenceText || ak.reference_text || "").trim();
+      return `
+        <div class="ltm-errtext-wrap">
+          ${promptText ? `<p class="ltm-testui-q">${escapeHtml(promptText)}</p>` : ""}
+          <div class="ltm-testui-options">${optionsHtml}</div>
+          ${isSolution && refText ? `
+            <div class="ltm-errtext-ref">
+              <span class="ltm-errtext-ref-title">${escapeHtml(t("mistakesui.reference_text_title", "Верная формулировка"))}</span>
+              <p class="ltm-errtext-ref-body">${escapeHtml(refText)}</p>
+            </div>` : ""}
+        </div>`;
+    }
+
+    // Variant B: Text span error detection (MistakesUI)
+    const rawText = String(content.text || content.passage || "").trim();
+    const rawSpans =
+      (Array.isArray(content.error_spans) && content.error_spans) ||
+      (Array.isArray(content.errorSpans) && content.errorSpans) ||
+      (Array.isArray(ak.error_spans) && ak.error_spans) ||
+      [];
+    const spans = rawSpans
+      .map((s) => ({
+        start: Number(s?.start),
+        end: Number(s?.end),
+        is_correct: s?.is_correct !== false ? s?.is_correct : false,
+      }))
+      .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start && s.is_correct === false)
+      .sort((a, b) => a.start - b.start);
+
+    let textHtml = "";
+    if (!isSolution || spans.length === 0) {
+      textHtml = escapeHtml(rawText);
+    } else {
+      let cursor = 0;
+      const parts = [];
+      spans.forEach((sp) => {
+        const s = Math.max(cursor, Math.min(rawText.length, sp.start));
+        const e = Math.max(s, Math.min(rawText.length, sp.end));
+        if (s > cursor) parts.push(escapeHtml(rawText.slice(cursor, s)));
+        if (e > s) parts.push(`<mark class="ltm-errtext-mark">${escapeHtml(rawText.slice(s, e))}</mark>`);
+        cursor = e;
+      });
+      if (cursor < rawText.length) parts.push(escapeHtml(rawText.slice(cursor)));
+      textHtml = parts.join("");
+    }
+
+    const refText = String(content.reference_text || content.referenceText || ak.reference_text || "").trim();
+    const explanation = String(content.explanation || td.explanation || ak.explanation || "").trim();
+
+    return `
+      <div class="ltm-errtext-wrap">
+        ${promptText ? `<p class="ltm-testui-q">${escapeHtml(promptText)}</p>` : ""}
+        <div class="ltm-errtext-card">${textHtml || escapeHtml(t("complexes.preview_no_targets", "Текст не указан"))}</div>
+        ${isSolution && refText ? `
+          <div class="ltm-errtext-ref">
+            <span class="ltm-errtext-ref-title">${escapeHtml(t("mistakesui.reference_text_title", "Верная формулировка"))}</span>
+            <p class="ltm-errtext-ref-body">${escapeHtml(refText)}</p>
+          </div>` : ""}
+        ${isSolution && explanation ? `
+          <div class="ltm-oaui-hint-bar">${escapeHtml(explanation)}</div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderSequencePreview(taskData, answerKey, isSolution) {
+    const td = taskData || {};
+    const ak = answerKey || {};
+    const content = td.content || {};
+    const promptText = String(content.prompt || content.question || content.instruction || td.prompt || td.description || "").trim();
+
+    const elementsRaw =
+      (Array.isArray(content.elements) && content.elements.length > 0 && content.elements) ||
+      (Array.isArray(td.elements) && td.elements.length > 0 && td.elements) ||
+      (Array.isArray(ak.elements) && ak.elements.length > 0 && ak.elements) ||
+      [];
     const elementsMap = new Map();
-    if (Array.isArray(content.elements)) {
-      content.elements.forEach((el) => {
-        if (el && typeof el === "object" && el.id != null) {
-          elementsMap.set(String(el.id), String(el.text || el.label || el.title || el.id));
-        }
+    const allElementTexts = [];
+    elementsRaw.forEach((el, idx) => {
+      if (el && typeof el === "object") {
+        const id = el.id != null ? String(el.id) : `elem_${idx + 1}`;
+        const text = String(el.text || el.label || el.title || el.name || el.content || id).trim();
+        elementsMap.set(id, text);
+        if (text) allElementTexts.push(text);
+      } else if (el != null) {
+        const text = String(el).trim();
+        elementsMap.set(text, text);
+        if (text) allElementTexts.push(text);
+      }
+    });
+
+    const resolveBlockText = (b) => {
+      if (b && typeof b === "object") {
+        const id = b.id != null ? String(b.id) : "";
+        return (id && elementsMap.get(id)) || String(b.text || b.label || b.title || b.name || id || "").trim();
+      }
+      const key = String(b ?? "").trim();
+      return elementsMap.get(key) || key;
+    };
+
+    // Build structured groups from nodes (hierarchy/classification) or levels (linear/grouped)
+    const nodesSrc =
+      (Array.isArray(ak.nodes) && ak.nodes.length > 0 && ak.nodes) ||
+      (Array.isArray(content.nodes) && content.nodes.length > 0 && content.nodes) ||
+      [];
+    const levelsSrc =
+      (Array.isArray(ak.correct_levels) && ak.correct_levels.length > 0 && ak.correct_levels) ||
+      (Array.isArray(ak.levels) && ak.levels.length > 0 && ak.levels) ||
+      (Array.isArray(content.levels) && content.levels.length > 0 && content.levels) ||
+      (Array.isArray(td.levels) && td.levels.length > 0 && td.levels) ||
+      [];
+
+    const groups = [];
+    if (nodesSrc.length > 0) {
+      nodesSrc.forEach((node, idx) => {
+        const rawBlocks = Array.isArray(node?.blocks)
+          ? node.blocks
+          : Array.isArray(node?.correct_blocks)
+            ? node.correct_blocks
+            : Array.isArray(node?.slots)
+              ? node.slots
+              : [];
+        const title = String(node?.column_title || node?.columnTitle || node?.label || node?.name || `${idx + 1}`).trim();
+        groups.push({ title, blocks: rawBlocks.map(resolveBlockText).filter(Boolean) });
+      });
+    } else if (levelsSrc.length > 0) {
+      levelsSrc.forEach((lvl, idx) => {
+        const rawBlocks = Array.isArray(lvl?.blocks)
+          ? lvl.blocks
+          : Array.isArray(lvl?.correct_blocks)
+            ? lvl.correct_blocks
+            : Array.isArray(lvl?.slots)
+              ? lvl.slots
+              : [];
+        const title = String(lvl?.label || lvl?.name || lvl?.level_name || `${idx + 1}`).trim();
+        groups.push({ title, blocks: rawBlocks.map(resolveBlockText).filter(Boolean) });
       });
     }
 
-    let items = [];
-    const rawItems = Array.isArray(content.items)
-      ? content.items
-      : Array.isArray(content.steps)
-        ? content.steps
-        : Array.isArray(content.sequence)
-          ? content.sequence
-          : [];
+    if (groups.length > 0) {
+      const poolItems = isSolution
+        ? []
+        : (allElementTexts.length > 0 ? allElementTexts : groups.flatMap((g) => g.blocks)).slice().reverse();
+      const groupsHtml = groups
+        .map(
+          (g, gi) => `
+          <div class="ltm-seq-group">
+            <div class="ltm-seq-group-head">
+              <span class="ltm-sequi-num">${gi + 1}</span>
+              <span>${escapeHtml(g.title)}</span>
+            </div>
+            <div class="ltm-seq-group-slots">
+              ${
+                g.blocks.length > 0
+                  ? g.blocks
+                      .map(
+                        (text) => `
+                        <div class="ltm-sequi-slot${isSolution ? " is-filled" : ""}">
+                          <span>${isSolution ? escapeHtml(text) : escapeHtml(t("complexes.preview_slot_placeholder", "Перетащите шаг сюда"))}</span>
+                        </div>`
+                      )
+                      .join("")
+                  : `<div class="ltm-sequi-slot"><span>${escapeHtml(t("complexes.preview_slot_placeholder", "Перетащите шаг сюда"))}</span></div>`
+              }
+            </div>
+          </div>`
+        )
+        .join("");
 
-    if (rawItems.length > 0) {
-      items = rawItems.map((it, idx) =>
-        typeof it === "object" && it !== null
-          ? String(it.text || it.label || it.name || it.content || `${idx + 1}`)
-          : String(elementsMap.get(String(it)) || it)
-      );
-    } else if (Array.isArray(content.nodes) && content.nodes.length > 0) {
-      content.nodes.forEach((node) => {
-        const blocks = Array.isArray(node?.blocks) ? node.blocks : (Array.isArray(node?.slots) ? node.slots : []);
-        const colTitle = String(node?.column_title || "").trim();
-        blocks.forEach((b) => {
-          const text = elementsMap.get(String(b)) || String(b);
-          items.push(colTitle ? `${colTitle}: ${text}` : text);
-        });
-      });
-    } else if (Array.isArray(content.levels) && content.levels.length > 0) {
-      content.levels.forEach((lvl) => {
-        const blocks = Array.isArray(lvl?.blocks) ? lvl.blocks : (Array.isArray(lvl?.slots) ? lvl.slots : []);
-        const lvlLabel = String(lvl?.label || lvl?.name || "").trim();
-        blocks.forEach((b) => {
-          const text = elementsMap.get(String(b)) || String(b);
-          items.push(lvlLabel ? `${lvlLabel}: ${text}` : text);
-        });
-      });
-    } else if (elementsMap.size > 0) {
-      items = Array.from(elementsMap.values());
+      return `
+        <div class="ltm-sequi-wrap">
+          ${promptText ? `<p class="ltm-testui-q">${escapeHtml(promptText)}</p>` : ""}
+          <div class="ltm-seq-groups">${groupsHtml}</div>
+          ${!isSolution && poolItems.length ? `
+            <div class="ltm-sequi-pool">
+              ${poolItems.map((text) => `<span class="ltm-sequi-chip">${escapeHtml(text)}</span>`).join("")}
+            </div>` : ""}
+        </div>`;
     }
 
-    const slotsHtml = items.map((text, idx) => `
+    // Fallback for flat legacy items/steps/sequence
+    const rawItems =
+      (Array.isArray(content.items) && content.items.length > 0 && content.items) ||
+      (Array.isArray(content.sequence) && content.sequence.length > 0 && content.sequence) ||
+      (Array.isArray(content.steps) && content.steps.length > 0 && content.steps) ||
+      [];
+    const items = rawItems.length > 0 ? rawItems.map(resolveBlockText).filter(Boolean) : allElementTexts;
+
+    const slotsHtml = items
+      .map(
+        (text, idx) => `
       <div class="ltm-sequi-slot${isSolution ? " is-filled" : ""}">
         <span class="ltm-sequi-num">${idx + 1}</span>
         <span>${isSolution ? escapeHtml(text) : escapeHtml(t("complexes.preview_slot_placeholder", "Перетащите шаг сюда"))}</span>
       </div>
-    `).join("");
+    `
+      )
+      .join("");
 
-    // Deterministic visual shuffle in task mode so user sees unplaced pool
     const poolItems = isSolution ? [] : items.slice().reverse();
 
     return `
@@ -640,6 +804,7 @@
 
   function renderTaskBody(payload, mode, activeTestQ) {
     const { taskData, answerKey, metadata } = unwrapPreviewPayload(payload);
+    const content = taskData?.content || {};
     const taskType = String(
       payload?.task_type ||
         taskData?.type ||
@@ -648,19 +813,35 @@
         taskData?.meta?.type ||
         metadata?.task_type ||
         metadata?.type ||
-        taskData?.content?.type ||
+        content?.type ||
+        ""
+    ).trim().toLowerCase();
+    const taskSubtype = String(
+      payload?.task_subtype ||
+        taskData?.subtype ||
+        content?.subtype ||
+        taskData?.meta?.subtype ||
+        metadata?.subtype ||
         ""
     ).trim().toLowerCase();
     const isSolution = mode === "solution";
 
-    if (taskType === "click" || taskType === "error_detection") return renderClickPreview(taskData, answerKey, isSolution);
+    const isTextErrors =
+      taskSubtype === "text_errors" ||
+      taskType === "error_detection" ||
+      Array.isArray(content?.error_spans) ||
+      Array.isArray(content?.errorSpans) ||
+      Array.isArray(answerKey?.error_spans);
+
+    if (isTextErrors) return renderTextErrorsPreview(taskData, answerKey, isSolution);
+    if (taskType === "click") return renderClickPreview(taskData, answerKey, isSolution);
     if (taskType === "test") return renderTestPreview(taskData, isSolution, activeTestQ);
     if (taskType === "open_answer") return renderOpenAnswerPreview(taskData, answerKey, isSolution);
-    if (taskType === "sequence_assembly") return renderSequencePreview(taskData, isSolution);
+    if (taskType === "sequence_assembly") return renderSequencePreview(taskData, answerKey, isSolution);
     if (taskType === "image_labeling") return renderImageLabelingPreview(taskData, answerKey, isSolution);
     if (taskType === "draw") return renderDrawPreview(taskData, answerKey, isSolution);
 
-    const fallbackText = String(taskData?.description || taskData?.content?.question || taskData?.content?.prompt || "").trim();
+    const fallbackText = String(taskData?.description || content?.question || content?.prompt || "").trim();
     return `<p class="ltm-tasks-empty">${escapeHtml(fallbackText || t("complexes.preview_unsupported", "Предпросмотр для этого типа задания недоступен."))}</p>`;
   }
 
@@ -776,29 +957,54 @@
     const nextBtn = el.querySelector("[data-preview-next]");
 
     const payload = state.payload;
-    const { taskData: unwrappedTd, metadata: unwrappedMeta } = unwrapPreviewPayload(payload);
-    const taskTitle =
+    const { taskData: unwrappedTd, answerKey: unwrappedAk, metadata: unwrappedMeta } = unwrapPreviewPayload(payload);
+    const rawTitle = String(
       unwrappedTd?.meta?.name ||
       unwrappedTd?.meta?.title ||
       unwrappedMeta?.name ||
       unwrappedMeta?.title ||
       unwrappedTd?.name ||
       unwrappedTd?.title ||
-      `${t("complexes.task_fallback", "Задание")} #${state.taskIndex + 1}`;
-    typePill.textContent = getCanonicalTypeLabel(payload?.task_type || "");
-    titleEl.textContent = taskTitle;
-    titleEl.title = taskTitle;
+      `${t("complexes.task_fallback", "Задание")} #${state.taskIndex + 1}`
+    ).trim();
+    const fullPrompt = String(
+      unwrappedTd?.content?.prompt ||
+      unwrappedTd?.content?.question ||
+      unwrappedTd?.content?.instruction ||
+      unwrappedTd?.description ||
+      unwrappedTd?.prompt ||
+      ""
+    ).trim();
+    const looksTruncated = /(?:\.{3}|…)\s*$/.test(rawTitle);
+    const displayTitle = looksTruncated && fullPrompt ? fullPrompt : rawTitle;
+    const resolvedSubtype =
+      payload?.task_subtype ||
+      unwrappedTd?.subtype ||
+      unwrappedTd?.content?.subtype ||
+      (Array.isArray(unwrappedTd?.content?.error_spans) || Array.isArray(unwrappedAk?.error_spans) ? "text_errors" : "");
+    typePill.textContent = getCanonicalTypeLabel(payload?.task_type || "", resolvedSubtype);
+    titleEl.textContent = displayTitle;
+    titleEl.title = fullPrompt && fullPrompt.length > displayTitle.length ? fullPrompt : displayTitle;
 
     const levels = Array.isArray(state.availableLevels) && state.availableLevels.length ? state.availableLevels : [1];
-    diffGroup.innerHTML = `
-      <span class="ltm-preview-seg-label">${escapeHtml(t("complexes.preview_difficulty_label", "Сложность:"))}</span>
-      ${levels
-        .map(
-          (lvl) =>
-            `<button type="button" class="ltm-preview-seg-btn" data-preview-diff="${lvl}" aria-pressed="${lvl === state.difficulty ? "true" : "false"}">${lvl}</button>`
-        )
-        .join("")}
-    `;
+    if (levels.length <= 1) {
+      diffGroup.hidden = true;
+    } else {
+      diffGroup.hidden = false;
+      const diffKey = `${levels.join(",")}:${state.difficulty}`;
+      if (diffGroup.dataset.diffKey !== diffKey) {
+        diffGroup.dataset.diffKey = diffKey;
+        diffGroup.innerHTML = `
+          <span class="ltm-preview-seg-label">${escapeHtml(t("complexes.preview_difficulty_label", "Сложность:"))}</span>
+          ${levels
+            .map(
+              (lvl) =>
+                `<button type="button" class="ltm-preview-seg-btn" data-preview-diff="${lvl}" aria-pressed="${lvl === state.difficulty ? "true" : "false"}">${lvl}</button>`
+            )
+            .join("")}
+        `;
+      }
+    }
 
     el.querySelectorAll("[data-preview-mode]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.getAttribute("data-preview-mode") === state.mode));
@@ -810,9 +1016,6 @@
       bodyEl.innerHTML = `<p class="ltm-tasks-empty" style="color:var(--ltm-urgent-fg)">${escapeHtml(state.error)}</p>`;
     } else if (payload) {
       bodyEl.innerHTML = renderTaskBody(payload, state.mode, state.activeTestQ);
-      bodyEl.classList.remove("is-entering");
-      void bodyEl.offsetWidth;
-      bodyEl.classList.add("is-entering");
     }
 
     const numLabel = `${t("complexes.task_fallback", "Задание")} ${state.taskIndex + 1} / ${Math.max(1, state.taskTotal)}`;
