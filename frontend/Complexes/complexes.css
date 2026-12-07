@@ -2872,6 +2872,10 @@
       transition: background-color 140ms ease;
     }
 
+    .ltm-task-row[hidden] {
+      display: none;
+    }
+
     .ltm-task-row:hover {
       background: color-mix(in srgb, var(--color-bg-secondary) 55%, transparent);
     }

@@ -5211,13 +5211,12 @@ function wt(key, fallback) {
                 });
               });
 
-              // Tasks filter chips & sort select
-              const filterChips = panel.querySelectorAll(".ltm-tasks-filter-chip[data-task-type-filter]");
-              const sortSelect = panel.querySelector("select[data-tasks-sort]");
-              const tasksListEl = panel.querySelector("[data-tasks-list]");
+              // Tasks filter chips & sort select (delegated on panel so async-hydrated linked panes work too)
               let activeTypeFilter = "all";
 
               const applyDetailTasksView = () => {
+                const tasksListEl = panel.querySelector("[data-tasks-list]");
+                const sortSelect = panel.querySelector("select[data-tasks-sort]");
                 if (!tasksListEl) return;
                 const rows = Array.from(tasksListEl.querySelectorAll("[data-task-row]"));
                 const sortMode = sortSelect ? sortSelect.value : "order";
@@ -5249,17 +5248,21 @@ function wt(key, fallback) {
                 });
               };
 
-              filterChips.forEach((chip) => {
-                chip.addEventListener("click", () => {
-                  activeTypeFilter = chip.getAttribute("data-task-type-filter") || "all";
-                  filterChips.forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
-                  applyDetailTasksView();
+              panel.addEventListener("click", (ev) => {
+                const chip = ev.target.closest(".ltm-tasks-filter-chip[data-task-type-filter]");
+                if (!chip || !panel.contains(chip)) return;
+                activeTypeFilter = chip.getAttribute("data-task-type-filter") || "all";
+                panel.querySelectorAll(".ltm-tasks-filter-chip[data-task-type-filter]").forEach((c) => {
+                  c.setAttribute("aria-pressed", String(c === chip));
                 });
+                applyDetailTasksView();
               });
 
-              if (sortSelect) {
-                sortSelect.addEventListener("change", applyDetailTasksView);
-              }
+              panel.addEventListener("change", (ev) => {
+                const sel = ev.target.closest("select[data-tasks-sort]");
+                if (!sel || !panel.contains(sel)) return;
+                applyDetailTasksView();
+              });
             });
 
             // LTM-2B Task Preview Modal buttons
