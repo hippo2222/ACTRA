@@ -10231,5 +10231,30 @@
   "clickui.summary_your_answer": "Your answer",
   "clickui.summary_expected": "Expected",
   "clickui.verdict_passed": "Passed ✓",
-  "clickui.verdict_failed": "Has errors"
+  "clickui.verdict_failed": "Has errors",
+  "clickui": {
+    "hint_modality_draw": "Outline each structure and type its name",
+    "hint_modality_click_label": "Click structures on the image and type their names",
+    "hint_modality_click": "Click structures on the image in any order",
+    "live_contours": "Outlines: {n}",
+    "live_marked": "Marked: {n}",
+    "live_labeled": "Named: {done}/{total}",
+    "live_threshold_of": "Threshold: {req} of {total}",
+    "live_total_targets": "Targets: {total}",
+    "level3_empty_state_title": "Outline the first region",
+    "level3_empty_state_desc": "Draw a contour around an anatomical structure on the image and enter its name.",
+    "remove_mark_title": "Remove mark",
+    "polygon_word_one": "outline",
+    "polygon_word_few": "outlines",
+    "polygon_word_many": "outlines",
+    "line_word_one": "line",
+    "line_word_few": "lines",
+    "line_word_many": "lines",
+    "point_word_one": "point",
+    "point_word_few": "points",
+    "point_word_many": "points",
+    "label_confirmed_short": "Name correct",
+    "extra_polygon_title": "Outline #{n} (not matched)",
+    "extra_polygon_desc": "Reference overlap: {cov} (below threshold)"
+  }
 }

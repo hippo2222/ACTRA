@@ -10231,5 +10231,30 @@
   "clickui.summary_your_answer": "Ваша відповідь",
   "clickui.summary_expected": "Еталон",
   "clickui.verdict_passed": "Зараховано ✓",
-  "clickui.verdict_failed": "Є помилки"
+  "clickui.verdict_failed": "Є помилки",
+  "clickui": {
+    "hint_modality_draw": "Обведіть контур структури та впишіть її назву",
+    "hint_modality_click_label": "Клікайте по структурах і вписуйте їхні назви",
+    "hint_modality_click": "Клікайте по структурах на знімку в будь-якому порядку",
+    "live_contours": "Контурів: {n}",
+    "live_marked": "Позначено: {n}",
+    "live_labeled": "Підписано: {done}/{total}",
+    "live_threshold_of": "Поріг: {req} із {total}",
+    "live_total_targets": "Цілей: {total}",
+    "level3_empty_state_title": "Обведіть першу ділянку",
+    "level3_empty_state_desc": "Обведіть контур анатомічної структури на знімку та впишіть її назву.",
+    "remove_mark_title": "Видалити позначку",
+    "polygon_word_one": "контур",
+    "polygon_word_few": "контури",
+    "polygon_word_many": "контурів",
+    "line_word_one": "лінія",
+    "line_word_few": "лінії",
+    "line_word_many": "ліній",
+    "point_word_one": "точка",
+    "point_word_few": "точки",
+    "point_word_many": "точок",
+    "label_confirmed_short": "Підпис вірний",
+    "extra_polygon_title": "Контур №{n} (не зараховано)",
+    "extra_polygon_desc": "Покриття еталона: {cov} (нижче порога)"
+  }
 }

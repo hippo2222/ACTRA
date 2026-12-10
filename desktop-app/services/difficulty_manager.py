@@ -576,14 +576,16 @@ class DifficultyManager:
             elif original_prompt == "Позначте вказані області на зображенні":
                 content["prompt"] = "Позначте вказані області на зображенні та назвіть їх"
             else:
+                annotations_count = len(content.get("annotations") or [])
+                is_plural = annotations_count != 1
                 content["prompt"] = self._append_label_instruction(
                     original_prompt,
-                    ru_suffix="и назовите её",
-                    ru_sentence="Назовите отмеченную область.",
-                    uk_suffix="та назвіть її",
-                    uk_sentence="Назвіть позначену область.",
-                    en_suffix="and name them",
-                    en_sentence="Name the indicated areas.",
+                    ru_suffix="и назовите их" if is_plural else "и назовите её",
+                    ru_sentence="Назовите отмеченные области." if is_plural else "Назовите отмеченную область.",
+                    uk_suffix="та назвіть їх" if is_plural else "та назвіть її",
+                    uk_sentence="Назвіть позначені області." if is_plural else "Назвіть позначену область.",
+                    en_suffix="and name them" if is_plural else "and name it",
+                    en_sentence="Name the indicated areas." if is_plural else "Name the indicated area.",
                 )
         elif level >= 3:
             content["mode"] = "draw_and_label"

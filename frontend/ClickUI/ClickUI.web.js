@@ -141,7 +141,7 @@
     runtimeMode: false,
     globalHoveredInfo: null,
     sideColumnEl: null,
-    registryFilter: "all",
+    registryFilter: null,
     workspaceI18nRefs: null,
     _i18nListener: null,
     _suppressMarkerHoverKey: null,
@@ -1255,13 +1255,25 @@
   }
 
   function _getActionDisplayColor(taskDto, kind, actionIndex) {
-    const targetIdx = _findTargetIndex(taskDto, kind, actionIndex);
-    if (targetIdx !== null) {
-      return _getTargetColor(targetIdx);
+    // Unified Paradigm P2: Neutral pre-check (zero target-color spoiling), strict 4-state semantic post-check.
+    if (!state.locked) {
+      return _getThemeColor("--color-primary", "#3b5bdb");
     }
-    if (kind === "polygon") return _getThemeColor("--color-precheck-contour", "#0369a1");
-    if (kind === "line") return _getThemeColor("--color-precheck-line", "#3730a3");
-    return _getThemeColor("--color-accent-strong", "#d97706");
+    const actionKey = _getActionKey(kind, actionIndex);
+    const interp = _getActionInterpretation(actionKey);
+    const isDuplicate = !!(interp && interp.duplicate === true);
+    const isHit = !!(interp && interp.success === true);
+    if (isDuplicate) {
+      return "#d97706";
+    }
+    if (!isHit) {
+      return "#dc2626";
+    }
+    const labelStatus = _getLabelStatusForAction(kind, actionIndex);
+    if (labelStatus && labelStatus.status === "unmatched") {
+      return "#d97706";
+    }
+    return "#16a34a";
   }
 
   function _getRawTaskType(taskDto) {
@@ -1747,10 +1759,10 @@
     titleRow.appendChild(titleIcon);
     titleRow.appendChild(title);
     state.targetsPanelTitleEl = header;
-    // Instruction summary wash (flat surface tint, zero nested border card)
+    // Compact instruction + live progress bar (Unified Paradigm P1 & P6)
     const subtitleWrap = _createEl(
       "div",
-      "mt-2.5 rounded-xl bg-info-light/15 px-3 py-2.5 dark:bg-info-light/10",
+      "mt-2 rounded-xl bg-info-light/12 px-3 py-2 dark:bg-info-light/10",
       ""
     );
     subtitleWrap.setAttribute("data-clickui", "targets-subtitle-wrap");
@@ -1763,48 +1775,83 @@
       promptEl.setAttribute("data-clickui", "targets-prompt");
       subtitleWrap.appendChild(promptEl);
     }
-    if (shouldShowInstructionText) {
-      if (shouldShowPromptText) {
-        const detailsEl = _createEl("details", "mt-1.5", "");
-        const summaryEl = _createEl(
-          "summary",
-          "cursor-pointer select-none text-xs font-semibold text-text-secondary hover:text-text-main transition-colors",
-          wt("clickui.how_to_mark_summary", "Подсказка по отметке")
-        );
-        const subtitle = _createEl(
-          "div",
-          "mt-1.5 break-words text-xs leading-5 text-text-secondary dark:text-text-secondary",
-          targetsInstruction
-        );
-        subtitle.setAttribute("data-clickui", "targets-instruction");
-        detailsEl.appendChild(summaryEl);
-        detailsEl.appendChild(subtitle);
-        subtitleWrap.appendChild(detailsEl);
-        state.targetsInstructionEl = subtitle;
-      } else {
-        const subtitle = _createEl(
-          "div",
-          "break-words text-sm leading-5 text-text-secondary dark:text-text-secondary",
-          targetsInstruction
-        );
-        subtitle.setAttribute("data-clickui", "targets-instruction");
-        subtitleWrap.appendChild(subtitle);
-        state.targetsInstructionEl = subtitle;
+    const modalityHintText = _taskRequiresDrawing(taskDto)
+      ? wt("clickui.hint_modality_draw", "Обведите контур структуры и впишите её название")
+      : hideTargetsList
+      ? wt("clickui.hint_modality_click_label", "Кликайте по структурам и вписывайте их названия")
+      : wt("clickui.hint_modality_click", "Кликайте по структурам на снимке в любом порядке");
+    const modalityHintEl = _createEl(
+      "div",
+      "mt-1 text-xs leading-4 text-text-secondary dark:text-text-secondary",
+      modalityHintText
+    );
+    modalityHintEl.setAttribute("data-clickui", "targets-instruction");
+    subtitleWrap.appendChild(modalityHintEl);
+    // Keep targetsInstructionEl null so legacy progress-HTML writers do not duplicate the liveProgressEl counter
+    state.targetsInstructionEl = null;
+
+    // Unified Live Progress & Threshold strip (L1, L2, L3)
+    const liveProgressEl = _createEl(
+      "div",
+      "mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 font-semibold text-text-secondary dark:text-text-muted",
+      ""
+    );
+    liveProgressEl.setAttribute("data-clickui", "live-progress-bar");
+    subtitleWrap.appendChild(liveProgressEl);
+
+    state._updateLiveProgressBar = function updateLiveProgressBar() {
+      if (!liveProgressEl) return;
+      const totalT = targets.length;
+      const td = (taskDto && taskDto.task_data) || {};
+      const tdContent = (td && td.content) || {};
+      const dtoContent = (taskDto && taskDto.content) || {};
+      const rawReq =
+        td.required_correct != null
+          ? td.required_correct
+          : tdContent.required_correct != null
+            ? tdContent.required_correct
+            : dtoContent.required_correct != null
+              ? dtoContent.required_correct
+              : taskDto && taskDto.required_correct;
+      const reqNum = Number(rawReq);
+      const hasThreshold = Number.isFinite(reqNum) && reqNum > 0 && totalT > 0 && reqNum < totalT;
+      const isDraw = _taskRequiresDrawing(taskDto);
+      const marksCount = isDraw
+        ? (Array.isArray(state.polygons) ? state.polygons.length : 0) + (Array.isArray(state.lines) ? state.lines.length : 0)
+        : (Array.isArray(state.clicks) ? state.clicks.length : 0);
+      const filledLabels = _requiresLabels()
+        ? (isDraw
+            ? (state.labelsPolygons || []).concat(state.labelsLines || [])
+            : (state.labelsClicks || [])
+          ).filter((s) => String(s || "").trim().length > 0).length
+        : 0;
+
+      const pills = [];
+      const markLbl = isDraw
+        ? wt("clickui.live_contours", "Контуров: {n}").replace("{n}", marksCount)
+        : wt("clickui.live_marked", "Отмечено: {n}").replace("{n}", marksCount);
+      pills.push(`<span class="inline-flex items-center rounded-md bg-surface-1 px-2 py-0.5 text-text-main dark:text-text-on-dark border border-border-subtle">${_escapeHtml(markLbl)}</span>`);
+
+      if (_requiresLabels() && marksCount > 0) {
+        const lblText = wt("clickui.live_labeled", "Подписано: {done}/{total}")
+          .replace("{done}", filledLabels)
+          .replace("{total}", marksCount);
+        const lblTone = filledLabels < marksCount ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300";
+        pills.push(`<span class="inline-flex items-center rounded-md bg-surface-1 px-2 py-0.5 border border-border-subtle ${lblTone}">${_escapeHtml(lblText)}</span>`);
       }
-    } else {
-      state.targetsInstructionEl = null;
-    }
-    if (shouldAccentOutlineGuidance && hideTargetsList) {
-      const actionChip = _createEl(
-        "span",
-        "mt-2 inline-flex w-fit items-center rounded-full border border-warning-light bg-warning-lighter px-3 py-1 text-xs leading-4 font-semibold text-warning-darker transition-transform dark:border-warning-light dark:bg-warning-light dark:text-warning-lighter",
-        wt("clickui.verb_outline", "Обвести")
-      );
-      actionChip.setAttribute("data-clickui", "target-verb-outline");
-      actionChip.setAttribute("data-i18n", "clickui.verb_outline");
-      subtitleWrap.appendChild(actionChip);
-      state.outlineVerbEls.push(actionChip);
-    }
+
+      if (totalT > 0) {
+        const targetMeta = hasThreshold
+          ? wt("clickui.live_threshold_of", "Порог: {req} из {total}")
+              .replace("{req}", reqNum)
+              .replace("{total}", totalT)
+          : wt("clickui.live_total_targets", "Целей: {total}").replace("{total}", totalT);
+        pills.push(`<span class="inline-flex items-center rounded-md bg-surface-1/70 px-2 py-0.5 text-text-secondary">${_escapeHtml(targetMeta)}</span>`);
+      }
+      liveProgressEl.innerHTML = pills.join("");
+    };
+    state._updateLiveProgressBar();
+
     header.appendChild(titleRow);
     header.appendChild(subtitleWrap);
     panel.appendChild(header);
@@ -1868,7 +1915,7 @@
     requestAnimationFrame(updateScrollMask);
     setTimeout(updateScrollMask, 60);
 
-    const list = _createEl("div", "flex flex-col gap-2.5 pb-4", "");
+    const list = _createEl("div", "flex flex-col gap-1.5 pb-4", "");
     list.setAttribute("data-clickui", "targets-list");
     const displayIndexes = _buildTargetDisplayIndexes(taskDto, targets);
     const uniqueKinds = new Set(targets.map((t) => _getTargetInteractionMeta(taskDto, t).actionFamily));
@@ -1878,25 +1925,20 @@
     targets.forEach((target, idx) => {
       const meta = _getTargetInteractionMeta(taskDto, target);
       const displayIndex = Number.isInteger(displayIndexes[idx]) ? displayIndexes[idx] : idx + 1;
-      // Row: px-4 py-3 — horizontal matches list container, vertical gives the row breathing room
       const item = _createEl(
         "div",
-        "task-chip flex items-start gap-2.5 rounded-xl bg-surface-2/60 px-3 py-2.5 ring-2 ring-transparent transition-colors duration-200 hover:bg-surface-2 dark:bg-surface-2/70",
+        "task-chip flex items-center gap-2.5 rounded-xl bg-surface-2/50 px-2.5 py-2 ring-2 ring-transparent transition-colors duration-150 hover:bg-surface-2 dark:bg-surface-2/70",
         ""
       );
       item.setAttribute("data-clickui", "target-row");
 
-      // Badge: size-8 = 32px, perfectly circular
+      // Neutral rounded-square index tag (P2/P3: no rainbow circle collision with user pins)
       const badge = _createEl(
         "div",
-        "task-chip mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold shadow-sm",
+        "task-chip flex size-6 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-1 text-xs font-bold text-text-secondary dark:border-border-strong dark:bg-surface-1 dark:text-text-muted",
         String(displayIndex)
       );
       const color = _getTargetColor(idx);
-      badge.style.backgroundColor = color;
-      badge.style.color = _getThemeColor("--color-text-on-dark", "#ffffff");
-      badge.style.borderColor = _withAlpha(color, 0.4);
-      badge.style.boxShadow = `0 0 0 2px ${_withAlpha(color, 0.12)}`;
 
       const info = _createEl("div", "min-w-0 flex-1", "");
       // Label: text-sm, semibold — clearly the primary text
@@ -2980,10 +3022,13 @@
         const isSuccess = opts.coverageBadge.success === true;
         const badgeW = Math.max(40, Math.round(covText.length * 6.5 + 12));
         const badgeH = 18;
-        const anchorX = Math.max(badgeW / 2 + 2, Math.min(naturalW - badgeW / 2 - 2, (minX + maxX) / 2));
-        const anchorY = minY >= badgeH + 6
-          ? minY - badgeH / 2 - 4
-          : Math.min(naturalH - badgeH / 2 - 2, maxY + badgeH / 2 + 4);
+        const topSafeMargin = Math.max(badgeH + 18, Math.round(naturalH * 0.045));
+        const anchorX = Math.max(badgeW / 2 + 6, Math.min(naturalW - badgeW / 2 - 6, (minX + maxX) / 2));
+        const preferAbove = minY >= topSafeMargin;
+        const rawAnchorY = preferAbove
+          ? minY - badgeH / 2 - 6
+          : Math.min(naturalH - badgeH / 2 - 10, maxY + badgeH / 2 + 6);
+        const anchorY = Math.max(badgeH / 2 + 10, Math.min(naturalH - badgeH / 2 - 10, rawAnchorY));
 
         const badgeG = document.createElementNS("http://www.w3.org/2000/svg", "g");
         badgeG.setAttribute("class", "clickui-coverage-badge clickui-marker-badge");
@@ -3024,10 +3069,21 @@
       }
 
       if (opts.indexBadge && opts.indexBadge.label != null) {
-        const rawX = opts.closed ? minX : scaled[0].x;
-        const rawY = opts.closed ? maxY : scaled[0].y;
-        const cx = Math.max(9, Math.min(naturalW - 9, rawX));
-        const cy = Math.max(9, Math.min(naturalH - 9, rawY));
+        // Place polygon index badge at its centroid (not bounding-box corner) to prevent stray dots in background
+        let rawX = scaled[0].x;
+        let rawY = scaled[0].y;
+        if (opts.closed && scaled.length >= 3) {
+          let sumX = 0;
+          let sumY = 0;
+          for (const p of scaled) {
+            sumX += p.x;
+            sumY += p.y;
+          }
+          rawX = sumX / scaled.length;
+          rawY = sumY / scaled.length;
+        }
+        const cx = Math.max(12, Math.min(naturalW - 12, rawX));
+        const cy = Math.max(12, Math.min(naturalH - 12, rawY));
 
         const idxG = document.createElementNS("http://www.w3.org/2000/svg", "g");
         idxG.setAttribute("class", "clickui-contour-index-badge clickui-marker-badge");
@@ -3038,20 +3094,34 @@
         if (opts.reviewKey) idxG.setAttribute("data-review-key", String(opts.reviewKey));
         idxG.style.pointerEvents = "auto";
 
-        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        circle.setAttribute("cx", String(cx));
-        circle.setAttribute("cy", String(cy));
-        circle.setAttribute("r", "7.5");
-        circle.setAttribute("fill", opts.indexBadge.fill || opts.stroke || "#0369a1");
-        circle.setAttribute("stroke", "#ffffff");
-        circle.setAttribute("stroke-width", "1.5");
-        idxG.appendChild(circle);
+        const isSquare = opts.indexBadge.shape === "square";
+        if (isSquare) {
+          const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+          rect.setAttribute("x", String(cx - 8));
+          rect.setAttribute("y", String(cy - 8));
+          rect.setAttribute("width", "16");
+          rect.setAttribute("height", "16");
+          rect.setAttribute("rx", "4");
+          rect.setAttribute("fill", opts.indexBadge.fill || opts.stroke || "#3b82f6");
+          rect.setAttribute("stroke", "#ffffff");
+          rect.setAttribute("stroke-width", "1.5");
+          idxG.appendChild(rect);
+        } else {
+          const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          circle.setAttribute("cx", String(cx));
+          circle.setAttribute("cy", String(cy));
+          circle.setAttribute("r", "8");
+          circle.setAttribute("fill", opts.indexBadge.fill || opts.stroke || "#0369a1");
+          circle.setAttribute("stroke", "#ffffff");
+          circle.setAttribute("stroke-width", "1.5");
+          idxG.appendChild(circle);
+        }
 
         const idxText = document.createElementNS("http://www.w3.org/2000/svg", "text");
         idxText.setAttribute("x", String(cx));
         idxText.setAttribute("y", String(cy + 0.5));
         idxText.setAttribute("fill", "#ffffff");
-        idxText.setAttribute("font-size", "10");
+        idxText.setAttribute("font-size", "9.5");
         idxText.setAttribute("font-family", "Inter, system-ui, sans-serif");
         idxText.setAttribute("font-weight", "700");
         idxText.setAttribute("text-anchor", "middle");
@@ -3263,8 +3333,9 @@
       const br = Number(opts.badge.radius || 5.5);
       const bStroke = Number(opts.badge.strokeWidth || 1.5);
       const bFont = Number(opts.badge.fontSize || 8.5);
-      const bx = scaled.x + baseRadius * 0.72;
-      const by = scaled.y - baseRadius * 0.72;
+      // Offset badge cleanly outside the main number circle so "×" never overlaps "10"
+      const bx = scaled.x + baseRadius * 0.96;
+      const by = scaled.y - baseRadius * 0.96;
       const badgeG = document.createElementNS("http://www.w3.org/2000/svg", "g");
       badgeG.setAttribute("class", "clickui-marker-badge");
       badgeG.setAttribute("data-base-badge-radius", String(br));
@@ -3819,7 +3890,8 @@
           el.style.boxShadow = `0 0 0 4px ${_withAlpha(dotColor, 0.42)}, 0 6px 20px rgba(0,0,0,0.35)`;
         }
       } else {
-        el.style.opacity = "0.08";
+        // Unified Paradigm P2: before check keep non-focused outlines/pins clearly visible (0.72, never 0.08)
+        el.style.opacity = state.locked ? "0.22" : "0.72";
         el.style.filter = el._contrastHaloFilter || "";
         if (el._origStrokeWidth != null) {
           el.setAttribute("stroke-width", el._origStrokeWidth);
@@ -3948,7 +4020,8 @@
           el.style.transform = "translateX(2px)";
         }
       } else {
-        el.style.opacity = "0.55";
+        // Unified Paradigm P1/P2: never dim inactive filled input rows before check (avoids placeholder illusion)
+        el.style.opacity = state.locked ? "0.75" : "1";
         el.style.boxShadow = "";
         el.style.borderColor = "";
         el.style.transform = "";
@@ -4515,7 +4588,7 @@
       const isDuplicate = interp && interp.duplicate === true;
       const isHit = interp && interp.success === true;
 
-      // Base marker color: amber for label mismatch, target palette otherwise
+      // Unified Paradigm P2: strict 4-state semantic color on "Ваш ответ"
       let baseColor = _getActionDisplayColor(state.taskDto, "click", idx);
       let strokeColor = "#ffffff";
       let badge = null;
@@ -4530,26 +4603,34 @@
       if (isLabelMismatch) {
         baseColor = "#d97706";
         strokeColor = "#ffffff";
+        badge = {
+          fill: "#d97706",
+          stroke: "#ffffff",
+          text: "!",
+          textColor: "#ffffff",
+        };
         if (showCanvasLabels && cleanClickLabel && cleanClickLabel !== "—") {
           labelTag = { text: `! ${cleanClickLabel}`, tone: "amber" };
         }
-      } else if (isHit && showCanvasLabels && cleanClickLabel && cleanClickLabel !== "—") {
-        labelTag = { text: cleanClickLabel, tone: "correct" };
       } else if (isDuplicate) {
+        baseColor = "#d97706";
         badge = {
-          fill: "#f59e0b",
+          fill: "#d97706",
           stroke: "#ffffff",
           text: "↻",
           textColor: "#ffffff",
         };
-        strokeColor = "#f59e0b";
-      } else if (!isHit && targetIndex == null) {
+        strokeColor = "#ffffff";
+      } else if (!isHit) {
+        baseColor = "#dc2626";
         badge = {
-          fill: hasSurplusClickActions ? "#f43f5e" : "#d97706",
+          fill: "#dc2626",
           stroke: "#ffffff",
           text: "✕",
           textColor: "#ffffff",
         };
+      } else if (isHit && showCanvasLabels && cleanClickLabel && cleanClickLabel !== "—") {
+        labelTag = { text: cleanClickLabel, tone: "correct" };
       }
 
       _appendReviewMarker(svg, [click && click.x, click && click.y], {
@@ -4577,8 +4658,11 @@
     targets.forEach((target, idx) => {
       const shape = _getTargetShape(target);
       const isBad = state.badRefTargets instanceof Set && state.badRefTargets.has(idx);
-      const baseColor = _getTargetColor(idx);
-      const refPathColor = idx === 0 ? "#0369a1" : baseColor;
+      const labelSt = _getLabelStatusForTarget(idx);
+      const isLabelErr = !isBad && labelSt && labelSt.status === "unmatched";
+      // Unified Paradigm P2/P3: semantic reference colors (Green = found+OK, Amber = label err, Slate-Blue = missed)
+      const refPathColor = isBad ? "#3b82f6" : isLabelErr ? "#d97706" : "#16a34a";
+      const baseColor = refPathColor;
       const displayIdx = Number.isInteger(displayIndexes[idx]) ? displayIndexes[idx] : idx + 1;
 
       if (shape === "polygon") {
@@ -4588,11 +4672,12 @@
           naturalH,
           stroke: refPathColor,
           outerHaloStroke: "#ffffff",
-          fill: _withAlpha(refPathColor, isBad ? 0.14 : 0.18),
-          strokeWidth: isBad ? 5 : 4,
+          fill: _withAlpha(refPathColor, isBad ? 0.14 : 0.2),
+          strokeWidth: isBad ? 4 : 4.5,
+          strokeDasharray: isBad ? "8 5" : undefined,
           targetIndex: idx,
           reviewKey: `target:${idx}`,
-          indexBadge: { label: displayIdx, fill: refPathColor },
+          indexBadge: { label: displayIdx, fill: refPathColor, shape: "square" },
         });
       } else if (shape === "freehand") {
         _appendReviewPath(svg, target && target.points, {
@@ -4652,16 +4737,35 @@
     });
   }
 
+  function _formatPluralCount(n, oneWord, fewWord, manyWord) {
+    const num = Math.abs(Math.trunc(Number(n) || 0));
+    const locale = _getCurrentUiLocale();
+    if (locale.startsWith("en")) {
+      return `${num} ${num === 1 ? oneWord : manyWord}`;
+    }
+    const mod100 = num % 100;
+    const mod10 = num % 10;
+    let word;
+    if (mod10 === 1 && mod100 !== 11) {
+      word = oneWord;
+    } else if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) {
+      word = fewWord;
+    } else {
+      word = manyWord;
+    }
+    return `${num} ${word}`;
+  }
+
   function _getUserReviewParts() {
     const parts = [];
     if (Array.isArray(state.clicks) && state.clicks.length) {
-      parts.push(state.clicks.length === 1 ? wt("clickui.one_click", "1 клик") : wt("clickui.n_clicks", "{n} клика").replace("{n}", state.clicks.length));
+      parts.push(_formatPluralCount(state.clicks.length, wt("clickui.click_word_one", "клик"), wt("clickui.click_word_few", "клика"), wt("clickui.click_word_many", "кликов")));
     }
     if (Array.isArray(state.polygons) && state.polygons.length) {
-      parts.push(state.polygons.length === 1 ? wt("clickui.one_polygon", "1 контур") : wt("clickui.n_polygons", "{n} контура").replace("{n}", state.polygons.length));
+      parts.push(_formatPluralCount(state.polygons.length, wt("clickui.polygon_word_one", "контур"), wt("clickui.polygon_word_few", "контура"), wt("clickui.polygon_word_many", "контуров")));
     }
     if (Array.isArray(state.lines) && state.lines.length) {
-      parts.push(state.lines.length === 1 ? wt("clickui.one_line", "1 линия") : wt("clickui.n_lines", "{n} линии").replace("{n}", state.lines.length));
+      parts.push(_formatPluralCount(state.lines.length, wt("clickui.line_word_one", "линия"), wt("clickui.line_word_few", "линии"), wt("clickui.line_word_many", "линий")));
     }
     return parts;
   }
@@ -4673,13 +4777,13 @@
     const lines = targets.filter((target) => _getTargetShape(target) === "freehand").length;
     const parts = [];
     if (points) {
-      parts.push(points === 1 ? wt("clickui.one_point", "1 точка") : wt("clickui.n_points", "{n} точки").replace("{n}", points));
+      parts.push(_formatPluralCount(points, wt("clickui.point_word_one", "точка"), wt("clickui.point_word_few", "точки"), wt("clickui.point_word_many", "точек")));
     }
     if (outlines) {
-      parts.push(outlines === 1 ? wt("clickui.one_polygon", "1 контур") : wt("clickui.n_polygons", "{n} контура").replace("{n}", outlines));
+      parts.push(_formatPluralCount(outlines, wt("clickui.polygon_word_one", "контур"), wt("clickui.polygon_word_few", "контура"), wt("clickui.polygon_word_many", "контуров")));
     }
     if (lines) {
-      parts.push(lines === 1 ? wt("clickui.one_line", "1 линия") : wt("clickui.n_lines", "{n} линии").replace("{n}", lines));
+      parts.push(_formatPluralCount(lines, wt("clickui.line_word_one", "линия"), wt("clickui.line_word_few", "линии"), wt("clickui.line_word_many", "линий")));
     }
     return parts;
   }
@@ -4921,7 +5025,10 @@
     );
     filterWrap.setAttribute("data-clickui", "registry-filter-controls");
 
-    let activeFilter = state.registryFilter || "all";
+    // Unified Paradigm P5 (Error-First): default to "errors" tab whenever errors exist
+    let activeFilter = (state.registryFilter === "all" || state.registryFilter === "errors")
+      ? state.registryFilter
+      : (totalErrors > 0 ? "errors" : "all");
 
     const btnAll = _createEl(
       "button",
@@ -4985,7 +5092,7 @@
     requestAnimationFrame(updateScrollMask);
     setTimeout(updateScrollMask, 60);
 
-    const list = _createEl("div", "result-registry-list flex flex-col gap-2.5 pb-0.5", "");
+    const list = _createEl("div", "result-registry-list flex flex-col gap-1.5 pb-1", "");
     list.setAttribute("data-clickui", "targets-list");
     listSection.appendChild(list);
 
@@ -5045,7 +5152,7 @@
 
       const item = _createEl(
         "div",
-        "result-registry-item task-chip flex flex-col gap-1.5 rounded-xl bg-bg-secondary px-2.5 py-2.5 ring-2 ring-transparent transition-colors duration-150 dark:bg-surface-2",
+        "result-registry-item task-chip flex flex-col gap-1 rounded-xl bg-bg-secondary px-2.5 py-2 ring-2 ring-transparent transition-colors duration-150 dark:bg-surface-2",
         ""
       );
       item.setAttribute("data-clickui", "target-row");
@@ -5260,20 +5367,23 @@
       const sText = _createEl("span", "", pillText);
       statusPill.appendChild(sText);
 
-      const rowTop = _createEl("div", "flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5", "");
-      const rowLeft = _createEl("div", "flex items-center gap-1.5 min-w-0 max-w-full", "");
+      const rowTop = _createEl("div", "flex flex-nowrap items-center justify-between gap-2", "");
+      const rowLeft = _createEl("div", "flex items-center gap-2 min-w-0 flex-1", "");
 
+      // Unified Paradigm P3: rounded-square badge for Reference Targets (circles reserved for user clicks)
       const badge = _createEl(
         "div",
-        "task-chip flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold shadow-xs",
+        "task-chip flex size-6 shrink-0 items-center justify-center rounded-md border text-xs font-bold shadow-xs",
         String(displayIndex)
       );
-      badge.style.width = "24px";
-      badge.style.height = "24px";
+      badge.style.width = "22px";
+      badge.style.height = "22px";
       const isBadRef = !isFound;
       const badgeColor = isBadRef
-        ? _getThemeColor("--color-error", "#ef4444")
-        : _getTargetColor(idx);
+        ? "#3b82f6"
+        : isLabelMismatch
+          ? "#d97706"
+          : "#16a34a";
       badge.style.backgroundColor = badgeColor;
       badge.style.color = _getThemeColor("--color-text-on-dark", "#ffffff");
       badge.style.borderColor = _withAlpha(badgeColor, 0.4);
@@ -5283,7 +5393,7 @@
       const labelText = target.label || wt("clickui.target_n", "Цель {n}").replace("{n}", idx + 1);
       const label = _createEl(
         "div",
-        "text-sm font-semibold leading-5 text-text-main dark:text-text-on-dark break-words",
+        "text-[13px] font-semibold leading-4 text-text-main dark:text-text-on-dark break-words",
         labelText
       );
       labelWrap.appendChild(label);
@@ -5293,11 +5403,11 @@
       rowTop.appendChild(statusPill);
       item.appendChild(rowTop);
 
-      // Detail section (L2/L3 contour coverage + naming check + L1 click match)
-      if (contourRes) {
+      // Detail section (L3 contour coverage: skip repetitive "0%" on completely untouched targets)
+      if (contourRes && (Number(contourRes.coverage) > 0 || isFound)) {
         const covBox = _createEl(
           "div",
-          "mt-0.5 pl-[30px] text-xs leading-4 text-text-secondary",
+          "pl-[30px] text-xs leading-4 text-text-secondary",
           wt("clickui.coverage_stat", "Покрытие: {cov}% (порог: {thr}%)")
             .replace("{cov}", _formatPercentNumber(contourRes.coverage))
             .replace("{thr}", _formatPercentNumber(contourRes.threshold || 75))
@@ -5455,26 +5565,20 @@
         );
         item.appendChild(missBox);
       } else if (isFound) {
+        const metaParts = [];
         if (hitClickNum != null) {
-          const hitBox = _createEl(
-            "div",
-            "mt-0.5 pl-[30px] text-xs leading-4 text-text-secondary",
-            wt("clickui.found_by_click", "Засчитано кликом №{n}").replace("{n}", hitClickNum)
-          );
-          item.appendChild(hitBox);
+          metaParts.push(wt("clickui.found_by_click", "Клик №{n}").replace("{n}", hitClickNum));
         }
         if (_requiresLabels() || (labelStatus && labelStatus.userLabel)) {
-          const confirmedText = _normalizeReviewLabelText(
-            (labelStatus && (labelStatus.canonicalLabel || labelStatus.correctLabel || labelStatus.userLabel)) || target.label
+          metaParts.push(wt("clickui.label_confirmed_short", "Подпись верна"));
+        }
+        if (metaParts.length > 0) {
+          const hitBox = _createEl(
+            "div",
+            "pl-[30px] text-xs leading-4 text-emerald-700 dark:text-emerald-300 font-medium",
+            metaParts.join(" · ")
           );
-          if (confirmedText) {
-            const confirmedBox = _createEl(
-              "div",
-              "mt-0.5 pl-[30px] text-xs leading-4 text-emerald-700 dark:text-emerald-300 font-semibold",
-              wt("clickui.label_confirmed", "Подпись верна: «{label}»").replace("{label}", confirmedText)
-            );
-            item.appendChild(confirmedBox);
-          }
+          item.appendChild(hitBox);
         }
       }
 
@@ -5495,21 +5599,22 @@
       state.targetRows.push({ idx, el: item, badge, icon: null, dot: null, statusPill });
     });
 
-    // 4. Append Unmatched / Extra User Actions to Unified Registry List
+    // 4. Prepend Unmatched / Extra User Actions (Error-First: user sees their own misses & failed 0% outlines immediately!)
     state.unmatchedActionRows = [];
     const extraGroupHeader =
       unmatchedActions.length > 0
         ? _createEl(
             "div",
-            "text-xs leading-4 font-semibold text-text-secondary px-1 pt-2 mt-1 border-t border-border-subtle dark:border-border-strong",
+            "text-xs leading-4 font-semibold text-text-secondary px-1 pt-0.5",
             useMissedActionWording
               ? wt("clickui.group_missed_actions", "Неточные отметки (Ваш ответ)")
               : wt("clickui.registry_group_extra", "Лишние отметки (Ваш ответ)")
           )
         : null;
+    const extraFragment = document.createDocumentFragment();
     if (extraGroupHeader) {
       extraGroupHeader.setAttribute("data-clickui", "registry-group-extra");
-      list.appendChild(extraGroupHeader);
+      extraFragment.appendChild(extraGroupHeader);
     }
     if (unmatchedActions.length > 0) {
       unmatchedActions.forEach((action) => {
@@ -5519,7 +5624,7 @@
 
         const item = _createEl(
           "div",
-          "result-registry-item task-chip flex flex-col gap-1.5 rounded-xl bg-bg-secondary px-2.5 py-2.5 ring-2 ring-transparent transition-colors duration-150 dark:bg-surface-2",
+          "result-registry-item task-chip flex flex-col gap-1 rounded-xl bg-red-50/80 px-2.5 py-2 ring-2 ring-transparent transition-colors duration-150 dark:bg-red-950/25",
           ""
         );
         item.setAttribute("data-clickui", "unmatched-action-row");
@@ -5530,32 +5635,34 @@
           item.setAttribute("data-target-index", String(targetIdx));
         }
 
-        // Top row: Badge + Title + Status Pill
-        const rowTop = _createEl("div", "flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5", "");
-        const rowLeft = _createEl("div", "flex items-center gap-1.5 min-w-0 max-w-full", "");
+        // Top row: Circular User Badge + Title + Status Pill
+        const rowTop = _createEl("div", "flex flex-nowrap items-center justify-between gap-2", "");
+        const rowLeft = _createEl("div", "flex items-center gap-2 min-w-0 flex-1", "");
 
-        const actionColor = _getActionDisplayColor(state.taskDto, action.kind, action.index);
+        const actionColor = isDuplicate ? "#d97706" : "#dc2626";
         const badge = _createEl(
           "div",
-          "task-chip flex size-6 shrink-0 items-center justify-center rounded-md border text-xs leading-4 font-bold shadow-xs",
+          "task-chip flex size-6 shrink-0 items-center justify-center rounded-full border text-xs leading-4 font-bold shadow-xs",
           String(action.index + 1)
         );
-        badge.style.width = "24px";
-        badge.style.height = "24px";
+        badge.style.width = "22px";
+        badge.style.height = "22px";
         badge.style.backgroundColor = actionColor;
         badge.style.color = _getThemeColor("--color-text-on-dark", "#ffffff");
-        badge.style.borderColor = isDuplicate ? "#f59e0b" : _withAlpha(actionColor, 0.45);
+        badge.style.borderColor = _withAlpha(actionColor, 0.45);
         badge.style.boxShadow = `0 0 0 2px ${_withAlpha(actionColor, 0.14)}`;
 
         const labelWrap = _createEl("div", "min-w-0 flex-1", "");
         const actionTitleText = isDuplicate
-          ? wt("clickui.duplicate_action_title", "Повторный клик №{n}").replace("{n}", action.index + 1)
-          : useMissedActionWording
-            ? wt("clickui.missed_action_title", "Отметка №{n} (мимо)").replace("{n}", action.index + 1)
-            : wt("clickui.extra_action_title", "Лишняя отметка №{n}").replace("{n}", action.index + 1);
+          ? wt("clickui.duplicate_action_title", "Повторная отметка №{n}").replace("{n}", action.index + 1)
+          : action.kind === "polygon"
+            ? wt("clickui.extra_polygon_title", "Контур №{n} (не зачтён)").replace("{n}", action.index + 1)
+            : useMissedActionWording
+              ? wt("clickui.missed_action_title", "Отметка №{n} (мимо)").replace("{n}", action.index + 1)
+              : wt("clickui.extra_action_title", "Лишняя отметка №{n}").replace("{n}", action.index + 1);
         const titleEl = _createEl(
           "div",
-          "text-sm font-semibold leading-5 text-text-main dark:text-text-on-dark break-words",
+          "text-[13px] font-semibold leading-4 text-text-main dark:text-text-on-dark break-words",
           actionTitleText
         );
         labelWrap.appendChild(titleEl);
@@ -5564,31 +5671,41 @@
         rowTop.appendChild(rowLeft);
 
         // Status Pill
-        const statusPill = _createEl("div", "shrink-0 ml-1.5", "");
+        const statusPill = _createEl("div", "shrink-0", "");
         statusPill.setAttribute("data-clickui", "status-pill");
         if (isDuplicate) {
           statusPill.className = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs leading-4 font-semibold text-amber-800 dark:text-amber-300";
-          const sIcon = _createEl("span", "material-symbols-outlined text-[14px]", "replay");
-          const sText = _createEl("span", "", wt("clickui.badge_duplicate", "Повтор"));
-          statusPill.appendChild(sIcon);
-          statusPill.appendChild(sText);
+          statusPill.appendChild(_createEl("span", "material-symbols-outlined text-[14px]", "replay"));
+          statusPill.appendChild(_createEl("span", "", wt("clickui.badge_duplicate", "Повтор")));
         } else {
           statusPill.className = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-xs leading-4 font-semibold text-error-text";
-          const sIcon = _createEl("span", "material-symbols-outlined text-[14px]", "close");
-          const sText = _createEl("span", "", wt("clickui.badge_out_of_bounds", "Вне зоны"));
-          statusPill.appendChild(sIcon);
-          statusPill.appendChild(sText);
+          statusPill.appendChild(_createEl("span", "material-symbols-outlined text-[14px]", "close"));
+          statusPill.appendChild(_createEl("span", "", wt("clickui.badge_out_of_bounds", "Вне зоны")));
         }
         rowTop.appendChild(statusPill);
         item.appendChild(rowTop);
 
-        // Detail section
-        const detailBox = _createEl("div", "mt-0.5 pl-[30px] text-xs leading-4 text-text-secondary", "");
+        // Detail section (include user's entered label for L2/L3 + coverage if polygon)
+        const userEnteredVal =
+          action.kind === "click"
+            ? state.labelsClicks && state.labelsClicks[action.index]
+            : action.kind === "polygon"
+              ? state.labelsPolygons && state.labelsPolygons[action.index]
+              : state.labelsLines && state.labelsLines[action.index];
+        const cleanUserEntered = _normalizeReviewLabelText(userEnteredVal);
+        const detailParts = [];
         if (isDuplicate) {
-          detailBox.textContent = wt("clickui.duplicate_action_desc", "Цель уже была отмечена другим действием");
+          detailParts.push(wt("clickui.duplicate_action_desc", "Цель уже была отмечена другим действием"));
+        } else if (action.kind === "polygon") {
+          const covStr = interp && Number.isFinite(Number(interp.coverage)) ? `${_formatPercentNumber(interp.coverage)}%` : "0%";
+          detailParts.push(wt("clickui.extra_polygon_desc", "Покрытие эталона: {cov} (ниже порога)").replace("{cov}", covStr));
         } else {
-          detailBox.textContent = wt("clickui.extra_action_desc", "Отметка не попала ни в одну из целевых областей");
+          detailParts.push(wt("clickui.extra_action_desc", "Отметка не попала ни в одну из целевых областей"));
         }
+        if (_requiresLabels() && cleanUserEntered && cleanUserEntered !== "—") {
+          detailParts.push(`${wt("clickui.user_entered", "Введено:")} «${cleanUserEntered}»`);
+        }
+        const detailBox = _createEl("div", "pl-[30px] text-xs leading-4 text-text-secondary", detailParts.join(" · "));
         item.appendChild(detailBox);
 
         // Connected Hover
@@ -5610,9 +5727,16 @@
         item.addEventListener("mouseleave", onUnmatchedLeave);
         item.addEventListener("pointerdown", onUnmatchedEnter);
 
-        list.appendChild(item);
+        extraFragment.appendChild(item);
         state.unmatchedActionRows.push({ actionKey: action.key, el: item, targetIdx });
       });
+    }
+    if (extraFragment.childNodes.length > 0) {
+      if (targetsGroupHeader && targetsGroupHeader.parentNode === list) {
+        list.insertBefore(extraFragment, targetsGroupHeader);
+      } else {
+        list.insertBefore(extraFragment, list.firstChild);
+      }
     }
 
     _refreshUserActionsPanel();
@@ -5786,7 +5910,7 @@
     // ==========================================
     const headerBanner = _createEl(
       "div",
-      "clickui-result-toolbar flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border-subtle select-none min-w-0",
+      "clickui-result-toolbar flex flex-nowrap items-center justify-between gap-2 pb-2 border-b border-border-subtle select-none min-w-0",
       ""
     );
     headerBanner.setAttribute("data-clickui", "result-viewport-toolbar");
@@ -5946,7 +6070,11 @@
     const hideRedundantHostSummary =
       hasHostToolbarPill && !isPartialThreshold && extraActionsCount === 0 && !hasContourResults;
 
-    const foundStats = _createEl("div", "inline-flex items-center gap-1 whitespace-nowrap shrink-0", "");
+    const thresholdMet = isPartialThreshold ? foundCount >= requiredCorrect : foundCount >= totalTargets;
+    const foundTone = thresholdMet
+      ? "text-emerald-700 dark:text-emerald-300"
+      : "text-amber-800 dark:text-amber-300";
+    const foundStats = _createEl("div", `inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${foundTone}`, "");
     const foundStatsText = _createEl(
       "span",
       "",
@@ -5964,10 +6092,11 @@
       metricsGroup.appendChild(foundStats);
     }
 
-    if (requiresLabels && totalTargets > 0 && !hideRedundantHostSummary) {
-      const labelStatsTone = labelsMatched < totalTargets
+    // Unified Paradigm P4: consistent denominator for Names (matched / foundCount) matching footer
+    if (requiresLabels && foundCount > 0 && !hideRedundantHostSummary) {
+      const labelStatsTone = labelsMatched < foundCount
         ? "font-semibold text-amber-800 dark:text-amber-300"
-        : "";
+        : "font-semibold text-emerald-700 dark:text-emerald-300";
       const labelStats = _createEl(
         "div",
         `inline-flex items-center gap-1 border-l border-border-subtle pl-2 whitespace-nowrap shrink-0 ${labelStatsTone}`.trim(),
@@ -5980,37 +6109,17 @@
           "",
           wt("clickui.labels_found_compact", "Названия: {matched}/{total}")
             .replace("{matched}", labelsMatched)
-            .replace("{total}", totalTargets)
+            .replace("{total}", foundCount)
         )
       );
       metricsGroup.appendChild(labelStats);
     }
 
-    const labelFailureExplainsFail =
-      !success && foundCount >= totalTargets && requiresLabels && totalTargets > 0 && labelsMatched < totalTargets;
-    if (result && result.score != null && !labelFailureExplainsFail) {
-      const scoreVal = Math.round(Number(result.score) || 0);
-      const hasInformativeScore = isPartialThreshold || (scoreVal > 0 && scoreVal < 100);
-      if (hasInformativeScore) {
-        const scorePill = _createEl(
-          "div",
-          "inline-flex items-center gap-1 border-l border-border-subtle pl-2 whitespace-nowrap shrink-0",
-          ""
-        );
-        const scoreText = _createEl(
-          "span",
-          "",
-          wt("clickui.score_compact", "{score}%").replace("{score}", scoreVal)
-        );
-        scorePill.appendChild(scoreText);
-        metricsGroup.appendChild(scorePill);
-      }
-    }
-
+    // Unified Paradigm P4: drop opaque bare "%", show explicit extra count cleanly separated from zoom
     if (extraActionsCount > 0) {
       const extraPill = _createEl(
         "div",
-        "inline-flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-300 border-l border-border-subtle pl-2 whitespace-nowrap shrink-0",
+        "inline-flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-300 border-l border-border-subtle pl-2 pr-1 whitespace-nowrap shrink-0",
         ""
       );
       const extraText = _createEl(
@@ -8333,6 +8442,7 @@
     function _renderEmptyState() {
       if (!state.labelsContainer || _hasAnyUserMarks()) return;
       state.labelsContainer.innerHTML = "";
+      const isDrawMode = _requiresDrawing();
       const emptyWrap = _createEl(
         "div",
         "my-auto flex flex-col items-center justify-center p-6 text-center select-none text-text-secondary",
@@ -8342,20 +8452,30 @@
       const emptyIcon = _createEl(
         "span",
         "material-symbols-outlined text-[36px] text-text-muted/60 mb-2.5",
-        "touch_app"
+        isDrawMode ? "draw" : "touch_app"
       );
+      const emptyTitleKey = isDrawMode
+        ? "clickui.level3_empty_state_title"
+        : "clickui.level2_empty_state_title";
       const emptyTitle = _createEl(
         "div",
         "text-sm leading-5 font-semibold text-text-main dark:text-text-on-dark mb-1",
-        wt("clickui.level2_empty_state_title", "Поставьте первую отметку")
+        isDrawMode
+          ? wt("clickui.level3_empty_state_title", "Обведите первую область")
+          : wt("clickui.level2_empty_state_title", "Поставьте первую отметку")
       );
-      emptyTitle.setAttribute("data-i18n", "clickui.level2_empty_state_title");
+      emptyTitle.setAttribute("data-i18n", emptyTitleKey);
+      const emptyDescKey = isDrawMode
+        ? "clickui.level3_empty_state_desc"
+        : "clickui.level2_empty_state_desc";
       const emptyDesc = _createEl(
         "div",
-        "text-xs leading-5 text-text-secondary dark:text-text-secondary max-w-[240px]",
-        wt("clickui.level2_empty_state_desc", "Кликните по анатомической области на снимке, чтобы поставить отметку и подписать её название.")
+        "text-xs leading-5 text-text-secondary dark:text-text-secondary max-w-[260px]",
+        isDrawMode
+          ? wt("clickui.level3_empty_state_desc", "Обведите контур анатомической структуры на снимке и впишите её название.")
+          : wt("clickui.level2_empty_state_desc", "Кликните по анатомической области на снимке, чтобы поставить отметку и подписать её название.")
       );
-      emptyDesc.setAttribute("data-i18n", "clickui.level2_empty_state_desc");
+      emptyDesc.setAttribute("data-i18n", emptyDescKey);
       emptyWrap.appendChild(emptyIcon);
       emptyWrap.appendChild(emptyTitle);
       emptyWrap.appendChild(emptyDesc);
@@ -8507,7 +8627,7 @@
     }
 
     const baseInputClass =
-      "block min-h-[44px] w-full rounded-xl border border-border-strong bg-surface-1 px-3.5 py-2.5 text-sm leading-5 text-text-main transition-colors placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary-light disabled:cursor-not-allowed disabled:bg-bg-disabled disabled:text-text-secondary dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:placeholder:text-text-secondary";
+      "block min-h-[38px] w-full rounded-lg border border-border-subtle bg-surface-1 px-2.5 py-1.5 text-[13px] leading-5 text-text-main transition-colors placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary-light disabled:cursor-not-allowed disabled:bg-bg-disabled disabled:text-text-secondary dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:placeholder:text-text-secondary";
 
     function _applyInputHighlight(input, kind, idx0based) {
       const hasText = String(input.value || "").trim().length > 0;
@@ -8591,6 +8711,43 @@
       return input;
     }
 
+    function _removeSingleAction(kind, idx0based) {
+      if (state.locked) return;
+      if (kind === "click" && Array.isArray(state.clicks) && idx0based >= 0 && idx0based < state.clicks.length) {
+        state.clicks.splice(idx0based, 1);
+        if (Array.isArray(state.labelsClicks)) state.labelsClicks.splice(idx0based, 1);
+      } else if (kind === "polygon" && Array.isArray(state.polygons) && idx0based >= 0 && idx0based < state.polygons.length) {
+        state.polygons.splice(idx0based, 1);
+        if (Array.isArray(state.labelsPolygons)) state.labelsPolygons.splice(idx0based, 1);
+      } else if (kind === "line" && Array.isArray(state.lines) && idx0based >= 0 && idx0based < state.lines.length) {
+        state.lines.splice(idx0based, 1);
+        if (Array.isArray(state.labelsLines)) state.labelsLines.splice(idx0based, 1);
+      } else {
+        return;
+      }
+      if (Array.isArray(state.actionHistory)) {
+        let seen = 0;
+        for (let i = 0; i < state.actionHistory.length; i += 1) {
+          if (state.actionHistory[i] && state.actionHistory[i].kind === kind) {
+            if (seen === idx0based) {
+              state.actionHistory.splice(i, 1);
+              break;
+            }
+            seen += 1;
+          }
+        }
+      }
+      state.hoveredActionKey = null;
+      _setGlobalHover(null);
+      _resetActionInterpretation();
+      _renderMarkers();
+      _renderDrawing();
+      _renderLabelsInputs(null);
+      _refreshUserActionsPanel();
+      if (typeof state._updateToolbar === "function") state._updateToolbar();
+      _syncFoundTargetsUI();
+    }
+
     function _makeRow(kind, idx1based, value, onChange) {
       const idx0based = idx1based - 1;
       const id = `clickui-${kind}-${idx1based}`;
@@ -8599,7 +8756,7 @@
       const wrap = _createEl(
         "div",
         labelsInSideColumn
-          ? "flex items-center gap-3 rounded-xl bg-bg-secondary px-3 py-2.5 dark:bg-surface-2 transition-colors duration-150"
+          ? "group/row flex items-center gap-2 rounded-xl bg-bg-secondary/75 px-2.5 py-2 dark:bg-surface-2 transition-colors duration-150"
           : "flex flex-col gap-2 rounded-xl bg-bg-secondary px-3.5 py-3 dark:bg-surface-2 transition-colors duration-150",
         ""
       );
@@ -8627,7 +8784,7 @@
       const badge = _createEl(
         "span",
         labelsInSideColumn
-          ? "task-chip flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold shadow-xs"
+          ? "task-chip flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold shadow-xs"
           : "flex items-center justify-center w-6 h-6 rounded-full bg-primary text-primary-fg text-xs font-bold",
         String(idx1based)
       );
@@ -8645,18 +8802,35 @@
 
       const left = _createEl(
         "div",
-        labelsInSideColumn ? "flex shrink-0 items-center gap-2.5" : "flex min-w-0 items-center gap-2.5",
+        labelsInSideColumn ? "flex shrink-0 items-center" : "flex min-w-0 items-center gap-2.5",
         ""
       );
       left.appendChild(badge);
       if (!labelsInSideColumn) left.appendChild(lbl);
       top.appendChild(left);
+
       const right = _createEl(
         "div",
-        labelsInSideColumn ? "flex shrink-0 items-center gap-2 self-center" : "flex shrink-0 items-center gap-2",
+        labelsInSideColumn ? "flex shrink-0 items-center self-center" : "flex shrink-0 items-center gap-2",
         ""
       );
-      right.appendChild(statusIcon);
+      if (labelsInSideColumn && !state.locked) {
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.setAttribute("data-clickui", "remove-mark-btn");
+        removeBtn.title = wt("clickui.remove_mark_title", "Удалить отметку");
+        removeBtn.setAttribute("aria-label", wt("clickui.remove_mark_title", "Удалить отметку"));
+        removeBtn.className =
+          "flex size-6 items-center justify-center rounded-md text-text-muted hover:bg-error-lighter hover:text-error-text transition-colors cursor-pointer";
+        removeBtn.innerHTML = '<span class="material-symbols-outlined text-[16px]">close</span>';
+        removeBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          _removeSingleAction(kind, idx0based);
+        });
+        right.appendChild(removeBtn);
+      } else {
+        right.appendChild(statusIcon);
+      }
       if (!labelsInSideColumn) {
         top.appendChild(right);
       }
@@ -8673,6 +8847,9 @@
       input.addEventListener("input", () => {
         onChange(input.value);
         _applyInputHighlight(input, kind, idx0based);
+        if (typeof state._updateLiveProgressBar === "function") {
+          state._updateLiveProgressBar();
+        }
         if (state.highlightLabelErrors && _allLabelFieldsFilled()) {
           state.highlightLabelErrors = false;
           _renderLabelsInputs(null);
@@ -8951,9 +9128,14 @@
     );
     const sideColumn = _createEl(
       "div",
-      "flex w-full shrink-0 flex-col gap-3 lg:w-[304px] lg:min-w-[296px] lg:max-w-[348px] xl:w-[348px] xl:min-w-[340px] xl:max-w-[348px] lg:sticky lg:top-3 lg:self-start lg:h-auto lg:max-h-[calc(100vh-216px)] lg:overflow-hidden",
+      "flex w-full shrink-0 flex-col gap-3 lg:w-[348px] lg:min-w-[340px] lg:max-w-[348px] xl:w-[348px] xl:min-w-[340px] xl:max-w-[348px] lg:sticky lg:top-3 lg:self-start lg:h-auto lg:max-h-[calc(100vh-216px)] lg:overflow-hidden",
       ""
     );
+    if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+      sideColumn.style.width = "376px";
+      sideColumn.style.minWidth = "356px";
+      sideColumn.style.maxWidth = "388px";
+    }
     sideColumn.setAttribute("data-clickui", "side-column");
     state.sideColumnEl = sideColumn;
     state.summaryAnswer = "";
@@ -9294,11 +9476,8 @@
           }
           sideColumn.appendChild(targetsPanel);
           if (difficultyLevel === 1) {
-            const userActionsPanel = _renderUserActionsSection();
-            if (userActionsPanel) {
-              userActionsPanel.classList.add("w-full", "shrink-0", "max-h-[40%]", "flex", "flex-col", "min-h-0");
-              sideColumn.appendChild(userActionsPanel);
-            }
+            // Unified Paradigm P1 (Zero Split-Rail): do not mount "Ваши действия" before Check
+            // so "Цели для поиска" keeps 100% vertical space while clicking.
             suppressStatusCard = true;
           }
           sideHasContent = true;
@@ -9796,6 +9975,9 @@
     }
 
     function _updateLiveProgress() {
+      if (typeof state._updateLiveProgressBar === "function") {
+        state._updateLiveProgressBar();
+      }
       if (!liveStatus) return;
       if (state.mode === "brush") {
         const hasActive = Array.isArray(state.activeStroke) && state.activeStroke.length >= 1;
@@ -10340,6 +10522,27 @@
       const modeChanged = modeNow !== state._lastHintMode;
       state._lastHintMode = modeNow;
       void modeChanged;
+
+      const hasMarks = _hasAnyUserMarks();
+      if (clearBtn) {
+        clearBtn.disabled = !hasMarks || state.locked;
+        clearBtn.style.opacity = hasMarks && !state.locked ? "1" : "0.38";
+        clearBtn.style.pointerEvents = hasMarks && !state.locked ? "auto" : "none";
+      }
+      if (!state.locked && typeof document !== "undefined") {
+        const hostCheckBtn = document.getElementById("check-answer-btn");
+        if (hostCheckBtn) {
+          hostCheckBtn.disabled = !hasMarks;
+          hostCheckBtn.classList.toggle("opacity-50", !hasMarks);
+          hostCheckBtn.classList.toggle("cursor-not-allowed", !hasMarks);
+        }
+      }
+      if (typeof state._updateLiveProgressBar === "function") {
+        state._updateLiveProgressBar();
+      }
+      if (typeof state._updateLiveProgress === "function") {
+        state._updateLiveProgress();
+      }
 
       if (_requiresDrawing() && selectBtn) {
         // Keep click tool hidden in L3 even if className is overwritten.
@@ -11031,7 +11234,7 @@
       reviewHost: null,
       reviewComparisonEl: null,
       sideColumnEl: null,
-      registryFilter: "all",
+      registryFilter: null,
       workspaceI18nRefs: null,
       lastResult: null,
       lastEvaluationResult: null,

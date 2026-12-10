@@ -10231,5 +10231,30 @@
   "clickui.summary_your_answer": "Ваш ответ",
   "clickui.summary_expected": "Эталон",
   "clickui.verdict_passed": "Зачтено ✓",
-  "clickui.verdict_failed": "Есть ошибки"
+  "clickui.verdict_failed": "Есть ошибки",
+  "clickui": {
+    "hint_modality_draw": "Обведите контур структуры и впишите её название",
+    "hint_modality_click_label": "Кликайте по структурам и вписывайте их названия",
+    "hint_modality_click": "Кликайте по структурам на снимке в любом порядке",
+    "live_contours": "Контуров: {n}",
+    "live_marked": "Отмечено: {n}",
+    "live_labeled": "Подписано: {done}/{total}",
+    "live_threshold_of": "Порог: {req} из {total}",
+    "live_total_targets": "Целей: {total}",
+    "level3_empty_state_title": "Обведите первую область",
+    "level3_empty_state_desc": "Обведите контур анатомической структуры на снимке и впишите её название.",
+    "remove_mark_title": "Удалить отметку",
+    "polygon_word_one": "контур",
+    "polygon_word_few": "контура",
+    "polygon_word_many": "контуров",
+    "line_word_one": "линия",
+    "line_word_few": "линии",
+    "line_word_many": "линий",
+    "point_word_one": "точка",
+    "point_word_few": "точки",
+    "point_word_many": "точек",
+    "label_confirmed_short": "Подпись верна",
+    "extra_polygon_title": "Контур №{n} (не зачтён)",
+    "extra_polygon_desc": "Покрытие эталона: {cov} (ниже порога)"
+  }
 }
