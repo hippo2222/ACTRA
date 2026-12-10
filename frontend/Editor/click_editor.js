@@ -142,13 +142,16 @@ class ClickEditor extends BaseEditor {
         this.activeColorPickerPopover = null;
         this.colorPickerDismissHandlers = null;
         this.additionalInfoToggleBtn = null;
+        this.additionalInfoToggleCheckbox = null;
         this.additionalInfoContent = null;
         this.additionalInfoToggleIcon = null;
         this.additionalInfoToggleInitialized = false;
-        this.additionalInfoSectionOpen = true;
+        this.additionalInfoSectionOpen = false;
         this.explanationTextarea = null;
         this.explanationToggleBtn = null;
+        this.explanationToggleCheckbox = null;
         this.summaryToggleBtn = null;
+        this.summaryToggleCheckbox = null;
         this.summaryToggleIcon = null;
         this.summaryContent = null;
         this.summaryLabelInput = null;
@@ -160,7 +163,7 @@ class ClickEditor extends BaseEditor {
         this.explanationContent = null;
         this.explanationToggleIcon = null;
         this.explanationToggleInitialized = false;
-        this.explanationSectionOpen = true;
+        this.explanationSectionOpen = false;
 
         this.initialTaskSnapshot = null;
         // this.hasUnsavedChanges = false; // Now inherited from BaseEditor
@@ -1132,6 +1135,9 @@ class ClickEditor extends BaseEditor {
     }
 
     serializeAdditionalInfo(source = this.additionalInfo) {
+        if (this.additionalInfoToggleCheckbox && !this.additionalInfoSectionOpen) {
+            return null;
+        }
         const normalized = this.normalizeAdditionalInfo(source);
         if (!normalized || normalized.type === "none") return null;
 
@@ -2212,11 +2218,14 @@ class ClickEditor extends BaseEditor {
         this.additionalAddImageBtn = document.querySelector("#additional-add-image-btn");
         this.additionalImageInput = document.querySelector("#additional-image-input");
         this.additionalInfoToggleBtn = document.querySelector("#additional-info-toggle-btn");
+        this.additionalInfoToggleCheckbox = document.querySelector("#additional-info-toggle-checkbox");
         this.additionalInfoContent = document.querySelector("#additional-info-content");
         this.additionalInfoToggleIcon = document.querySelector("#additional-info-toggle-icon");
         this.explanationTextarea = document.querySelector("#explanation-textarea");
         this.explanationToggleBtn = document.querySelector("#explanation-toggle-btn");
+        this.explanationToggleCheckbox = document.querySelector("#explanation-toggle-checkbox");
         this.summaryToggleBtn = document.querySelector("#summary-question-toggle-btn");
+        this.summaryToggleCheckbox = document.querySelector("#summary-question-toggle-checkbox");
         this.summaryToggleIcon = document.querySelector("#summary-question-toggle-icon");
         this.summaryContent = document.querySelector("#summary-question-content");
         this.summaryLabelInput = document.querySelector("#summary-label-input");
@@ -2476,13 +2485,16 @@ class ClickEditor extends BaseEditor {
         }
 
         if (this.explanationTextarea) {
-            const explanationText = String(this.explanationTextarea.value || "").trim();
+            const explanationText = this.explanationSectionOpen
+                ? String(this.explanationTextarea.value || "").trim()
+                : "";
             if (explanationText) {
                 snapshot.explanation = explanationText;
             } else {
                 delete snapshot.explanation;
             }
         }
+        this.applySummaryQuestionToContent(snapshot);
 
         return snapshot;
     }
@@ -4407,12 +4419,16 @@ class ClickEditor extends BaseEditor {
             }
             this.enforceRequiredCorrectBounds({ clampToMax: true });
         }
+        const normalizedAdditionalForOpen = this.normalizeAdditionalInfo(this.additionalInfo);
+        this.additionalInfoSectionOpen = Boolean(normalizedAdditionalForOpen && normalizedAdditionalForOpen.type !== "none");
         this.initAdditionalInfoToggle();
         this.renderAdditionalInfo();
+        const savedExplanation = this.task.task_data?.content?.explanation;
+        const normalizedExplanation = typeof savedExplanation === "string" ? savedExplanation : "";
         if (this.explanationTextarea) {
-            const savedExplanation = this.task.task_data?.content?.explanation;
-            this.explanationTextarea.value = typeof savedExplanation === "string" ? savedExplanation : "";
+            this.explanationTextarea.value = normalizedExplanation;
         }
+        this.explanationSectionOpen = Boolean(normalizedExplanation.trim());
         this.initExplanationToggle();
         this.hydrateSummaryQuestionInputs();
         this.initSummaryQuestionToggle();
@@ -4714,6 +4730,9 @@ class ClickEditor extends BaseEditor {
         if (this.additionalInfoContent) {
             this.additionalInfoContent.classList.toggle("hidden", !this.additionalInfoSectionOpen);
         }
+        if (this.additionalInfoToggleCheckbox) {
+            this.additionalInfoToggleCheckbox.checked = Boolean(this.additionalInfoSectionOpen);
+        }
         if (this.additionalInfoToggleIcon) {
             this.additionalInfoToggleIcon.textContent = this.additionalInfoSectionOpen ? "expand_less" : "expand_more";
         }
@@ -4723,12 +4742,31 @@ class ClickEditor extends BaseEditor {
     }
 
     initAdditionalInfoToggle() {
-        if (!this.additionalInfoToggleBtn || !this.additionalInfoContent) return;
+        const trigger = this.additionalInfoToggleCheckbox || this.additionalInfoToggleBtn;
+        if (!trigger || !this.additionalInfoContent) return;
         if (!this.additionalInfoToggleInitialized) {
-            this.additionalInfoToggleBtn.addEventListener("click", () => {
-                this.additionalInfoSectionOpen = !this.additionalInfoSectionOpen;
-                this.updateAdditionalInfoToggleUi();
-            });
+            if (this.additionalInfoToggleCheckbox) {
+                this.additionalInfoToggleCheckbox.addEventListener("change", () => {
+                    this.additionalInfoSectionOpen = Boolean(this.additionalInfoToggleCheckbox.checked);
+                    if (
+                        this.additionalInfoSectionOpen &&
+                        this.additionalTypeSelect &&
+                        String(this.additionalTypeSelect.value || "none").toLowerCase() === "none"
+                    ) {
+                        this.additionalTypeSelect.value = "text";
+                        this.handleAdditionalTypeChange({ target: { value: "text" } });
+                    } else if (!this.additionalInfoSectionOpen && this.task?.task_data?.content) {
+                        delete this.task.task_data.content.additionalInfo;
+                    }
+                    this.updateAdditionalInfoToggleUi();
+                    this.markUnsaved();
+                });
+            } else if (this.additionalInfoToggleBtn) {
+                this.additionalInfoToggleBtn.addEventListener("click", () => {
+                    this.additionalInfoSectionOpen = !this.additionalInfoSectionOpen;
+                    this.updateAdditionalInfoToggleUi();
+                });
+            }
             this.additionalInfoToggleInitialized = true;
         }
         this.updateAdditionalInfoToggleUi();
@@ -4737,6 +4775,9 @@ class ClickEditor extends BaseEditor {
     updateExplanationToggleUi() {
         if (this.explanationContent) {
             this.explanationContent.classList.toggle("hidden", !this.explanationSectionOpen);
+        }
+        if (this.explanationToggleCheckbox) {
+            this.explanationToggleCheckbox.checked = Boolean(this.explanationSectionOpen);
         }
         if (this.explanationToggleIcon) {
             this.explanationToggleIcon.textContent = this.explanationSectionOpen ? "expand_less" : "expand_more";
@@ -4747,12 +4788,31 @@ class ClickEditor extends BaseEditor {
     }
 
     initExplanationToggle() {
-        if (!this.explanationToggleBtn || !this.explanationContent) return;
+        const trigger = this.explanationToggleCheckbox || this.explanationToggleBtn;
+        if (!trigger || !this.explanationContent) return;
         if (!this.explanationToggleInitialized) {
-            this.explanationToggleBtn.addEventListener("click", () => {
-                this.explanationSectionOpen = !this.explanationSectionOpen;
-                this.updateExplanationToggleUi();
-            });
+            if (this.explanationToggleCheckbox) {
+                this.explanationToggleCheckbox.addEventListener("change", () => {
+                    this.explanationSectionOpen = Boolean(this.explanationToggleCheckbox.checked);
+                    if (this.task?.task_data?.content) {
+                        const text = this.explanationSectionOpen
+                            ? String(this.explanationTextarea?.value || "").trim()
+                            : "";
+                        if (text) {
+                            this.task.task_data.content.explanation = text;
+                        } else {
+                            delete this.task.task_data.content.explanation;
+                        }
+                    }
+                    this.updateExplanationToggleUi();
+                    this.markUnsaved();
+                });
+            } else if (this.explanationToggleBtn) {
+                this.explanationToggleBtn.addEventListener("click", () => {
+                    this.explanationSectionOpen = !this.explanationSectionOpen;
+                    this.updateExplanationToggleUi();
+                });
+            }
             this.explanationToggleInitialized = true;
         }
         this.updateExplanationToggleUi();
@@ -4768,14 +4828,16 @@ class ClickEditor extends BaseEditor {
         if (this.summaryAnswerInput) {
             this.summaryAnswerInput.value = answer;
         }
-        if (answer.trim() || label.trim()) {
-            this.summarySectionOpen = true;
-        }
+        this.summarySectionOpen = Boolean(answer.trim() || label.trim());
     }
 
     applySummaryQuestionToContent(content) {
         if (!content || typeof content !== "object") return;
         if (!this.summaryAnswerInput && !this.summaryLabelInput) return;
+        if (this.summaryToggleCheckbox && !this.summarySectionOpen) {
+            delete content.summary_question;
+            return;
+        }
         const label = String(this.summaryLabelInput?.value || "").trim();
         const answer = String(this.summaryAnswerInput?.value || "").trim();
         if (answer) {
@@ -4789,6 +4851,9 @@ class ClickEditor extends BaseEditor {
         if (this.summaryContent) {
             this.summaryContent.classList.toggle("hidden", !this.summarySectionOpen);
         }
+        if (this.summaryToggleCheckbox) {
+            this.summaryToggleCheckbox.checked = Boolean(this.summarySectionOpen);
+        }
         if (this.summaryToggleIcon) {
             this.summaryToggleIcon.textContent = this.summarySectionOpen ? "expand_less" : "expand_more";
         }
@@ -4798,12 +4863,24 @@ class ClickEditor extends BaseEditor {
     }
 
     initSummaryQuestionToggle() {
-        if (!this.summaryToggleBtn || !this.summaryContent) return;
+        const trigger = this.summaryToggleCheckbox || this.summaryToggleBtn;
+        if (!trigger || !this.summaryContent) return;
         if (!this.summaryToggleInitialized) {
-            this.summaryToggleBtn.addEventListener("click", () => {
-                this.summarySectionOpen = !this.summarySectionOpen;
-                this.updateSummaryQuestionToggleUi();
-            });
+            if (this.summaryToggleCheckbox) {
+                this.summaryToggleCheckbox.addEventListener("change", () => {
+                    this.summarySectionOpen = Boolean(this.summaryToggleCheckbox.checked);
+                    if (this.task?.task_data?.content) {
+                        this.applySummaryQuestionToContent(this.task.task_data.content);
+                    }
+                    this.updateSummaryQuestionToggleUi();
+                    this.markUnsaved();
+                });
+            } else if (this.summaryToggleBtn) {
+                this.summaryToggleBtn.addEventListener("click", () => {
+                    this.summarySectionOpen = !this.summarySectionOpen;
+                    this.updateSummaryQuestionToggleUi();
+                });
+            }
             this.summaryToggleInitialized = true;
         }
         this.updateSummaryQuestionToggleUi();
@@ -7335,7 +7412,9 @@ class ClickEditor extends BaseEditor {
             delete this.task.task_data.content.additionalInfo;
         }
         if (this.explanationTextarea) {
-            const explanationText = String(this.explanationTextarea.value || "").trim();
+            const explanationText = this.explanationSectionOpen
+                ? String(this.explanationTextarea.value || "").trim()
+                : "";
             if (explanationText) {
                 this.task.task_data.content.explanation = explanationText;
             } else {
@@ -7421,8 +7500,13 @@ class ClickEditor extends BaseEditor {
         const image = JSON.stringify(this.serializeImageReference(this.task.task_data?.content?.image) || null);
         const annotationsHash = JSON.stringify(this.annotations);
         const additionalHash = JSON.stringify(this.serializeAdditionalInfo());
-        const explanation = this.explanationTextarea ? this.explanationTextarea.value.trim() : "";
-        return `${prompt}|${choicePrompt}|${required}|${image}|${annotationsHash}|${additionalHash}|${explanation}`;
+        const explanation = this.explanationTextarea && this.explanationSectionOpen
+            ? this.explanationTextarea.value.trim()
+            : "";
+        const summaryHash = this.summarySectionOpen
+            ? `${String(this.summaryLabelInput?.value || "").trim()}::${String(this.summaryAnswerInput?.value || "").trim()}`
+            : "";
+        return `${prompt}|${choicePrompt}|${required}|${image}|${annotationsHash}|${additionalHash}|${explanation}|${summaryHash}`;
     }
 
     handlePotentialChange(previousSnapshot, options = {}) {

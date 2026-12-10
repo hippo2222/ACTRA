@@ -275,55 +275,7 @@
                                     хотя бы один контур.</p>
                             </div>
                         </div>
-                        <hr class="border-border-subtle" />
-                        <div class="flex flex-col gap-2" data-onboarding-target="click-additional-materials"
-                            data-onboarding-spotlight="frame">
-                            <button id="additional-info-toggle-btn" type="button"
-                                class="flex items-center justify-between w-full text-left rounded-lg px-1 py-1.5 hover:bg-bg-hover transition"
-                                aria-expanded="true">
-                                <span
-                                    class="text-xs font-semibold uppercase tracking-wider text-text-secondary" data-i18n="pa.additional_label">Дополнительные
-                                    материалы</span>
-                                <span id="additional-info-toggle-icon"
-                                    class="material-symbols-outlined text-text-disabled text-[18px]">expand_less</span>
-                            </button>
-                            <div id="additional-info-content" class="flex flex-col gap-3 mt-1">
-                                <div>
-                                    <label class="block text-xs font-medium text-text-secondary mb-1" data-i18n="pa.type_label">Тип</label>
-                                    <select id="additional-type-select"
-                                        class="w-full rounded-lg border-border-subtle bg-surface-2 py-2 px-3 text-sm focus:border-primary focus:ring-primary shadow-sm text-text-main">
-                                        <option value="none" data-i18n="pa.type_none">Нет</option>
-                                        <option value="text" data-i18n="pa.type_text">Текст</option>
-                                        <option value="image" data-i18n="pa.type_image">Изображение</option>
-                                        <option value="combined" data-i18n="pa.type_combined">Текст + изображение</option>
-                                    </select>
-                                </div>
-                                <div id="additional-text-group" class="flex flex-col gap-1 hidden">
-                                    <label class="block text-xs font-medium text-text-secondary mb-1" data-i18n="pa.additional_text_label">Текст</label>
-                                    <textarea id="additional-textarea"
-                                        class="w-full rounded-lg border-border-subtle bg-surface-2 focus:border-primary focus:ring-primary sm:text-sm text-text-main shadow-sm p-2 min-h-[80px]"
-                                        placeholder="Добавьте пояснение или комментарий" data-i18n-placeholder="pa.additional_text_ph"></textarea>
-                                </div>
-                                <div id="additional-images-group" class="hidden flex flex-col gap-2">
-                                    <div class="flex items-center justify-between">
-                                        <label class="text-xs font-medium text-text-secondary" data-i18n="pa.additional_images_label">Изображения</label>
-                                        <button id="additional-add-image-btn" type="button"
-                                            class="text-xs font-semibold text-primary hover:text-primary-dark flex items-center gap-1">
-                                            <span
-                                                class="material-symbols-outlined text-[16px]">add_photo_alternate</span>
-                                            <span data-i18n="pa.additional_add_btn">Добавить</span>
-                                        </button>
-                                    </div>
-                                    <div class="grid grid-cols-3 gap-2" id="additional-images-grid"></div>
-                                    <div id="additional-images-empty"
-                                        class="text-xs text-text-disabled bg-surface-2 border border-dashed border-border-subtle rounded-lg px-3 py-2 text-center" data-i18n="pa.no_images">
-                                        Нет изображений
-                                    </div>
-                                    <input id="additional-image-input" class="hidden" type="file" accept="image/*">
-                                </div>
-                            </div>
-                        </div>
-                        <hr class="border-border-subtle" />
+                        <hr class="click-optional-divider" />
                         <div class="flex flex-col gap-3" data-onboarding-target="click-annotations-panel"
                             data-onboarding-spotlight="frame">
                             <div class="flex items-center justify-between">
@@ -338,52 +290,87 @@
                                 <!-- Points will be rendered here -->
                             </ul>
                         </div>
-                        <hr class="border-border-subtle" />
-                        <div class="flex flex-col gap-2" data-onboarding-target="click-explanation"
+                        <hr class="click-optional-divider" />
+                        <div class="click-optional-section" data-onboarding-target="click-explanation"
                             data-onboarding-spotlight="frame">
-                            <button id="explanation-toggle-btn" type="button"
-                                class="flex items-center justify-between w-full text-left rounded-lg px-1 py-1.5 hover:bg-bg-hover transition"
-                                aria-expanded="true">
-                                <span
-                                    class="text-xs font-semibold uppercase tracking-wider text-text-secondary" data-i18n="pa.explanation_label">Пояснение после проверки</span>
-                                <span id="explanation-toggle-icon"
-                                    class="material-symbols-outlined text-text-disabled text-[18px]">expand_less</span>
-                            </button>
-                            <div id="explanation-content" class="flex flex-col gap-1.5 mt-1">
+                            <label class="click-optional-toggle" for="explanation-toggle-checkbox">
+                                <input id="explanation-toggle-checkbox" type="checkbox" class="click-optional-checkbox" />
+                                <span class="click-optional-label" data-i18n="pa.explanation_label">Пояснение после проверки</span>
+                            </label>
+                            <div id="explanation-content" class="click-optional-body hidden">
                                 <textarea id="explanation-textarea"
                                     class="w-full rounded-lg border-border-subtle bg-surface-2 focus:border-primary focus:ring-0 sm:text-sm text-text-main shadow-sm p-2.5 min-h-[84px]"
                                     placeholder="Разбор ответа, ключевые признаки, дифференциальный ряд..."
                                     data-i18n-placeholder="pa.explanation_ph"></textarea>
-                                <p class="text-[11px] leading-4 text-text-secondary" data-i18n="pa.explanation_hint">Показывается только после проверки ответа — в отличие от дополнительных материалов выше.</p>
+                                <p class="click-optional-hint" data-i18n="pa.explanation_hint">Показывается только после проверки ответа — в отличие от дополнительных материалов ниже.</p>
                             </div>
                         </div>
-                        <hr class="border-border-subtle" />
-                        <div class="flex flex-col gap-2" data-onboarding-target="click-summary-question"
+                        <hr class="click-optional-divider" />
+                        <div class="click-optional-section" data-onboarding-target="click-summary-question"
                             data-onboarding-spotlight="frame">
-                            <button id="summary-question-toggle-btn" type="button"
-                                class="flex items-center justify-between w-full text-left rounded-lg px-1 py-1.5 hover:bg-bg-hover transition"
-                                aria-expanded="false">
-                                <span
-                                    class="text-xs font-semibold uppercase tracking-wider text-text-secondary" data-i18n="pa.summary_question_section">Итоговый вывод (опционально)</span>
-                                <span id="summary-question-toggle-icon"
-                                    class="material-symbols-outlined text-text-disabled text-[18px]">expand_more</span>
-                            </button>
-                            <div id="summary-question-content" class="hidden flex flex-col gap-2 mt-1">
+                            <label class="click-optional-toggle" for="summary-question-toggle-checkbox">
+                                <input id="summary-question-toggle-checkbox" type="checkbox" class="click-optional-checkbox" />
+                                <span class="click-optional-label" data-i18n="pa.summary_question_section">Итоговый вывод</span>
+                            </label>
+                            <div id="summary-question-content" class="click-optional-body hidden">
                                 <div class="flex flex-col gap-1">
-                                    <label for="summary-label-input" class="text-[11px] font-medium text-text-secondary" data-i18n="pa.summary_label_title">Подпись поля (по умолчанию «Итоговый вывод»)</label>
+                                    <label for="summary-label-input" class="click-optional-field-label" data-i18n="pa.summary_label_title">Подпись поля (по умолчанию «Итоговый вывод»)</label>
                                     <input id="summary-label-input" type="text"
                                         class="w-full rounded-lg border-border-subtle bg-surface-2 focus:border-primary focus:ring-0 sm:text-sm text-text-main shadow-sm px-2.5 py-2"
                                         placeholder="Напр.: Итоговый диагноз / Историческое событие / Неисправность"
                                         data-i18n-placeholder="pa.summary_label_ph" />
                                 </div>
                                 <div class="flex flex-col gap-1">
-                                    <label for="summary-answer-input" class="text-[11px] font-medium text-text-secondary" data-i18n="pa.summary_answer_title">Эталонный ответ (синонимы через /)</label>
+                                    <label for="summary-answer-input" class="click-optional-field-label" data-i18n="pa.summary_answer_title">Эталонный ответ (синонимы через /)</label>
                                     <input id="summary-answer-input" type="text"
                                         class="w-full rounded-lg border-border-subtle bg-surface-2 focus:border-primary focus:ring-0 sm:text-sm text-text-main shadow-sm px-2.5 py-2"
                                         placeholder="Основной вариант / синоним 1 / синоним 2"
                                         data-i18n-placeholder="pa.summary_answer_ph" />
                                 </div>
-                                <p class="text-[11px] leading-4 text-text-secondary" data-i18n="pa.summary_question_hint">На 1-м уровне показывается как подсказка (первый вариант до /); на 2-м уровне ученик вводит ответ самостоятельно.</p>
+                                <p class="click-optional-hint" data-i18n="pa.summary_question_hint">На 1-м уровне показывается как подсказка (первый вариант до /); на 2-м уровне ученик вводит ответ самостоятельно.</p>
+                            </div>
+                        </div>
+                        <hr class="click-optional-divider" />
+                        <div class="click-optional-section" data-onboarding-target="click-additional-materials"
+                            data-onboarding-spotlight="frame">
+                            <label class="click-optional-toggle" for="additional-info-toggle-checkbox">
+                                <input id="additional-info-toggle-checkbox" type="checkbox" class="click-optional-checkbox" />
+                                <span class="click-optional-label" data-i18n="pa.additional_label">Дополнительные материалы</span>
+                            </label>
+                            <div id="additional-info-content" class="click-optional-body hidden">
+                                <div class="flex flex-col gap-1">
+                                    <label class="click-optional-field-label" data-i18n="pa.type_label">Тип</label>
+                                    <select id="additional-type-select"
+                                        class="w-full rounded-lg border-border-subtle bg-surface-2 py-2 px-2.5 text-sm focus:border-primary focus:ring-primary shadow-sm text-text-main">
+                                        <option value="none" data-i18n="pa.type_none">Нет</option>
+                                        <option value="text" data-i18n="pa.type_text">Текст</option>
+                                        <option value="image" data-i18n="pa.type_image">Изображение</option>
+                                        <option value="combined" data-i18n="pa.type_combined">Текст + изображение</option>
+                                    </select>
+                                </div>
+                                <div id="additional-text-group" class="flex flex-col gap-1 hidden">
+                                    <label class="click-optional-field-label" data-i18n="pa.additional_text_label">Текст</label>
+                                    <textarea id="additional-textarea"
+                                        class="w-full rounded-lg border-border-subtle bg-surface-2 focus:border-primary focus:ring-primary sm:text-sm text-text-main shadow-sm p-2.5 min-h-[84px]"
+                                        placeholder="Добавьте пояснение или комментарий" data-i18n-placeholder="pa.additional_text_ph"></textarea>
+                                </div>
+                                <div id="additional-images-group" class="hidden flex flex-col gap-2">
+                                    <div class="flex items-center justify-between">
+                                        <label class="click-optional-field-label" data-i18n="pa.additional_images_label">Изображения</label>
+                                        <button id="additional-add-image-btn" type="button"
+                                            class="text-xs font-semibold text-primary hover:text-primary-dark flex items-center gap-1">
+                                            <span
+                                                class="material-symbols-outlined text-[16px]">add_photo_alternate</span>
+                                            <span data-i18n="pa.additional_add_btn">Добавить</span>
+                                        </button>
+                                    </div>
+                                    <div class="grid grid-cols-3 gap-2" id="additional-images-grid"></div>
+                                    <div id="additional-images-empty"
+                                        class="text-xs text-text-disabled bg-surface-2 border border-dashed border-border-subtle rounded-lg px-3 py-2 text-center" data-i18n="pa.no_images">
+                                        Нет изображений
+                                    </div>
+                                    <input id="additional-image-input" class="hidden" type="file" accept="image/*">
+                                </div>
                             </div>
                         </div>
                     </div>

@@ -482,26 +482,31 @@ describe("ClickEditor additional materials", () => {
         expect(editor.additionalImagesGroup.classList.contains("hidden")).toBe(false);
     });
 
-    it("toggles the additional materials section", () => {
+    it("toggles the additional materials section via checkbox and deactivates serialization when unchecked", () => {
         const editor = createEditorInstance();
-        const toggleBtn = document.getElementById("additional-info-toggle-btn");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.id = "additional-info-toggle-checkbox";
+        document.body.appendChild(checkbox);
+        editor.additionalInfoToggleCheckbox = checkbox;
         const content = document.getElementById("additional-info-content");
-        const icon = document.getElementById("additional-info-toggle-icon");
+        editor.additionalInfo = { type: "text", text: "Контекст", images: [] };
 
         editor.initAdditionalInfoToggle();
 
-        expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
-        expect(content.classList.contains("hidden")).toBe(false);
-
-        toggleBtn.click();
-        expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+        expect(checkbox.checked).toBe(false);
         expect(content.classList.contains("hidden")).toBe(true);
-        expect(icon.textContent).toBe("expand_more");
+        expect(editor.serializeAdditionalInfo()).toBeNull();
 
-        toggleBtn.click();
-        expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+        checkbox.checked = true;
+        checkbox.dispatchEvent(new window.Event("change"));
         expect(content.classList.contains("hidden")).toBe(false);
-        expect(icon.textContent).toBe("expand_less");
+        expect(editor.serializeAdditionalInfo()).toEqual({ type: "text", text: "Контекст" });
+
+        checkbox.checked = false;
+        checkbox.dispatchEvent(new window.Event("change"));
+        expect(content.classList.contains("hidden")).toBe(true);
+        expect(editor.serializeAdditionalInfo()).toBeNull();
     });
 
     it("keeps additional materials when saving an error-detection task", async () => {
