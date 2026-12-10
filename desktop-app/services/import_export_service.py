@@ -56,6 +56,7 @@ class ImportExportService:
     _IMAGE_REF_PATH_KEYS = ("path", "image_path", "src", "image")
     _IMAGE_REF_ASSET_ID_KEYS = ("asset_id", "image_asset_id")
     _IMAGE_REF_ASSET_URL_KEYS = ("asset_url", "image_asset_url", "image_url")
+    _ASSET_CONTENT_URL_RE = re.compile(r"/api/assets/([^/?#]+)/content")
     _IMAGE_REF_PARENT_KEYS = frozenset({
         "image", "images", "background_image", "thumbnail", "avatar", "photo", "picture", "icon", "file"
     })
@@ -351,6 +352,16 @@ class ImportExportService:
         staged_assets[rel_path] = resolved
         return rel_path
 
+    @classmethod
+    def _extract_asset_id_from_url(cls, raw_value: Optional[str]) -> Optional[str]:
+        if not isinstance(raw_value, str):
+            return None
+        match = cls._ASSET_CONTENT_URL_RE.search(raw_value.strip())
+        if not match:
+            return None
+        asset_id = match.group(1).strip()
+        return asset_id or None
+
     def _rewrite_task_payload_image_refs(
         self,
         payload: Any,
@@ -364,9 +375,10 @@ class ImportExportService:
 
         def _portable_rel_path(raw_path: Optional[str], asset_id: Optional[str]) -> Optional[str]:
             source_path = self._resolve_task_image_source(task_dir, raw_path)
-            if source_path is None and allow_asset_resolution and asset_id and self.asset_service is not None:
+            effective_asset_id = asset_id or self._extract_asset_id_from_url(raw_path)
+            if source_path is None and allow_asset_resolution and effective_asset_id and self.asset_service is not None:
                 try:
-                    resolved = self.asset_service.resolve_asset_file(asset_id)
+                    resolved = self.asset_service.resolve_asset_file(effective_asset_id)
                 except Exception:
                     resolved = None
                 if isinstance(resolved, Path) and resolved.exists() and resolved.is_file():
@@ -390,6 +402,9 @@ class ImportExportService:
 
                 path_value = self._first_text(*(updated.get(key) for key in self._IMAGE_REF_PATH_KEYS))
                 asset_id = self._first_text(*(updated.get(key) for key in self._IMAGE_REF_ASSET_ID_KEYS))
+                if not asset_id:
+                    asset_url_value = self._first_text(*(updated.get(key) for key in self._IMAGE_REF_ASSET_URL_KEYS))
+                    asset_id = self._extract_asset_id_from_url(asset_url_value) or self._extract_asset_id_from_url(path_value)
                 portable_path = _portable_rel_path(path_value, asset_id)
 
                 if portable_path:

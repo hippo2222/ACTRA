@@ -120,6 +120,7 @@ tmp_*.html
 *.zip
 export_complexes_*/
 export_complexes_*.zip
+tasks_export_2026-12-10.zip
 # Nested agent worktrees and agent tooling caches
 radioproject_git/
 .agents/
