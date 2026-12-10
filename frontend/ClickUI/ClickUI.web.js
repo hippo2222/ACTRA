@@ -145,7 +145,98 @@
     workspaceI18nRefs: null,
     _i18nListener: null,
     _suppressMarkerHoverKey: null,
+    summaryAnswer: "",
+    summaryInputEl: null,
+    summaryCardEl: null,
   };
+
+  function _getSummaryQuestion(taskDto) {
+    const td = (taskDto && taskDto.task_data) || {};
+    const content = (td && td.content) || {};
+    const raw =
+      (content && content.summary_question) ||
+      (td && td.summary_question) ||
+      (taskDto && taskDto.summary_question) ||
+      null;
+    if (!raw || typeof raw !== "object") return null;
+    const answer = String(raw.answer || "").trim();
+    if (!answer) return null;
+    const label = String(raw.label || "").trim();
+    const firstVariant = answer.split(/[\/|]/)[0].trim();
+    const canonicalAnswer = firstVariant.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim() || firstVariant;
+    return {
+      label: label || wt("clickui.summary_default_label", "Итоговый вывод"),
+      hasCustomLabel: Boolean(label),
+      answer,
+      canonicalAnswer,
+    };
+  }
+
+  function _renderSummaryCard(taskDto, difficultyLevel) {
+    const sq = _getSummaryQuestion(taskDto);
+    if (!sq) return null;
+    if (difficultyLevel === 1) {
+      const card = _createEl(
+        "div",
+        "w-full shrink-0 rounded-2xl border border-border-subtle bg-surface-1 px-3.5 py-3 shadow-sm dark:border-border-strong",
+        ""
+      );
+      card.style.borderLeft = "4px solid var(--color-primary, #4f46e5)";
+      card.setAttribute("data-clickui", "summary-hint");
+      const head = _createEl("div", "flex items-center justify-between gap-2 mb-1", "");
+      const titleWrap = _createEl("div", "flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary", "");
+      titleWrap.appendChild(_createEl("span", "material-symbols-outlined text-[16px]", "fact_check"));
+      const titleSpan = _createEl("span", "", sq.label);
+      if (!sq.hasCustomLabel) titleSpan.setAttribute("data-i18n", "clickui.summary_default_label");
+      titleWrap.appendChild(titleSpan);
+      head.appendChild(titleWrap);
+      const val = _createEl("div", "text-sm font-semibold text-text-main dark:text-text-on-dark leading-snug", sq.canonicalAnswer);
+      card.appendChild(head);
+      card.appendChild(val);
+      return card;
+    }
+
+    const card = _createEl(
+      "div",
+      "w-full shrink-0 rounded-2xl border border-border-subtle bg-surface-1 p-3.5 shadow-sm dark:border-border-strong",
+      ""
+    );
+    card.setAttribute("data-clickui", "summary-input-card");
+    const labelEl = _createEl(
+      "label",
+      "flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-muted mb-1.5",
+      ""
+    );
+    labelEl.appendChild(_createEl("span", "material-symbols-outlined text-[16px] text-primary", "edit_note"));
+    const labelText = _createEl("span", "", sq.label);
+    if (!sq.hasCustomLabel) labelText.setAttribute("data-i18n", "clickui.summary_default_label");
+    labelEl.appendChild(labelText);
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = state.summaryAnswer || "";
+    input.placeholder = wt("clickui.summary_input_ph", "Введите итоговый вывод...");
+    input.setAttribute("data-clickui", "summary-input");
+    input.className =
+      "w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-text-main placeholder:text-text-disabled focus:border-primary focus:outline-none dark:border-border-strong dark:text-text-on-dark";
+    input.addEventListener("input", () => {
+      state.summaryAnswer = input.value;
+      _notifyChange();
+    });
+    state.summaryInputEl = input;
+
+    const hint = _createEl(
+      "div",
+      "mt-1 text-[11px] leading-4 text-text-secondary dark:text-text-muted",
+      wt("clickui.summary_synonyms_hint", "Допускаются синонимы и близкие формулировки")
+    );
+    hint.setAttribute("data-i18n", "clickui.summary_synonyms_hint");
+
+    card.appendChild(labelEl);
+    card.appendChild(input);
+    card.appendChild(hint);
+    return card;
+  }
 
   function _getThemeColor(varName, fallback) {
     try {
@@ -1869,7 +1960,10 @@
 
       item.setAttribute("data-target-index", String(idx));
       item.setAttribute("data-clickui-panel-row", "target");
-      const onItemEnter = () => _setGlobalHover({ targetIndex: idx, source: "sidebar" });
+      const onItemEnter = () => {
+        if (!state.reviewComparisonEl && !state.showRef) return;
+        _setGlobalHover({ targetIndex: idx, source: "sidebar" });
+      };
       const onItemLeave = () => {
         if (state.globalHoveredInfo && state.globalHoveredInfo.targetIndex === idx) {
           _setGlobalHover(null);
@@ -4044,7 +4138,11 @@
       state.sideColumnEl.style.overflow = "hidden";
       state.sideColumnEl.classList.remove("lg:overflow-y-auto");
       state.sideColumnEl.classList.add("lg:overflow-hidden", "flex", "flex-col");
-      state.sideColumnEl.querySelectorAll('[data-clickui="explanation"]').forEach((el) => el.remove());
+      state.sideColumnEl.querySelectorAll('[data-clickui="explanation"], [data-clickui="summary-result"]').forEach((el) => el.remove());
+      const summaryInputCard = state.sideColumnEl.querySelector('[data-clickui="summary-input-card"]');
+      if (summaryInputCard) {
+        summaryInputCard.classList.remove("hidden");
+      }
       const userActionsSection = state.sideColumnEl.querySelector('[data-clickui="user-actions-section"], [data-clickui="user-actions-panel"]');
       if (userActionsSection) {
         userActionsSection.classList.remove("hidden");
@@ -4760,6 +4858,18 @@
     titleLeft.appendChild(titleIcon);
     titleLeft.appendChild(title);
     titleRow.appendChild(titleLeft);
+    const registrySuccess = Boolean(result && result.success);
+    const verdictPill = _createEl(
+      "span",
+      registrySuccess
+        ? "inline-flex items-center gap-1 rounded-full bg-success-lighter px-2.5 py-0.5 text-xs font-semibold text-success-dark shrink-0"
+        : "inline-flex items-center gap-1 rounded-full bg-error-lighter px-2.5 py-0.5 text-xs font-semibold text-error-dark shrink-0",
+      registrySuccess
+        ? wt("clickui.verdict_passed", "Зачтено ✓")
+        : wt("clickui.verdict_failed", "Есть ошибки")
+    );
+    verdictPill.setAttribute("data-clickui", "registry-verdict-pill");
+    titleRow.appendChild(verdictPill);
     header.appendChild(titleRow);
 
     // 2. Count Errors & Items
@@ -6061,8 +6171,9 @@
     const inspectorChip = _createEl("div", "inspector-chip shrink-0 ml-3", "");
     inspectorBar.appendChild(inspectorChip);
 
-    // Option C (Clean Visual Space): Arbitration controls are mounted inline in user preview labels
-    // and sidebar registry. Inspector bar is preserved for hover details without bulky overhead banners.
+    // Variant A (Clean Visual Space): keep inspectorBar hidden in idle state so the left viewer
+    // stays uncluttered; verdict lives in the right sidebar "Разбор ответа" header. Reveal inspectorBar on hover.
+    inspectorBar.classList.add("hidden");
     section.appendChild(inspectorBar);
 
     let inspectorResetTimer = null;
@@ -6119,26 +6230,23 @@
       const idleHeightCls = !hoverInfo && isCleanSuccess ? "h-[34px] min-h-[34px]" : "h-[46px] min-h-[46px]";
       const baseInspectorCls = `clickui-result-inspector ${idleHeightCls} flex items-center justify-between px-3.5 py-2 rounded-xl select-none transition-colors duration-200 ease-out`;
       if (!hoverInfo) {
-        // Preserved inspector bar in Option C (flat surface wash, zero inner border)
-        inspectorBar.className = `${baseInspectorCls} ${
-          isCleanSuccess
-            ? "bg-success-lighter/65 dark:bg-emerald-950/30"
-            : "bg-bg-secondary dark:bg-surface-2"
-        }`;
-        inspectorBar.style.height = isCleanSuccess ? "34px" : "46px";
-        inspectorBar.style.minHeight = isCleanSuccess ? "34px" : "46px";
+        // Variant A: keep idle inspector bar hidden visually, while resetting DOM state & i18n text cleanly
+        inspectorBar.className = `${baseInspectorCls} hidden`;
         inspectorIcon.textContent = success ? "check_circle" : "info";
-        inspectorIcon.className = "material-symbols-outlined text-[20px] shrink-0 transition-colors " + (success ? "text-emerald-500" : "text-text-muted");
+        inspectorIcon.className = `material-symbols-outlined text-[20px] shrink-0 transition-colors ${success ? "text-emerald-500" : "text-text-muted"}`;
         inspectorTitle.textContent = success
           ? wt("clickui.inspector_idle_success_title", "Задание успешно выполнено")
           : requiresJudgement && !state.judgementResolved
             ? wt("clickui.inspector_idle_pending_title", "Проверка ответа")
             : wt("clickui.inspector_idle_error_title", "Разбор ошибок выполнения");
-        inspectorDesc.textContent = wt("clickui.inspector_idle_desc", "Наведите курсор на отметку на снимке или элемент списка для детального анализа");
-        inspectorDesc.classList.toggle("hidden", isCleanSuccess);
+        inspectorDesc.textContent = wt(
+          "clickui.inspector_idle_desc",
+          "Наведите курсор на отметку на снимке или элемент списка для детального анализа"
+        );
         inspectorChip.innerHTML = "";
         return;
       }
+      inspectorBar.className = `${baseInspectorCls} bg-surface-2 dark:bg-surface-2`;
 
       inspectorBar.style.height = "46px";
       inspectorBar.style.minHeight = "46px";
@@ -6999,6 +7107,74 @@
     state.reviewComparisonEl = section;
     _setupResultRegistryInSidebar(result);
 
+    const summaryResult = details && details.summary_result && typeof details.summary_result === "object"
+      ? details.summary_result
+      : null;
+    if (summaryResult && state.sideColumnEl) {
+      const existingInputCard = state.sideColumnEl.querySelector('[data-clickui="summary-input-card"]');
+      if (existingInputCard) existingInputCard.classList.add("hidden");
+
+      const sumOk = Boolean(summaryResult.success);
+      const sumCard = _createEl(
+        "div",
+        "shrink-0 rounded-2xl border border-border-subtle bg-surface-1 p-3.5 shadow-sm dark:border-border-strong",
+        ""
+      );
+      sumCard.style.borderLeft = sumOk
+        ? "4px solid var(--color-success, #10b981)"
+        : "4px solid var(--color-error, #ef4444)";
+      sumCard.setAttribute("data-clickui", "summary-result");
+      const sumHead = _createEl(
+        "div",
+        "flex items-center justify-between gap-2 mb-1.5",
+        ""
+      );
+      const sumTitle = _createEl(
+        "span",
+        "text-xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-muted",
+        summaryResult.label || wt("clickui.summary_default_label", "Итоговый вывод")
+      );
+      const sumBadge = _createEl(
+        "span",
+        sumOk
+          ? "inline-flex items-center rounded-full bg-success-lighter px-2 py-0.5 text-xs font-semibold text-success-dark shrink-0"
+          : "inline-flex items-center rounded-full bg-error-lighter px-2 py-0.5 text-xs font-semibold text-error-dark shrink-0",
+        sumOk ? wt("clickui.summary_correct_badge", "Верно ✓") : wt("clickui.summary_wrong_badge", "Не совпало ✗")
+      );
+      sumHead.appendChild(sumTitle);
+      sumHead.appendChild(sumBadge);
+      sumCard.appendChild(sumHead);
+
+      if (summaryResult.user_answer) {
+        const userLine = _createEl(
+          "div",
+          "text-xs text-text-main dark:text-text-on-dark",
+          `${wt("clickui.summary_your_answer", "Ваш ответ")}: ${summaryResult.user_answer}`
+        );
+        sumCard.appendChild(userLine);
+      }
+      if (!sumOk && summaryResult.expected) {
+        const expLine = _createEl(
+          "div",
+          "mt-1 text-xs font-semibold text-text-main dark:text-text-on-dark",
+          `${wt("clickui.summary_expected", "Эталон")}: ${summaryResult.expected}`
+        );
+        sumCard.appendChild(expLine);
+      }
+
+      state.sideColumnEl.style.overflow = "auto";
+      state.sideColumnEl.classList.remove("lg:overflow-hidden");
+      state.sideColumnEl.classList.add("lg:overflow-y-auto");
+      const targetsPanel = state.sideColumnEl.querySelector('[data-clickui="targets-panel"]');
+      if (targetsPanel) {
+        targetsPanel.classList.add("shrink-0");
+        targetsPanel.classList.remove("max-h-full");
+        targetsPanel.insertAdjacentElement("afterend", sumCard);
+      } else {
+        state.sideColumnEl.prepend(sumCard);
+      }
+    }
+
     const explanationCandidates = [
       result && result.explanation,
       details && details.explanation,
@@ -7030,11 +7206,13 @@
         state.sideColumnEl.style.overflow = "auto";
         state.sideColumnEl.classList.remove("lg:overflow-hidden");
         state.sideColumnEl.classList.add("lg:overflow-y-auto");
-        const targetsPanel = state.sideColumnEl.querySelector('[data-clickui="targets-panel"]');
-        if (targetsPanel) {
-          targetsPanel.classList.add("shrink-0");
-          targetsPanel.classList.remove("max-h-full");
-          targetsPanel.insertAdjacentElement("afterend", expCard);
+        const anchorPanel =
+          state.sideColumnEl.querySelector('[data-clickui="summary-result"]') ||
+          state.sideColumnEl.querySelector('[data-clickui="targets-panel"]');
+        if (anchorPanel) {
+          anchorPanel.classList.add("shrink-0");
+          anchorPanel.classList.remove("max-h-full");
+          anchorPanel.insertAdjacentElement("afterend", expCard);
         } else {
           state.sideColumnEl.prepend(expCard);
         }
@@ -8778,6 +8956,9 @@
     );
     sideColumn.setAttribute("data-clickui", "side-column");
     state.sideColumnEl = sideColumn;
+    state.summaryAnswer = "";
+    state.summaryInputEl = null;
+    state.summaryCardEl = null;
     let sideHasContent = false;
 
     state.metadataApi = null;
@@ -9090,6 +9271,13 @@
     let suppressStatusCard = false;
     const labelsWorkflowInPanel = runtimeMode && _shouldHideTargetsList(taskDto);
     let runtimeAdditionalCard = null;
+    const summaryCard = runtimeMode ? _renderSummaryCard(taskDto, difficultyLevel) : null;
+    state.summaryCardEl = summaryCard;
+    if (summaryCard && difficultyLevel === 1) {
+      sideColumn.appendChild(summaryCard);
+      sideHasContent = true;
+    }
+
       if (runtimeMode) {
         const additionalInfo = _getAdditionalInfo(taskDto);
         const hasAdditionalInfo = Boolean(
@@ -9098,7 +9286,7 @@
         const targetsPanel = _renderTargetsPanelV2(taskDto);
         if (targetsPanel) {
           targetsPanel.classList.add("w-full");
-          if (hasAdditionalInfo) {
+          if (hasAdditionalInfo && !summaryCard) {
             targetsPanel.classList.add("shrink-0");
             targetsPanel.style.height = "";
           } else {
@@ -9116,6 +9304,13 @@
           sideHasContent = true;
           hasTargetsPanel = true;
         }
+        if (summaryCard && difficultyLevel >= 2) {
+          sideColumn.appendChild(summaryCard);
+          sideColumn.style.overflow = "auto";
+          sideColumn.classList.remove("lg:overflow-hidden");
+          sideColumn.classList.add("lg:overflow-y-auto");
+          sideHasContent = true;
+        }
     }
 
     if (runtimeMode) {
@@ -9123,16 +9318,18 @@
       runtimeAdditionalCard = _createAdditionalInfoCard(additionalInfo);
       if (runtimeAdditionalCard) {
         runtimeAdditionalCard.classList.add("w-full", "shrink-0");
-        sideColumn.classList.remove(
-          "lg:sticky",
-          "lg:top-3",
-          "lg:self-start",
-          "lg:self-stretch",
-          "lg:max-h-[calc(100vh-128px)]",
-          "lg:overflow-y-auto",
-          "lg:overflow-hidden",
-          "lg:pr-1"
-        );
+        if (!summaryCard) {
+          sideColumn.classList.remove(
+            "lg:sticky",
+            "lg:top-3",
+            "lg:self-start",
+            "lg:self-stretch",
+            "lg:max-h-[calc(100vh-128px)]",
+            "lg:overflow-y-auto",
+            "lg:overflow-hidden",
+            "lg:pr-1"
+          );
+        }
       }
     }
 
@@ -9296,6 +9493,7 @@
         // ignore
       }
     }
+    hintIcon.style.flexShrink = "0";
     hint.appendChild(hintIcon);
     hint.appendChild(hintText);
 
@@ -10421,6 +10619,10 @@
         .map((entry) => String(entry && entry.kind ? entry.kind : "").trim())
         .filter((kind) => kind === "click" || kind === "polygon" || kind === "line")
         .map((kind) => ({ kind }));
+    }
+
+    if (state.taskDto && _getDifficultyLevel(state.taskDto) >= 2 && _getSummaryQuestion(state.taskDto)) {
+      payload.summary_answer = String(state.summaryAnswer || "").trim();
     }
 
     if (

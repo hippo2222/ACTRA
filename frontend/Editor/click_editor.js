@@ -148,6 +148,15 @@ class ClickEditor extends BaseEditor {
         this.additionalInfoSectionOpen = true;
         this.explanationTextarea = null;
         this.explanationToggleBtn = null;
+        this.summaryToggleBtn = null;
+        this.summaryToggleIcon = null;
+        this.summaryContent = null;
+        this.summaryLabelInput = null;
+        this.summaryAnswerInput = null;
+        this.summarySectionOpen = false;
+        this.sidebarEl = null;
+        this.sidebarResizerEl = null;
+        this.sidebarResizerInitialized = false;
         this.explanationContent = null;
         this.explanationToggleIcon = null;
         this.explanationToggleInitialized = false;
@@ -2207,6 +2216,13 @@ class ClickEditor extends BaseEditor {
         this.additionalInfoToggleIcon = document.querySelector("#additional-info-toggle-icon");
         this.explanationTextarea = document.querySelector("#explanation-textarea");
         this.explanationToggleBtn = document.querySelector("#explanation-toggle-btn");
+        this.summaryToggleBtn = document.querySelector("#summary-question-toggle-btn");
+        this.summaryToggleIcon = document.querySelector("#summary-question-toggle-icon");
+        this.summaryContent = document.querySelector("#summary-question-content");
+        this.summaryLabelInput = document.querySelector("#summary-label-input");
+        this.summaryAnswerInput = document.querySelector("#summary-answer-input");
+        this.sidebarEl = document.querySelector("#click-editor-sidebar") || document.querySelector("[data-onboarding-target='click-sidebar']");
+        this.sidebarResizerEl = document.querySelector("#click-sidebar-resizer") || document.querySelector("[data-sidebar-resizer]");
         this.explanationContent = document.querySelector("#explanation-content");
         this.explanationToggleIcon = document.querySelector("#explanation-toggle-icon");
         this.imagePreviewModal = document.querySelector("#image-preview-modal");
@@ -4398,6 +4414,9 @@ class ClickEditor extends BaseEditor {
             this.explanationTextarea.value = typeof savedExplanation === "string" ? savedExplanation : "";
         }
         this.initExplanationToggle();
+        this.hydrateSummaryQuestionInputs();
+        this.initSummaryQuestionToggle();
+        this.initSidebarResizer();
 
         const imageRef = this.task.task_data?.content?.image;
         const imageSrc = this.resolveEditorImagePreviewSrc(imageRef);
@@ -4551,6 +4570,21 @@ class ClickEditor extends BaseEditor {
                 }
                 this.markUnsaved();
             });
+        }
+        const syncSummaryInputs = () => {
+            if (this.task?.task_data) {
+                if (!this.task.task_data.content) {
+                    this.task.task_data.content = {};
+                }
+                this.applySummaryQuestionToContent(this.task.task_data.content);
+            }
+            this.markUnsaved();
+        };
+        if (this.summaryLabelInput) {
+            this.summaryLabelInput.addEventListener("input", syncSummaryInputs);
+        }
+        if (this.summaryAnswerInput) {
+            this.summaryAnswerInput.addEventListener("input", syncSummaryInputs);
         }
         if (this.additionalAddImageBtn) {
             this.additionalAddImageBtn.addEventListener("click", () => this.handleAdditionalAddImage());
@@ -4722,6 +4756,158 @@ class ClickEditor extends BaseEditor {
             this.explanationToggleInitialized = true;
         }
         this.updateExplanationToggleUi();
+    }
+
+    hydrateSummaryQuestionInputs() {
+        const sq = this.task?.task_data?.content?.summary_question;
+        const label = sq && typeof sq.label === "string" ? sq.label : "";
+        const answer = sq && typeof sq.answer === "string" ? sq.answer : "";
+        if (this.summaryLabelInput) {
+            this.summaryLabelInput.value = label;
+        }
+        if (this.summaryAnswerInput) {
+            this.summaryAnswerInput.value = answer;
+        }
+        if (answer.trim() || label.trim()) {
+            this.summarySectionOpen = true;
+        }
+    }
+
+    applySummaryQuestionToContent(content) {
+        if (!content || typeof content !== "object") return;
+        if (!this.summaryAnswerInput && !this.summaryLabelInput) return;
+        const label = String(this.summaryLabelInput?.value || "").trim();
+        const answer = String(this.summaryAnswerInput?.value || "").trim();
+        if (answer) {
+            content.summary_question = { label, answer };
+        } else {
+            delete content.summary_question;
+        }
+    }
+
+    updateSummaryQuestionToggleUi() {
+        if (this.summaryContent) {
+            this.summaryContent.classList.toggle("hidden", !this.summarySectionOpen);
+        }
+        if (this.summaryToggleIcon) {
+            this.summaryToggleIcon.textContent = this.summarySectionOpen ? "expand_less" : "expand_more";
+        }
+        if (this.summaryToggleBtn) {
+            this.summaryToggleBtn.setAttribute("aria-expanded", this.summarySectionOpen ? "true" : "false");
+        }
+    }
+
+    initSummaryQuestionToggle() {
+        if (!this.summaryToggleBtn || !this.summaryContent) return;
+        if (!this.summaryToggleInitialized) {
+            this.summaryToggleBtn.addEventListener("click", () => {
+                this.summarySectionOpen = !this.summarySectionOpen;
+                this.updateSummaryQuestionToggleUi();
+            });
+            this.summaryToggleInitialized = true;
+        }
+        this.updateSummaryQuestionToggleUi();
+    }
+
+    applySidebarWidth(widthPx, persist = false) {
+        if (!this.sidebarEl) return 320;
+        const viewportMax = typeof window !== "undefined" && Number.isFinite(window.innerWidth) && window.innerWidth > 0
+            ? Math.floor(window.innerWidth * 0.5)
+            : 620;
+        const maxWidth = Math.max(320, Math.min(620, viewportMax));
+        const clamped = Math.max(280, Math.min(maxWidth, Math.round(Number(widthPx) || 320)));
+        this.sidebarEl.style.width = `${clamped}px`;
+        if (persist) {
+            try {
+                localStorage.setItem("actra_click_editor_sidebar_width", String(clamped));
+            } catch (_) {
+                // ignore storage quota errors
+            }
+        }
+        return clamped;
+    }
+
+    initSidebarResizer() {
+        if (!this.sidebarEl || !this.sidebarResizerEl || this.sidebarResizerInitialized) return;
+        this.sidebarResizerInitialized = true;
+
+        try {
+            const saved = parseInt(localStorage.getItem("actra_click_editor_sidebar_width") || "", 10);
+            if (Number.isFinite(saved) && saved >= 280) {
+                this.applySidebarWidth(saved, false);
+            }
+        } catch (_) {
+            // ignore storage errors
+        }
+
+        let isDragging = false;
+        let startX = 0;
+        let startWidth = 320;
+        let rafId = null;
+
+        const scheduleCanvasRefresh = () => {
+            if (rafId !== null) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = null;
+                if (this.img && !this.img.classList.contains("hidden")) {
+                    this.recalculateImageMetrics(true);
+                    this.renderAnnotations();
+                }
+            });
+        };
+
+        const onPointerMove = (event) => {
+            if (!isDragging) return;
+            const deltaX = startX - event.clientX;
+            this.applySidebarWidth(startWidth + deltaX, false);
+            scheduleCanvasRefresh();
+        };
+
+        const stopDragging = (event) => {
+            if (!isDragging) return;
+            isDragging = false;
+            document.body.style.cursor = "";
+            document.body.style.userSelect = "";
+            this.sidebarResizerEl.classList.remove("is-dragging");
+            if (event && typeof this.sidebarResizerEl.releasePointerCapture === "function" && event.pointerId != null) {
+                try { this.sidebarResizerEl.releasePointerCapture(event.pointerId); } catch (_) {}
+            }
+            const currentWidth = parseInt(this.sidebarEl.style.width || "320", 10);
+            this.applySidebarWidth(currentWidth, true);
+            scheduleCanvasRefresh();
+        };
+
+        this.sidebarResizerEl.addEventListener("pointerdown", (event) => {
+            if (event.button !== undefined && event.button !== 0) return;
+            isDragging = true;
+            startX = event.clientX;
+            startWidth = this.sidebarEl.getBoundingClientRect().width || parseInt(this.sidebarEl.style.width || "320", 10) || 320;
+            document.body.style.cursor = "col-resize";
+            document.body.style.userSelect = "none";
+            this.sidebarResizerEl.classList.add("is-dragging");
+            if (typeof this.sidebarResizerEl.setPointerCapture === "function" && event.pointerId != null) {
+                try { this.sidebarResizerEl.setPointerCapture(event.pointerId); } catch (_) {}
+            }
+            event.preventDefault();
+        });
+
+        window.addEventListener("pointermove", onPointerMove);
+        window.addEventListener("pointerup", stopDragging);
+        window.addEventListener("pointercancel", stopDragging);
+
+        this.sidebarResizerEl.addEventListener("dblclick", () => {
+            this.applySidebarWidth(320, true);
+            scheduleCanvasRefresh();
+        });
+    }
+
+    scrollAnnotationItemIntoView(index) {
+        if (!this.annotationList || !Number.isInteger(index) || index < 0) return;
+        const item = this.annotationList.querySelector(`[data-annotation-index="${index}"]`);
+        if (!item) return;
+        if (typeof item.scrollIntoView === "function") {
+            item.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
     }
 
     loadLabelDisplayMode() {
@@ -5458,6 +5644,9 @@ class ClickEditor extends BaseEditor {
         }
         this.renderAnnotations();
         this.renderAnnotationList();
+        if (options.scrollIntoView !== false) {
+            this.scrollAnnotationItemIntoView(index);
+        }
     }
 
     selectVertex(annotationIndex, vertexIndex) {
@@ -7153,6 +7342,7 @@ class ClickEditor extends BaseEditor {
                 delete this.task.task_data.content.explanation;
             }
         }
+        this.applySummaryQuestionToContent(this.task.task_data.content);
 
         const moduleId = this.moduleId || this.task.task_data?.meta?.module || this.task.metadata?.module;
         const topicId = this.topicId || this.task.task_data?.meta?.topic || this.task.metadata?.topic;

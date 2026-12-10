@@ -4,7 +4,7 @@
     var SUPPORTED = ['ru', 'en', 'uk'];
     var DEFAULT_LANG = 'ru';
     var STORAGE_KEY = 'actra_lang';
-    var LOCALE_VERSION = '2026.12.06.3';
+    var LOCALE_VERSION = '2026.12.10.1';
     var VERSION_KEY = 'actra_locale_version';
 
     var _locale = {};

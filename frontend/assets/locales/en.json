@@ -7245,7 +7245,15 @@
     "zero_contours": "0 contours",
     "explanation_label": "Post-check explanation",
     "explanation_ph": "Answer breakdown, key signs, differential notes...",
-    "explanation_hint": "Shown only after checking the answer — unlike the supplementary materials above."
+    "explanation_hint": "Shown only after checking the answer — unlike the supplementary materials above.",
+    "summary_question_section": "Summary conclusion (optional)",
+    "summary_label_title": "Field label (defaults to \"Summary conclusion\")",
+    "summary_label_ph": "E.g.: Final diagnosis / Historical event / Fault type",
+    "summary_answer_title": "Reference answer (synonyms separated by /)",
+    "summary_answer_ph": "Primary answer / synonym 1 / synonym 2",
+    "summary_question_hint": "Shown as a hint on Level 1 (first option before /); on Level 2 the learner enters it manually.",
+    "sidebar_resize_aria": "Resize sidebar",
+    "sidebar_resize_title": "Drag to resize sidebar (double-click to reset)"
   },
   "se": {
     "k001": "New level",
@@ -10214,5 +10222,14 @@
         "c2_body": "Detailed hints for specific task types do not launch automatically. They can be opened from the reference or the help button inside the chosen editor."
       }
     }
-  }
+  },
+  "clickui.summary_default_label": "Summary conclusion",
+  "clickui.summary_input_ph": "Enter summary conclusion...",
+  "clickui.summary_synonyms_hint": "Synonyms and close phrasings are accepted",
+  "clickui.summary_correct_badge": "Correct ✓",
+  "clickui.summary_wrong_badge": "Mismatch ✗",
+  "clickui.summary_your_answer": "Your answer",
+  "clickui.summary_expected": "Expected",
+  "clickui.verdict_passed": "Passed ✓",
+  "clickui.verdict_failed": "Has errors"
 }

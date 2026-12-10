@@ -234,7 +234,14 @@
                         </div>
                     </div>
                 </div>
-                <aside
+                <div id="click-sidebar-resizer" data-sidebar-resizer role="separator" aria-orientation="vertical"
+                    data-i18n-aria-label="pa.sidebar_resize_aria"
+                    title="Потяните, чтобы изменить ширину панели (двойной клик — сброс)" data-i18n-title="pa.sidebar_resize_title"
+                    class="click-sidebar-resizer flex items-center justify-center shrink-0 cursor-col-resize select-none"
+                    style="width: 6px;">
+                    <span class="click-sidebar-resizer__grip" aria-hidden="true"></span>
+                </div>
+                <aside id="click-editor-sidebar"
                     class="w-[320px] bg-surface-1 border-l border-border-subtle flex flex-col shrink-0 overflow-y-auto"
                     style="width: 320px;" data-onboarding-target="click-sidebar" data-onboarding-spotlight="frame">
                     <div class="click-sidebar-content p-5 flex flex-col gap-4">
@@ -317,6 +324,21 @@
                             </div>
                         </div>
                         <hr class="border-border-subtle" />
+                        <div class="flex flex-col gap-3" data-onboarding-target="click-annotations-panel"
+                            data-onboarding-spotlight="frame">
+                            <div class="flex items-center justify-between">
+                                <label
+                                    class="text-xs font-semibold uppercase tracking-wider text-text-secondary" data-i18n="pa.annotations_label">Аннотации</label>
+                                <span data-annotations-count
+                                    data-i18n="pa.zero_contours"
+                                    class="bg-info-lighter text-info-text text-xs font-bold px-2 py-0.5 rounded-full">0
+                                    контуров</span>
+                            </div>
+                            <ul id="annotation-list" class="flex flex-col gap-2">
+                                <!-- Points will be rendered here -->
+                            </ul>
+                        </div>
+                        <hr class="border-border-subtle" />
                         <div class="flex flex-col gap-2" data-onboarding-target="click-explanation"
                             data-onboarding-spotlight="frame">
                             <button id="explanation-toggle-btn" type="button"
@@ -336,19 +358,33 @@
                             </div>
                         </div>
                         <hr class="border-border-subtle" />
-                        <div class="flex flex-col gap-3" data-onboarding-target="click-annotations-panel"
+                        <div class="flex flex-col gap-2" data-onboarding-target="click-summary-question"
                             data-onboarding-spotlight="frame">
-                            <div class="flex items-center justify-between">
-                                <label
-                                    class="text-xs font-semibold uppercase tracking-wider text-text-secondary" data-i18n="pa.annotations_label">Аннотации</label>
-                                <span data-annotations-count
-                                    data-i18n="pa.zero_contours"
-                                    class="bg-info-lighter text-info-text text-xs font-bold px-2 py-0.5 rounded-full">0
-                                    контуров</span>
+                            <button id="summary-question-toggle-btn" type="button"
+                                class="flex items-center justify-between w-full text-left rounded-lg px-1 py-1.5 hover:bg-bg-hover transition"
+                                aria-expanded="false">
+                                <span
+                                    class="text-xs font-semibold uppercase tracking-wider text-text-secondary" data-i18n="pa.summary_question_section">Итоговый вывод (опционально)</span>
+                                <span id="summary-question-toggle-icon"
+                                    class="material-symbols-outlined text-text-disabled text-[18px]">expand_more</span>
+                            </button>
+                            <div id="summary-question-content" class="hidden flex flex-col gap-2 mt-1">
+                                <div class="flex flex-col gap-1">
+                                    <label for="summary-label-input" class="text-[11px] font-medium text-text-secondary" data-i18n="pa.summary_label_title">Подпись поля (по умолчанию «Итоговый вывод»)</label>
+                                    <input id="summary-label-input" type="text"
+                                        class="w-full rounded-lg border-border-subtle bg-surface-2 focus:border-primary focus:ring-0 sm:text-sm text-text-main shadow-sm px-2.5 py-2"
+                                        placeholder="Напр.: Итоговый диагноз / Историческое событие / Неисправность"
+                                        data-i18n-placeholder="pa.summary_label_ph" />
+                                </div>
+                                <div class="flex flex-col gap-1">
+                                    <label for="summary-answer-input" class="text-[11px] font-medium text-text-secondary" data-i18n="pa.summary_answer_title">Эталонный ответ (синонимы через /)</label>
+                                    <input id="summary-answer-input" type="text"
+                                        class="w-full rounded-lg border-border-subtle bg-surface-2 focus:border-primary focus:ring-0 sm:text-sm text-text-main shadow-sm px-2.5 py-2"
+                                        placeholder="Основной вариант / синоним 1 / синоним 2"
+                                        data-i18n-placeholder="pa.summary_answer_ph" />
+                                </div>
+                                <p class="text-[11px] leading-4 text-text-secondary" data-i18n="pa.summary_question_hint">На 1-м уровне показывается как подсказка (первый вариант до /); на 2-м уровне ученик вводит ответ самостоятельно.</p>
                             </div>
-                            <ul id="annotation-list" class="flex flex-col gap-2">
-                                <!-- Points will be rendered here -->
-                            </ul>
                         </div>
                     </div>
                 </aside>

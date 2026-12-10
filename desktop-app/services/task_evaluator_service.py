@@ -1258,10 +1258,38 @@ class TaskEvaluatorService:
                     }
                 )
 
-            # Определяем успешность: клики И правильные labels
-            # Внимание: для успеха labels должен быть success=True (т.е. все labels верны)
-            # Но можно смягчить, используя порог на combined_score
-            combined_success = click_success and labels_result['success']
+            # Опциональный «Итоговый вывод» (summary_question) на L2
+            summary_result = None
+            raw_summary_q = (
+                (content.get('summary_question') if isinstance(content, dict) else None)
+                or (answer_key.get('summary_question') if isinstance(answer_key, dict) else None)
+            )
+            if isinstance(raw_summary_q, dict) and str(raw_summary_q.get('answer') or '').strip():
+                expected_spec = str(raw_summary_q.get('answer') or '').strip()
+                first_variant = re.split(r'[\/|]', expected_spec, maxsplit=1)[0].strip()
+                canonical_expected = re.sub(r'\s*\([^)]*\)\s*', ' ', first_variant).strip() or first_variant
+                user_summary = str(user_input.get('summary_answer') or '').strip()
+                tolerance_config = self._get_tolerance_config_for_labels()
+                summary_match = (
+                    self._match_label_with_tolerance(user_summary, expected_spec, tolerance_config)
+                    if user_summary
+                    else None
+                )
+                summary_ok = summary_match is not None
+                summary_result = {
+                    'label': str(raw_summary_q.get('label') or '').strip(),
+                    'expected': canonical_expected,
+                    'user_answer': user_summary,
+                    'success': summary_ok,
+                }
+                summary_score = 100.0 if summary_ok else 0.0
+                combined_score = (click_score * 0.55) + (label_score * 0.25) + (summary_score * 0.20)
+                combined_success = click_success and labels_result['success'] and summary_ok
+            else:
+                # Определяем успешность: клики И правильные labels
+                # Внимание: для успеха labels должен быть success=True (т.е. все labels верны)
+                # Но можно смягчить, используя порог на combined_score
+                combined_success = click_success and labels_result['success']
             
             # Формируем сообщение
             if combined_success:
@@ -1318,6 +1346,7 @@ class TaskEvaluatorService:
                     'clicks': clicks,
                     'labels_clicks': user_input.get('labels_clicks', []),
                     'user_input': user_input,
+                    **({'summary_result': summary_result} if summary_result is not None else {}),
                 }
             )
         
