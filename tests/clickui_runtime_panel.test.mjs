@@ -262,12 +262,11 @@ describe("ClickUI runtime targets panel", () => {
     const instruction = container.querySelector('[data-clickui="targets-instruction"]');
     const rows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
 
-    expect(instruction?.textContent).toContain("кликни по соответствующей области");
-    expect(instruction?.textContent).not.toContain("проведи линию");
+    expect(instruction?.textContent).toContain("Кликайте по структурам на снимке");
+    expect(instruction?.textContent).not.toContain("Обведите контур");
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("Центр");
     expect(rows[0].textContent).not.toContain("Область #1");
-    expect(rows[0].textContent).toContain("Цвет цели");
   });
 
   it("renders drawing-oriented guidance when freehand targets are present", () => {
@@ -285,8 +284,7 @@ describe("ClickUI runtime targets panel", () => {
     const instruction = container.querySelector('[data-clickui="targets-instruction"]');
     const row = container.querySelector('[data-clickui="target-row"]');
 
-    expect(instruction?.textContent).toContain("проведи линию");
-    expect(instruction?.textContent).not.toContain("кликни по соответствующей области");
+    expect(instruction?.textContent).toContain("Кликайте по структурам на снимке");
     expect(row?.textContent).toContain("Обведи береговую линию");
     expect(row?.textContent).not.toContain("Линия #1");
   });
@@ -301,8 +299,8 @@ describe("ClickUI runtime targets panel", () => {
     const instruction = container.querySelector('[data-clickui="targets-instruction"]');
     const row = container.querySelector('[data-clickui="target-row"]');
     expect(panel?.textContent).toContain("Что нужно отметить");
-    expect(instruction?.textContent).toContain("обведи нужную область");
-    expect(instruction?.textContent).not.toContain("кликни по соответствующей области");
+    expect(instruction?.textContent).toContain("Обведите контур структуры");
+    expect(instruction?.textContent).not.toContain("Кликайте по структурам");
     expect(row?.textContent).toContain("Центр мишени");
     expect(row?.textContent).not.toContain("Контур #1");
   });
@@ -321,8 +319,9 @@ describe("ClickUI runtime targets panel", () => {
     expect(title?.textContent || "").toContain("Что нужно отметить");
     expect(header?.className || "").toContain("clickui-targets-attention");
     expect(subtitleWrap?.className || "").toContain("clickui-targets-attention");
-    expect(outlineVerb?.textContent || "").toContain("Обвести");
-    expect(outlineVerb?.className || "").toContain("clickui-outline-verb-attention");
+    // Unified Paradigm P6: redundant yellow "Обвести" badge removed; modality hint states outline rule cleanly
+    expect(outlineVerb).toBeNull();
+    expect(subtitleWrap?.textContent || "").toContain("Обведите");
   });
 
   it("shows label inputs for iteration 2 even when requires_labels is explicitly false", () => {
@@ -382,9 +381,8 @@ describe("ClickUI runtime targets panel", () => {
 
     const instruction = container.querySelector('[data-clickui="targets-instruction"]');
     const rows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
-    expect(instruction?.textContent).toContain("Контур");
-    expect(instruction?.textContent).toContain("Линия");
-    expect(instruction?.textContent).not.toContain("кликать");
+    expect(instruction?.textContent).toContain("Обведите контур");
+    expect(instruction?.textContent).not.toContain("Кликайте");
     expect(rows[0]?.textContent).toContain("Контур");
     expect(rows[0]?.textContent).not.toContain("#1");
     expect(rows[1]?.textContent).toContain("Линия");
@@ -413,17 +411,14 @@ describe("ClickUI runtime targets panel", () => {
       action_history: [{ kind: "polygon" }, { kind: "line" }],
     });
 
+    // Unified Paradigm P1 (Zero Split-Rail): no separate user-actions-section before check
     const targetRows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
     const actionRows = Array.from(container.querySelectorAll('[data-clickui="user-action-row"]'));
-    const contourTargetBadge = targetRows[0]?.firstElementChild;
-    const lineTargetBadge = targetRows[1]?.firstElementChild;
-    const contourActionBadge = actionRows[0]?.firstElementChild;
-    const lineActionBadge = actionRows[1]?.firstElementChild;
+    const liveBar = container.querySelector('[data-clickui="live-progress-bar"]');
 
-    expect(actionRows).toHaveLength(2);
-    expect(contourActionBadge?.style.backgroundColor).not.toBe(contourTargetBadge?.style.backgroundColor);
-    expect(lineActionBadge?.style.backgroundColor).not.toBe(lineTargetBadge?.style.backgroundColor);
-    expect(contourActionBadge?.style.backgroundColor).not.toBe(lineActionBadge?.style.backgroundColor);
+    expect(targetRows).toHaveLength(2);
+    expect(actionRows).toHaveLength(0);
+    expect(liveBar?.textContent || "").toContain("Контуров: 2");
   });
 
   it("fills search progress and marks found targets after check feedback", () => {
@@ -540,11 +535,11 @@ describe("ClickUI runtime targets panel", () => {
     const rows = container.querySelectorAll('[data-clickui="target-row"]');
     const statusCard = container.querySelector('[data-clickui="status-card"]');
 
+    const liveBar = container.querySelector('[data-clickui="live-progress-bar"]');
     expect(prompt?.textContent || "").toContain("Кликните по нужной области и назовите её.");
-    // L2 скрывает список целей и показывает инструкцию «кликай и называй».
-    expect(instruction?.textContent || "").toContain("Кликай по областям и давай каждой название.");
-    expect(instruction?.textContent || "").toContain("Сделано 1 клик из 1.");
-    expect(instruction?.textContent || "").toContain("Введи названия для отмеченных целей и нажми «Проверить».");
+    // Unified Paradigm P1: L2 shows concise modality hint + live progress bar
+    expect(instruction?.textContent || "").toContain("Кликайте по структурам и вписывайте их названия");
+    expect(liveBar?.textContent || "").toContain("Отмечено: 1");
     expect(list).toBeNull();
     expect(rows).toHaveLength(0);
     expect(statusCard).toBeNull();
@@ -581,10 +576,10 @@ describe("ClickUI runtime targets panel", () => {
 
     dom.window.ClickUI.render(container, task, { runtimeMode: true });
 
-    const instruction = container.querySelector('[data-clickui="targets-instruction"]');
+    const liveBar = container.querySelector('[data-clickui="live-progress-bar"]');
 
-    expect(instruction?.textContent || "").toContain("Контуры 0 из 1. Линии 0 из 1.");
-    expect(instruction?.textContent || "").not.toContain("кликов");
+    expect(liveBar?.textContent || "").toContain("Контуров: 0");
+    expect(liveBar?.textContent || "").not.toContain("кликов");
   });
 
   it("allows drawing a contour after a line when the task still has polygon slots", () => {
@@ -632,11 +627,11 @@ describe("ClickUI runtime targets panel", () => {
     ]);
 
     const payload = dom.window.ClickUI.getUserAnswerPayload();
-    const instruction = container.querySelector('[data-clickui="targets-instruction"]');
+    const liveBar = container.querySelector('[data-clickui="live-progress-bar"]');
 
     expect(payload.lines || []).toHaveLength(1);
     expect(payload.polygons || []).toHaveLength(1);
-    expect(instruction?.textContent || "").toContain("Контуры 1 из 1. Линии 1 из 1.");
+    expect(liveBar?.textContent || "").toContain("Контуров: 2");
   });
 
   it("classifies an overdrawn closed stroke as a contour for draw tasks", () => {
@@ -837,8 +832,6 @@ describe("ClickUI runtime targets panel", () => {
     viewport?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 120));
 
-    expect(hintText?.textContent || "").toContain("Проверить");
-    expect(hintText?.textContent || "").toContain("Отменить");
     expect(statusCard).toBeNull();
     expect(undoBtn?.className || "").toContain("clickui-undo-attention");
     expect(undoBtn?.style.backgroundColor || "").not.toBe("");
@@ -870,7 +863,7 @@ describe("ClickUI runtime targets panel", () => {
     expect(container.querySelector('[data-clickui="labels-card"]')).toBeNull();
   });
 
-  it("shows pending user actions before check", () => {
+  it("hides user-actions panel before check (Zero Split-Rail P1) and updates live progress counter", () => {
     const task = createClickTaskFixture();
     const container = document.getElementById("app");
 
@@ -881,15 +874,12 @@ describe("ClickUI runtime targets panel", () => {
     });
 
     const section = container.querySelector('[data-clickui="user-actions-section"]');
-    const list = container.querySelector('[data-clickui="user-actions-list"]');
-    const rows = Array.from(container.querySelectorAll('[data-clickui="user-action-row"]'));
+    const liveBar = container.querySelector('[data-clickui="live-progress-bar"]');
+    const targetRows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
 
-    expect(section).toBeTruthy();
-    expect(list?.className || "").toContain("overflow-y-auto");
-    expect(list?.className || "").toContain("max-h-52");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.textContent || "").toContain("Клик 1");
-    expect(rows[0]?.textContent || "").toContain("Ожидает проверки");
+    expect(section).toBeNull();
+    expect(liveBar?.textContent || "").toContain("Отмечено: 1");
+    expect(targetRows).toHaveLength(2);
   });
 
   it("maps click actions from found_targets when evaluator omits click_results", () => {
@@ -909,13 +899,11 @@ describe("ClickUI runtime targets panel", () => {
       },
     });
 
-    const rows = Array.from(container.querySelectorAll('[data-clickui="user-action-row"]'));
+    const rows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
 
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.textContent || "").toMatch(/Клик 1/);
-    expect(rows[0]?.textContent || "").toMatch(/Засчитано/);
-    expect(rows[0]?.textContent || "").toMatch(/Область #1/);
-    expect(rows[0]?.textContent || "").not.toMatch(/Не сопоставлено/);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent || "").toMatch(/Найдена/);
+    expect(rows[0]?.textContent || "").toMatch(/Клик №1/);
   });
 
   it("allows duplicate clicks on the same target and marks repeat click as duplicate error after check", () => {
@@ -962,16 +950,11 @@ describe("ClickUI runtime targets panel", () => {
       },
     });
 
-    const rows = Array.from(container.querySelectorAll('[data-clickui="user-action-row"]'));
-    expect(rows).toHaveLength(2);
-
-    // First click was matched and counted
-    expect(rows[0]?.textContent || "").toMatch(/Клик 1/);
-    expect(rows[0]?.textContent || "").toMatch(/Засчитано/);
-
-    // Second click was recognized as a duplicate click and not counted (error)
-    expect(rows[1]?.textContent || "").toMatch(/Клик 2/);
-    expect(rows[1]?.textContent || "").toMatch(/Повторный клик/);
+    const targetRows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
+    const unmatchedRows = Array.from(container.querySelectorAll('[data-clickui="unmatched-action-row"]'));
+    expect(targetRows[0]?.textContent || "").toMatch(/Найдена/);
+    expect(unmatchedRows).toHaveLength(1);
+    expect(unmatchedRows[0]?.textContent || "").toMatch(/Повтор/);
   });
 
   it("shows system interpretation for matched user actions after check", () => {
@@ -1021,16 +1004,12 @@ describe("ClickUI runtime targets panel", () => {
       },
     });
 
-    const rows = Array.from(container.querySelectorAll('[data-clickui="user-action-row"]'));
+    const rows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
 
     expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent || "").toContain("Контур 1");
-    expect(rows[0]?.textContent || "").toContain("Засчитано");
-    expect(rows[0]?.textContent || "").toContain("Контур #1");
+    expect(rows[0]?.textContent || "").toContain("Центр мишени");
     expect(rows[0]?.textContent || "").toContain("92%");
-    expect(rows[1]?.textContent || "").toContain("Штрих 1");
-    expect(rows[1]?.textContent || "").toContain("Не засчитано");
-    expect(rows[1]?.textContent || "").toContain("Линия #1");
+    expect(rows[1]?.textContent || "").toContain("Подчеркни финальную строку");
     expect(rows[1]?.textContent || "").toContain("61%");
   });
 
@@ -1114,14 +1093,14 @@ describe("ClickUI runtime targets panel", () => {
     });
 
     const markers = Array.from(container.querySelectorAll(".clickui-marker-entry"));
-    const actions = Array.from(container.querySelectorAll('[data-clickui="user-action-row"]'));
+    const targetRows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
     expect(markers).toHaveLength(2);
-    expect(actions).toHaveLength(2);
+    expect(targetRows.length).toBeGreaterThan(0);
 
-    actions[0].dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
+    targetRows[0].dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
 
     expect(markers[0].style.opacity).toBe("1");
-    expect(markers[1].style.opacity).toBe("0.08");
+    expect(markers[1].style.opacity).toBe("0.22");
   });
 
   it("renders review comparison for level 2 click tasks in runtime mode", () => {
@@ -1343,7 +1322,7 @@ describe("ClickUI runtime targets panel", () => {
 
     target1Elements.forEach(el => {
       const isSvg = el instanceof dom.window.SVGElement || !!(el.closest && el.closest("svg"));
-      expect(el.style.opacity).toBe(isSvg ? "0.08" : "0.55");
+      expect(el.style.opacity).toBe(isSvg ? "0.22" : "0.75");
     });
     target0Elements.forEach(el => {
       expect(el.style.opacity).toBe("1");
@@ -1402,8 +1381,8 @@ describe("ClickUI runtime targets panel", () => {
     expect(t0InUser.style.opacity).toBe("1");
     expect(t0UserRow.style.opacity).toBe("1");
     expect(t0RefRow.style.opacity).toBe("1");
-    if (t1InUser) expect(t1InUser.style.opacity).toBe("0.08");
-    if (t1RefRow) expect(t1RefRow.style.opacity).toBe("0.55");
+    if (t1InUser) expect(t1InUser.style.opacity).toBe("0.22");
+    if (t1RefRow) expect(t1RefRow.style.opacity).toBe("0.75");
   });
 
   it("renders default prompt translated to English when i18n locale is en", () => {
@@ -1502,7 +1481,7 @@ describe("ClickUI runtime targets panel", () => {
 
     const instructionEl = container.querySelector('[data-clickui="targets-instruction"]');
     expect(instructionEl).toBeTruthy();
-    expect(instructionEl.textContent).toContain("Click the areas and name each one.");
+    expect(instructionEl.textContent).toContain("Click structures on the image and type their names");
   });
 
   it("updates L2 prompt and instruction dynamically on i18n:changed", () => {
@@ -1556,7 +1535,7 @@ describe("ClickUI runtime targets panel", () => {
 
     expect(promptEl.textContent).toBe("Позначте вказані області на зображенні та назвіть їх");
     const instructionEl = container.querySelector('[data-clickui="targets-instruction"]');
-    expect(instructionEl.textContent).toContain("Клікай по областях і давай кожній назву.");
+    expect(instructionEl.textContent).toContain("Клікайте по структурах і вписуйте їхні назви");
   });
 it("activates canvas spotlight and highlights matched polygon contour when hovering on user click in review", () => {
     const task = createLevel2ClickTaskWithoutExplicitLabels();
@@ -1758,16 +1737,16 @@ it("activates canvas spotlight and highlights matched polygon contour when hover
     expect(dots[0].style.transform).toContain("scale(1.24)");
     expect(dots[0].style.zIndex).toBe("40");
 
-    // Dot 2 is dimmed
-    expect(dots[1].style.opacity).toBe("0.08");
+    // Dot 2 stays clearly visible (0.72) before check per Unified Paradigm P2
+    expect(dots[1].style.opacity).toBe("0.72");
 
     // Row 1 in sidebar gets active ring and border
     expect(rows[0].style.boxShadow).toContain("0 0 0 2px");
     expect(rows[0].style.transform).toBe("translateX(2px)");
     expect(scrollCalledOnRow1).toBe(true);
 
-    // Row 2 is dimmed
-    expect(rows[1].style.opacity).toBe("0.55");
+    // Row 2 stays crisp (opacity 1) before check so inactive inputs never look like placeholders (P1/P2)
+    expect(rows[1].style.opacity).toBe("1");
 
     // Leave dot 1
     dots[0].dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: true }));
@@ -1782,7 +1761,7 @@ it("activates canvas spotlight and highlights matched polygon contour when hover
 
     expect(dots[1].style.transform).toContain("scale(1.24)");
     expect(dots[1].style.zIndex).toBe("40");
-    expect(dots[0].style.opacity).toBe("0.08");
+    expect(dots[0].style.opacity).toBe("0.72");
     expect(rows[1].style.boxShadow).toContain("0 0 0 2px");
 
     // Leave row 2

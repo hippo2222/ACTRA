@@ -76,10 +76,10 @@ describe("ClickUI runtime side panels", () => {
     const sideColumn = additionalInfoPanel?.parentElement;
 
     expect(targetsPanel).toBeTruthy();
-    expect(userActionsPanel).toBeTruthy();
+    // Unified Paradigm P1 (Zero Split-Rail): user-actions-section is no longer mounted before check
+    expect(userActionsPanel).toBeNull();
     expect(additionalInfoPanel).toBeTruthy();
     expect(targetsPanel?.className || "").toContain("shrink-0");
-    expect(userActionsPanel?.className || "").toContain("shrink-0");
     expect(additionalInfoPanel?.className || "").toContain("shrink-0");
     expect(sideColumn?.className || "").not.toContain("lg:max-h-[calc(100vh-128px)]");
     expect(sideColumn?.className || "").not.toContain("lg:overflow-y-auto");

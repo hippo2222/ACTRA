@@ -3022,13 +3022,13 @@
         const isSuccess = opts.coverageBadge.success === true;
         const badgeW = Math.max(40, Math.round(covText.length * 6.5 + 12));
         const badgeH = 18;
-        const topSafeMargin = Math.max(badgeH + 18, Math.round(naturalH * 0.045));
-        const anchorX = Math.max(badgeW / 2 + 6, Math.min(naturalW - badgeW / 2 - 6, (minX + maxX) / 2));
+        const topSafeMargin = badgeH + 6;
+        const anchorX = Math.max(badgeW / 2 + 4, Math.min(naturalW - badgeW / 2 - 4, (minX + maxX) / 2));
         const preferAbove = minY >= topSafeMargin;
         const rawAnchorY = preferAbove
-          ? minY - badgeH / 2 - 6
-          : Math.min(naturalH - badgeH / 2 - 10, maxY + badgeH / 2 + 6);
-        const anchorY = Math.max(badgeH / 2 + 10, Math.min(naturalH - badgeH / 2 - 10, rawAnchorY));
+          ? minY - badgeH / 2 - 4
+          : Math.min(naturalH - badgeH / 2 - 4, maxY + badgeH / 2 + 4);
+        const anchorY = Math.max(badgeH / 2 + 4, Math.min(naturalH - badgeH / 2 - 4, rawAnchorY));
 
         const badgeG = document.createElementNS("http://www.w3.org/2000/svg", "g");
         badgeG.setAttribute("class", "clickui-coverage-badge clickui-marker-badge");
@@ -9063,6 +9063,18 @@
         const promptEl = state.targetsPanelTitleEl.querySelector('[data-clickui="targets-prompt"]');
         if (promptEl) {
           promptEl.textContent = _getPrompt(state.taskDto);
+        }
+        const modHintEl = state.targetsPanelTitleEl.querySelector('[data-clickui="targets-instruction"]');
+        if (modHintEl) {
+          const hideList = _shouldHideTargetsList(state.taskDto);
+          modHintEl.textContent = _taskRequiresDrawing(state.taskDto)
+            ? wt("clickui.hint_modality_draw", "Обведите контур структуры и впишите её название")
+            : hideList
+            ? wt("clickui.hint_modality_click_label", "Кликайте по структурам и вписывайте их названия")
+            : wt("clickui.hint_modality_click", "Кликайте по структурам на снимке в любом порядке");
+        }
+        if (typeof state._updateLiveProgressBar === "function") {
+          state._updateLiveProgressBar();
         }
       }
       if (state.targetsInstructionEl && state.taskDto) {

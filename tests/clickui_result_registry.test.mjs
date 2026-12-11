@@ -197,7 +197,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     // Target 0: found
     expect(rows[0]?.textContent).toContain("Правое легкое");
     expect(rows[0]?.textContent).toContain("Найдена");
-    expect(rows[0]?.textContent).toContain("Засчитано кликом №1");
+    expect(rows[0]?.textContent).toContain("Клик №1");
     expect(rows[0]?.getAttribute("data-has-error")).toBe("false");
 
     // Target 1: missed
@@ -332,22 +332,18 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     const btnErrors = container.querySelector('[data-clickui-filter="errors"]');
     const rows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
 
-    // Both rows visible by default
-    expect(rows[0]?.classList.contains("hidden")).toBe(false);
-    expect(rows[1]?.classList.contains("hidden")).toBe(false);
-
-    // Click "Ошибки"
-    btnErrors?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-
-    // Target 0 (success) is hidden, Target 1 (error) remains visible
+    // Error-First (P5): when errors exist, Errors filter is active by default
     expect(rows[0]?.classList.contains("hidden")).toBe(true);
     expect(rows[1]?.classList.contains("hidden")).toBe(false);
 
-    // Click "Все"
+    // Click "Все" -> both rows visible
     btnAll?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-
-    // Both rows visible again
     expect(rows[0]?.classList.contains("hidden")).toBe(false);
+    expect(rows[1]?.classList.contains("hidden")).toBe(false);
+
+    // Click "Ошибки" -> Target 0 (success) hidden, Target 1 (error) visible
+    btnErrors?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(rows[0]?.classList.contains("hidden")).toBe(true);
     expect(rows[1]?.classList.contains("hidden")).toBe(false);
   });
 
@@ -506,9 +502,9 @@ describe("ClickUI Result Registry (Stage 4)", () => {
       action_history: [{ kind: "click" }, { kind: "click" }, { kind: "click" }],
     });
 
+    // Unified Paradigm P1 (Zero Split-Rail): user-actions panel is not mounted before check
     const userActionsBefore = container.querySelector('[data-clickui="user-actions-section"]');
-    expect(userActionsBefore).toBeTruthy();
-    expect(userActionsBefore?.classList.contains("hidden")).toBe(false);
+    expect(userActionsBefore).toBeNull();
 
     dom.window.ClickUI.applyCheckFeedback({
       success: false,
@@ -521,7 +517,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     });
 
     const userActionsAfter = container.querySelector('[data-clickui="user-actions-section"]');
-    expect(userActionsAfter?.classList.contains("hidden")).toBe(true);
+    expect(userActionsAfter).toBeNull();
 
     const targetRows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
     const unmatchedRows = Array.from(container.querySelectorAll('[data-clickui="unmatched-action-row"]'));
@@ -534,7 +530,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(btnAll?.textContent).toContain("Все (4)");
     expect(btnErrors?.textContent).toContain("Ошибки (3)");
 
-    expect(unmatchedRows[0]?.textContent).toContain("Повторный клик №2");
+    expect(unmatchedRows[0]?.textContent).toContain("Повторная отметка №2");
     expect(unmatchedRows[0]?.textContent).toContain("Повтор");
     expect(unmatchedRows[1]?.textContent).toContain("Лишняя отметка №3");
     expect(unmatchedRows[1]?.textContent).toContain("Вне зоны");
@@ -1007,10 +1003,10 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     const missedBadge = targetRows[0]?.querySelector(".task-chip");
     const extraBadge = unmatchedRows[0]?.querySelector(".task-chip");
 
-    // Missed target badge syncs to --color-error fallback (#ef4444 -> rgb(239, 68, 68))
-    expect(missedBadge?.style.backgroundColor).toBe("rgb(239, 68, 68)");
-    // Extra user click badge syncs to off-target action color (--color-accent-strong fallback #d97706 -> rgb(217, 119, 6))
-    expect(extraBadge?.style.backgroundColor).toBe("rgb(217, 119, 6)");
+    // Missed target badge uses slate-blue (#3b82f6 -> rgb(59, 130, 246)) per Unified Paradigm P2
+    expect(missedBadge?.style.backgroundColor).toBe("rgb(59, 130, 246)");
+    // Extra user click badge uses semantic red (#dc2626 -> rgb(220, 38, 38)) per Unified Paradigm P2
+    expect(extraBadge?.style.backgroundColor).toBe("rgb(220, 38, 38)");
 
     // Filter switching keeps group headers visible when both groups still have errors
     const btnErrors = container.querySelector('[data-clickui-filter="errors"]');
