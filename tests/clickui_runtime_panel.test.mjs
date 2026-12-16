@@ -954,7 +954,7 @@ describe("ClickUI runtime targets panel", () => {
     const unmatchedRows = Array.from(container.querySelectorAll('[data-clickui="unmatched-action-row"]'));
     expect(targetRows[0]?.textContent || "").toMatch(/Найдена/);
     expect(unmatchedRows).toHaveLength(1);
-    expect(unmatchedRows[0]?.textContent || "").toMatch(/Повтор/);
+    expect(unmatchedRows[0]?.textContent || "").toMatch(/повтор/i);
   });
 
   it("shows system interpretation for matched user actions after check", () => {
@@ -1573,9 +1573,13 @@ it("activates canvas spotlight and highlights matched polygon contour when hover
 
     userClickMarker.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
 
-    spotlightOverlays.forEach(ov => {
-      expect(ov.style.opacity).toBe("0.38");
-    });
+    // Each split preview activates its spotlight, while the layered single viewport activates
+    // exactly ONE spotlight overlay (no double-stacking dim scrims in viewport-tab).
+    expect(userPreview.querySelector(".clickui-spotlight-overlay")?.style.opacity).toBe("0.38");
+    expect(refPreview.querySelector(".clickui-spotlight-overlay")?.style.opacity).toBe("0.38");
+    const tabOverlays = Array.from(container.querySelectorAll('[data-clickui="viewport-tab"] .clickui-spotlight-overlay'));
+    const activeTabOverlays = tabOverlays.filter((ov) => ov.style.opacity === "0.38");
+    expect(activeTabOverlays).toHaveLength(1);
 
     const cutouts = Array.from(container.querySelectorAll(".clickui-spotlight-cutouts"));
     const totalCutoutShapes = cutouts.reduce((sum, g) => sum + g.children.length, 0);

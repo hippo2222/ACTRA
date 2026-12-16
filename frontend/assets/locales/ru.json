@@ -10255,6 +10255,19 @@
     "point_word_many": "точек",
     "label_confirmed_short": "Подпись верна",
     "extra_polygon_title": "Контур №{n} (не зачтён)",
-    "extra_polygon_desc": "Покрытие эталона: {cov} (ниже порога)"
+    "extra_polygon_desc": "Покрытие эталона: {cov} (ниже порога)",
+    "layer_my_clicks": "Мои клики",
+    "layer_my_contours": "Мои контуры",
+    "unmatched_clicks_label": "Неточные клики:",
+    "unmatched_contours_label": "Неточные отметки:",
+    "unmatched_extra_label": "Лишние отметки:",
+    "chip_missed_click": "Клик {n} — мимо",
+    "chip_duplicate_click": "Клик {n} — повтор",
+    "chip_missed_polygon": "Контур {n} ({cov})",
+    "hide_my_marks": "Скрыть мои клики",
+    "show_my_marks": "Показать мои клики",
+    "hide_my_contours": "Скрыть мои контуры",
+    "show_my_contours": "Показать мои контуры",
+    "marks_hidden_hint": "Отметки скрыты · новый клик вернёт видимость"
   }
 }

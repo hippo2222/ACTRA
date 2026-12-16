@@ -10255,6 +10255,19 @@
     "point_word_many": "точок",
     "label_confirmed_short": "Підпис вірний",
     "extra_polygon_title": "Контур №{n} (не зараховано)",
-    "extra_polygon_desc": "Покриття еталона: {cov} (нижче порога)"
+    "extra_polygon_desc": "Покриття еталона: {cov} (нижче порога)",
+    "layer_my_clicks": "Мої кліки",
+    "layer_my_contours": "Мої контури",
+    "unmatched_clicks_label": "Неточні кліки:",
+    "unmatched_contours_label": "Неточні позначки:",
+    "unmatched_extra_label": "Зайві позначки:",
+    "chip_missed_click": "Клік {n} — повз",
+    "chip_duplicate_click": "Клік {n} — повтор",
+    "chip_missed_polygon": "Контур {n} ({cov})",
+    "hide_my_marks": "Сховати мої кліки",
+    "show_my_marks": "Показати мої кліки",
+    "hide_my_contours": "Сховати мої контури",
+    "show_my_contours": "Показати мої контури",
+    "marks_hidden_hint": "Позначки сховані · новий клік поверне видимість"
   }
 }

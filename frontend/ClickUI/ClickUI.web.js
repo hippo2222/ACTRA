@@ -3690,44 +3690,78 @@
         const scrollEl = state.targetsListSectionEl;
         if (!scrollEl) return;
 
-        // Find the matching card element
-        let cardEl = null;
-        const { targetIndex, actionKey } = hoverInfo;
+        // Resolve targetIndex from actionKey if not provided directly
+        const { actionKey } = hoverInfo;
+        let resolvedTargetIndex = hoverInfo.targetIndex != null ? hoverInfo.targetIndex : null;
+        if (resolvedTargetIndex == null && actionKey) {
+          const interp = _getActionInterpretation(actionKey);
+          if (interp && typeof interp.targetIndex === "number" && interp.targetIndex >= 0) {
+            resolvedTargetIndex = interp.targetIndex;
+          } else {
+            const m = String(actionKey).match(/^([a-z]+):(\d+)$/);
+            if (m) {
+              resolvedTargetIndex = _findTargetIndex(state.taskDto, m[1], parseInt(m[2], 10));
+            }
+          }
+        }
 
-        // 1. Check post-check targetRows (unified registry)
-        if (!cardEl && Array.isArray(state.targetRows) && targetIndex != null) {
-          const row = state.targetRows.find((r) => r.idx === targetIndex);
-          if (row && row.el) cardEl = row.el;
+        const isVisibleEl = (el) => {
+          if (!el || !el.isConnected) return false;
+          if (el.classList && el.classList.contains("hidden")) return false;
+          const hiddenAncestor = typeof el.closest === "function" ? el.closest(".hidden") : null;
+          if (hiddenAncestor && scrollEl.contains(hiddenAncestor)) return false;
+          return true;
+        };
+
+        // Find the matching visible card/chip element in both "Все" and "Ошибки" views
+        let cardEl = null;
+
+        // 1. Check unmatchedActionRows first when actionKey is explicitly an unmatched/miss click
+        if (actionKey && Array.isArray(state.unmatchedActionRows)) {
+          const uRow = state.unmatchedActionRows.find((r) => r.actionKey === actionKey);
+          if (uRow && isVisibleEl(uRow.el)) cardEl = uRow.el;
         }
-        // 2. Check unmatchedActionRows (extra/off-target clicks)
-        if (!cardEl && Array.isArray(state.unmatchedActionRows) && actionKey) {
-          const row = state.unmatchedActionRows.find((r) => r.actionKey === actionKey);
-          if (row && row.el) cardEl = row.el;
-        }
-        // 3. Check pre-check targetRows (sidebar targets panel)
-        if (!cardEl && Array.isArray(state.targetRows) && actionKey && targetIndex != null) {
-          const row = state.targetRows.find((r) => r.idx === targetIndex);
-          if (row && row.el) cardEl = row.el;
+        // 2. Check targetRows (post-check registry or pre-check targets panel)
+        if (!cardEl && Array.isArray(state.targetRows) && resolvedTargetIndex != null) {
+          const row = state.targetRows.find((r) => r.idx === resolvedTargetIndex);
+          if (row && isVisibleEl(row.el)) cardEl = row.el;
         }
 
         if (!cardEl) return;
 
-        // Only scroll if card is not already fully visible inside the scroll container
+        // Compute visibility & target scroll inside scrollEl using bounding rects (immune to nested wrappers)
         const containerRect = scrollEl.getBoundingClientRect();
         const cardRect = cardEl.getBoundingClientRect();
-        const isFullyVisible =
-          cardRect.top >= containerRect.top &&
-          cardRect.bottom <= containerRect.bottom;
-        if (isFullyVisible) return;
+        const hasLayoutRects = containerRect.height > 0 && cardRect.height > 0;
+        if (hasLayoutRects) {
+          const isFullyVisible =
+            cardRect.top >= containerRect.top + 4 &&
+            cardRect.bottom <= containerRect.bottom - 4;
+          if (isFullyVisible) return;
 
-        // Scroll so card is centered in the visible area — use container.scrollTo()
-        // (NOT scrollIntoView which leaks scroll to window on some browsers)
-        const cardOffsetTop = cardEl.offsetTop;
-        const cardHeight = cardEl.offsetHeight;
-        const containerHeight = scrollEl.clientHeight;
-        const targetScrollTop = Math.max(0, cardOffsetTop - (containerHeight - cardHeight) / 2);
-        scrollEl.scrollTo({ top: targetScrollTop, behavior: "smooth" });
-      }, 80);
+          const cardTopInScroll = cardRect.top - containerRect.top + scrollEl.scrollTop;
+          const targetScrollTop = Math.max(
+            0,
+            cardTopInScroll - (containerRect.height - cardRect.height) / 2
+          );
+          if (typeof scrollEl.scrollTo === "function") {
+            scrollEl.scrollTo({ top: targetScrollTop, behavior: "smooth" });
+          } else {
+            scrollEl.scrollTop = targetScrollTop;
+          }
+        } else {
+          // Fallback for headless/jsdom environments without layout boxes
+          const cardOffsetTop = cardEl.offsetTop || 0;
+          const cardHeight = cardEl.offsetHeight || 0;
+          const containerHeight = scrollEl.clientHeight || 0;
+          const targetScrollTop = Math.max(0, cardOffsetTop - (containerHeight - cardHeight) / 2);
+          if (typeof scrollEl.scrollTo === "function") {
+            scrollEl.scrollTo({ top: targetScrollTop, behavior: "smooth" });
+          } else {
+            scrollEl.scrollTop = targetScrollTop;
+          }
+        }
+      }, 65);
     }
   }
 
@@ -3916,19 +3950,27 @@
       }
     });
 
-    // Canvas Spotlight: cut out active geometry and dim background by 38%
+    // Canvas Spotlight: cut out active geometry and dim background by 38%.
+    // When multiple SVGs share the same container (e.g., svgTabRef + svgTabUser in layered single view),
+    // activate at most ONE spotlight overlay per container (collecting cutouts from all visible sibling SVGs)
+    // so the dim scrim never double-stacks.
     const searchRoot = state.reviewComparisonEl || document;
-    const spotlightOverlays = searchRoot.querySelectorAll(".clickui-spotlight-overlay");
-    spotlightOverlays.forEach(overlay => {
+    const spotlightOverlays = Array.from(searchRoot.querySelectorAll(".clickui-spotlight-overlay"));
+    const overlaysByContainer = new Map();
+    spotlightOverlays.forEach((overlay) => {
       const parentSvg = overlay.ownerSVGElement || overlay.closest("svg");
       if (!parentSvg) return;
-      const cutoutGroup = parentSvg.querySelector(".clickui-spotlight-cutouts");
-      if (!cutoutGroup) return;
+      const host = parentSvg.parentElement || parentSvg;
+      if (!overlaysByContainer.has(host)) overlaysByContainer.set(host, []);
+      overlaysByContainer.get(host).push({ overlay, parentSvg });
+    });
 
-      cutoutGroup.innerHTML = "";
-      const localMatches = Array.from(parentSvg.querySelectorAll("[data-target-index], [data-clickui-action-key]")).filter(el => _elMatches(el));
+    const appendCutoutsFromSvg = (sourceSvg, cutoutGroup) => {
+      const localMatches = Array.from(
+        sourceSvg.querySelectorAll("[data-target-index], [data-clickui-action-key]")
+      ).filter((el) => _elMatches(el));
 
-      localMatches.forEach(matchEl => {
+      localMatches.forEach((matchEl) => {
         const tag = (matchEl.tagName || "").toLowerCase();
         if (tag === "path") {
           const d = matchEl.getAttribute("d");
@@ -3975,11 +4017,30 @@
           }
         }
       });
+    };
 
-      if (cutoutGroup.children.length > 0) {
-        overlay.style.opacity = "0.38";
-      } else {
+    overlaysByContainer.forEach((entries) => {
+      // Reset all overlays in this container first
+      entries.forEach(({ overlay, parentSvg }) => {
+        const cg = parentSvg.querySelector(".clickui-spotlight-cutouts");
+        if (cg) cg.innerHTML = "";
         overlay.style.opacity = "0";
+      });
+
+      const visibleEntries = entries.filter(({ parentSvg }) => parentSvg.style.display !== "none");
+      if (!visibleEntries.length) return;
+
+      // Pick the first visible SVG as the single spotlight host for this container
+      const hostEntry = visibleEntries[0];
+      const hostCutoutGroup = hostEntry.parentSvg.querySelector(".clickui-spotlight-cutouts");
+      if (!hostCutoutGroup) return;
+
+      visibleEntries.forEach(({ parentSvg }) => {
+        appendCutoutsFromSvg(parentSvg, hostCutoutGroup);
+      });
+
+      if (hostCutoutGroup.children.length > 0) {
+        hostEntry.overlay.style.opacity = "0.38";
       }
     });
 
@@ -4450,13 +4511,14 @@
     if (!svg) return;
     _ensureSpotlightOverlay(svg, role || "user");
 
-    // 2.3 — Draw found target contours in point-click review so the student can see
-    // which region their click hit; skip in contour/draw user pane where user contours are already drawn
-    // and reference contour lives in the "Эталон" / "Наложение" panes.
+    // Draw found target contours only in split-view user pane ("Ваш ответ") when no user contours exist.
+    // In single-canvas layered mode (role === "tab-user"), reference contours live strictly on svgTabRef
+    // so toggling "Мои клики" vs "Эталон" stays cleanly isolated with zero bleed.
     const hasUserContours =
       (Array.isArray(state.polygons) && state.polygons.length > 0) ||
       (Array.isArray(state.lines) && state.lines.length > 0);
     if (
+      role !== "tab-user" &&
       !(role === "user" && hasUserContours) &&
       state.actionInterpretationActive &&
       state.foundClickTargets instanceof Set &&
@@ -4677,7 +4739,6 @@
           strokeDasharray: isBad ? "8 5" : undefined,
           targetIndex: idx,
           reviewKey: `target:${idx}`,
-          indexBadge: { label: displayIdx, fill: refPathColor, shape: "square" },
         });
       } else if (shape === "freehand") {
         _appendReviewPath(svg, target && target.points, {
@@ -4691,16 +4752,15 @@
           strokeOpacity: 0.92,
           targetIndex: idx,
           reviewKey: `target:${idx}`,
-          indexBadge: { label: displayIdx, fill: refPathColor },
         });
       } else if (shape === "point") {
         _appendReviewMarker(svg, target && target.point, {
           naturalW,
           naturalH,
           radius: 10,
-          fill: baseColor,
-          stroke: "#ffffff",
-          label: displayIdx,
+          fill: _withAlpha(baseColor, 0.25),
+          stroke: baseColor,
+          strokeWidth: 3,
           targetIndex: idx,
           reviewKey: `target:${idx}`,
         });
@@ -4717,7 +4777,6 @@
           strokeDasharray: inferClosed ? undefined : "10 6",
           targetIndex: idx,
           reviewKey: `target:${idx}`,
-          indexBadge: { label: displayIdx, fill: refPathColor },
         });
       } else if (target && (target.point || target.coordinates || target.x != null)) {
         const pt = target.point || (target.x != null ? [target.x, target.y] : null);
@@ -4726,9 +4785,9 @@
             naturalW,
             naturalH,
             radius: 10,
-            fill: baseColor,
-            stroke: "#ffffff",
-            label: displayIdx,
+            fill: _withAlpha(baseColor, 0.25),
+            stroke: baseColor,
+            strokeWidth: 3,
             targetIndex: idx,
             reviewKey: `target:${idx}`,
           });
@@ -4857,25 +4916,26 @@
     if (refs.extraText && refs.extraActionsCount > 0) {
       refs.extraText.textContent = wt("clickui.inspector_stats_extra", "Лишних отметок: {extra}").replace("{extra}", refs.extraActionsCount);
     }
+    if (refs.toggleUserBtn && refs.toggleUserLabel) {
+      const userLbl = _requiresDrawing()
+        ? wt("clickui.layer_my_contours", "Мои контуры")
+        : wt("clickui.layer_my_clicks", "Мои клики");
+      refs.toggleUserLabel.textContent = userLbl;
+      refs.toggleUserBtn.title = userLbl;
+    }
+    if (refs.toggleRefBtn && refs.toggleRefLabel) {
+      const refLbl = wt("clickui.tab_reference", "Эталон");
+      refs.toggleRefLabel.textContent = refLbl;
+      refs.toggleRefBtn.title = refLbl;
+    }
     if (refs.sideBtn) refs.sideBtn.title = wt("clickui.mode_sbs", "2 снимка");
     if (refs.sideLabel) refs.sideLabel.textContent = wt("clickui.mode_sbs", "2 снимка");
-    if (refs.tabsLabel) refs.tabsLabel.textContent = wt("clickui.mode_tabs", "Вкладками");
-    if (refs.tabBtnUser) refs.tabBtnUser.title = wt("clickui.tab_user", "Ваш ответ");
-    if (refs.tabBtnUserText) refs.tabBtnUserText.textContent = wt("clickui.tab_user", "Ваш ответ");
-    if (refs.tabBtnRef) refs.tabBtnRef.title = wt("clickui.tab_reference", "Эталон");
-    if (refs.tabBtnRefText) refs.tabBtnRefText.textContent = wt("clickui.tab_reference", "Эталон");
-    if (refs.tabBtnOverlay) refs.tabBtnOverlay.title = wt("clickui.tab_overlay", "Наложение");
-    if (refs.tabBtnOverlayText) refs.tabBtnOverlayText.textContent = wt("clickui.tab_overlay", "Наложение");
     if (refs.resetLabel) refs.resetLabel.textContent = wt("clickui.reset_view", "Подогнать масштаб");
     if (refs.resetViewBtn) refs.resetViewBtn.title = wt("clickui.reset_view", "Подогнать масштаб");
-    if (refs.tabZoomLabel) refs.tabZoomLabel.textContent = wt("clickui.open_img", "Открыть изображение");
-    if (refs.tabZoomBtn) refs.tabZoomBtn.title = wt("clickui.open_img", "Открыть изображение");
+    if (refs.tabZoomLabel) refs.tabZoomLabel.textContent = wt("clickui.fullscreen", "Развернуть на весь экран");
+    if (refs.tabZoomBtn) refs.tabZoomBtn.title = wt("clickui.fullscreen", "Развернуть на весь экран");
     if (refs.userTitle) refs.userTitle.textContent = wt("clickui.your_answer", "Ваш ответ");
     if (refs.refTitle) refs.refTitle.textContent = wt("clickui.reference", "Эталон");
-
-    if (typeof state.resultInspectorUpdater === "function") {
-      state.resultInspectorUpdater(state.globalHoveredInfo, true);
-    }
   }
 
   function _setupResultRegistryInSidebar(result) {
@@ -4916,18 +4976,18 @@
     sideColumn.classList.remove("lg:overflow-y-auto");
     sideColumn.classList.add("lg:overflow-hidden", "flex", "flex-col");
 
-    // Find or create targetsPanel
+    // Find or create targetsPanel (flex-1 min-h-0 ensures it shrinks cleanly inside sideColumn without bottom clipping)
     let targetsPanel = sideColumn.querySelector('[data-clickui="targets-panel"]');
     if (!targetsPanel) {
       targetsPanel = _createEl(
         "div",
-        "task-chip flex min-h-0 h-auto flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1 w-full max-h-full",
+        "task-chip flex flex-1 min-h-0 flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1 w-full",
         ""
       );
       targetsPanel.setAttribute("data-clickui", "targets-panel");
       sideColumn.prepend(targetsPanel);
     } else {
-      targetsPanel.className = "task-chip flex min-h-0 h-auto flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1 w-full max-h-full";
+      targetsPanel.className = "task-chip flex flex-1 min-h-0 flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-sm dark:border-border-strong dark:bg-surface-1 w-full";
     }
     targetsPanel.style.height = "";
 
@@ -5014,8 +5074,15 @@
       return false;
     });
 
-    const totalErrors = targetErrors + unmatchedActions.length;
-    const totalItems = totalTargets + unmatchedActions.length;
+    // 4A: Count errors strictly by targets (no double-counting a miss as both "missed target" and "extra error").
+    // Only fall back to unmatchedActions.length if all targets passed yet the task still failed.
+    const totalErrors =
+      targetErrors > 0
+        ? targetErrors
+        : result && result.success === false
+          ? unmatchedActions.length
+          : 0;
+    const totalItems = totalTargets;
 
     // Filter Segmented Controls (flat tinted track without nested border — Anti-Matryoshka)
     const filterWrap = _createEl(
@@ -5092,7 +5159,7 @@
     requestAnimationFrame(updateScrollMask);
     setTimeout(updateScrollMask, 60);
 
-    const list = _createEl("div", "result-registry-list flex flex-col gap-1.5 pb-1", "");
+    const list = _createEl("div", "result-registry-list flex flex-col gap-1.5 pb-3", "");
     list.setAttribute("data-clickui", "targets-list");
     listSection.appendChild(list);
 
@@ -5113,19 +5180,8 @@
     emptyPlaceholder.appendChild(emptyText);
     list.appendChild(emptyPlaceholder);
 
-    // Group headers (shown only when both target goals and extra user marks exist)
-    const targetsGroupHeader =
-      targets.length > 0 && unmatchedActions.length > 0
-        ? _createEl(
-            "div",
-            "text-xs leading-4 font-semibold text-text-secondary px-1 pt-0.5",
-            wt("clickui.registry_group_targets", "Цели задания (Эталон)")
-          )
-        : null;
-    if (targetsGroupHeader) {
-      targetsGroupHeader.setAttribute("data-clickui", "registry-group-targets");
-      list.appendChild(targetsGroupHeader);
-    }
+    // 4A: No separate "Цели задания (Эталон)" group header needed since misses live in compact strip below
+    const targetsGroupHeader = null;
 
     const hasUnmatchedActions = unmatchedActions.length > 0;
     const hasSurplusActions = allActions.length > targets.length;
@@ -5370,20 +5426,28 @@
       const rowTop = _createEl("div", "flex flex-nowrap items-center justify-between gap-2", "");
       const rowLeft = _createEl("div", "flex items-center gap-2 min-w-0 flex-1", "");
 
-      // Unified Paradigm P3: rounded-square badge for Reference Targets (circles reserved for user clicks)
+      // 3A-1: Status-icon rounded-square badge for Reference Targets (matches clean contours without numbers on canvas)
       const badge = _createEl(
         "div",
         "task-chip flex size-6 shrink-0 items-center justify-center rounded-md border text-xs font-bold shadow-xs",
-        String(displayIndex)
+        ""
       );
       badge.style.width = "22px";
       badge.style.height = "22px";
-      const isBadRef = !isFound;
+      const isBadRef = !isFound || isLowCoverage;
       const badgeColor = isBadRef
         ? "#3b82f6"
-        : isLabelMismatch
+        : (isLabelMismatch || hasTypo)
           ? "#d97706"
           : "#16a34a";
+      const badgeIconName = isBadRef
+        ? "close"
+        : isLabelMismatch
+          ? "edit_note"
+          : hasTypo
+            ? "spellcheck"
+            : "check";
+      badge.appendChild(_createEl("span", "material-symbols-outlined text-[15px] leading-none", badgeIconName));
       badge.style.backgroundColor = badgeColor;
       badge.style.color = _getThemeColor("--color-text-on-dark", "#ffffff");
       badge.style.borderColor = _withAlpha(badgeColor, 0.4);
@@ -5599,93 +5663,30 @@
       state.targetRows.push({ idx, el: item, badge, icon: null, dot: null, statusPill });
     });
 
-    // 4. Prepend Unmatched / Extra User Actions (Error-First: user sees their own misses & failed 0% outlines immediately!)
+    // 4A. Append Compact Diagnostic Strip for Unmatched / Duplicate Actions (outside target error count)
     state.unmatchedActionRows = [];
-    const extraGroupHeader =
-      unmatchedActions.length > 0
-        ? _createEl(
-            "div",
-            "text-xs leading-4 font-semibold text-text-secondary px-1 pt-0.5",
-            useMissedActionWording
-              ? wt("clickui.group_missed_actions", "Неточные отметки (Ваш ответ)")
-              : wt("clickui.registry_group_extra", "Лишние отметки (Ваш ответ)")
-          )
-        : null;
-    const extraFragment = document.createDocumentFragment();
-    if (extraGroupHeader) {
-      extraGroupHeader.setAttribute("data-clickui", "registry-group-extra");
-      extraFragment.appendChild(extraGroupHeader);
-    }
+    let missStrip = null;
     if (unmatchedActions.length > 0) {
+      missStrip = _createEl(
+        "div",
+        "mt-1 rounded-xl border border-border-subtle bg-bg-secondary/70 dark:bg-surface-2 px-2.5 py-2 flex flex-wrap items-center gap-1.5 text-xs text-text-secondary",
+        ""
+      );
+      missStrip.setAttribute("data-clickui", "unmatched-actions-strip");
+
+      const stripLabelText = _requiresDrawing()
+        ? wt("clickui.unmatched_contours_label", "Неточные отметки:")
+        : useMissedActionWording
+          ? wt("clickui.unmatched_clicks_label", "Неточные клики:")
+          : wt("clickui.unmatched_extra_label", "Лишние отметки:");
+      const stripLabel = _createEl("span", "font-medium shrink-0", stripLabelText);
+      missStrip.appendChild(stripLabel);
+
       unmatchedActions.forEach((action) => {
         const interp = _getActionInterpretation(action.key);
         const isDuplicate = interp && interp.duplicate === true;
         const targetIdx = interp && typeof interp.targetIndex === "number" ? interp.targetIndex : null;
 
-        const item = _createEl(
-          "div",
-          "result-registry-item task-chip flex flex-col gap-1 rounded-xl bg-red-50/80 px-2.5 py-2 ring-2 ring-transparent transition-colors duration-150 dark:bg-red-950/25",
-          ""
-        );
-        item.setAttribute("data-clickui", "unmatched-action-row");
-        item.setAttribute("data-clickui-action-key", action.key);
-        item.setAttribute("data-clickui-panel-row", "action");
-        item.setAttribute("data-has-error", "true");
-        if (targetIdx !== null) {
-          item.setAttribute("data-target-index", String(targetIdx));
-        }
-
-        // Top row: Circular User Badge + Title + Status Pill
-        const rowTop = _createEl("div", "flex flex-nowrap items-center justify-between gap-2", "");
-        const rowLeft = _createEl("div", "flex items-center gap-2 min-w-0 flex-1", "");
-
-        const actionColor = isDuplicate ? "#d97706" : "#dc2626";
-        const badge = _createEl(
-          "div",
-          "task-chip flex size-6 shrink-0 items-center justify-center rounded-full border text-xs leading-4 font-bold shadow-xs",
-          String(action.index + 1)
-        );
-        badge.style.width = "22px";
-        badge.style.height = "22px";
-        badge.style.backgroundColor = actionColor;
-        badge.style.color = _getThemeColor("--color-text-on-dark", "#ffffff");
-        badge.style.borderColor = _withAlpha(actionColor, 0.45);
-        badge.style.boxShadow = `0 0 0 2px ${_withAlpha(actionColor, 0.14)}`;
-
-        const labelWrap = _createEl("div", "min-w-0 flex-1", "");
-        const actionTitleText = isDuplicate
-          ? wt("clickui.duplicate_action_title", "Повторная отметка №{n}").replace("{n}", action.index + 1)
-          : action.kind === "polygon"
-            ? wt("clickui.extra_polygon_title", "Контур №{n} (не зачтён)").replace("{n}", action.index + 1)
-            : useMissedActionWording
-              ? wt("clickui.missed_action_title", "Отметка №{n} (мимо)").replace("{n}", action.index + 1)
-              : wt("clickui.extra_action_title", "Лишняя отметка №{n}").replace("{n}", action.index + 1);
-        const titleEl = _createEl(
-          "div",
-          "text-[13px] font-semibold leading-4 text-text-main dark:text-text-on-dark break-words",
-          actionTitleText
-        );
-        labelWrap.appendChild(titleEl);
-        rowLeft.appendChild(badge);
-        rowLeft.appendChild(labelWrap);
-        rowTop.appendChild(rowLeft);
-
-        // Status Pill
-        const statusPill = _createEl("div", "shrink-0", "");
-        statusPill.setAttribute("data-clickui", "status-pill");
-        if (isDuplicate) {
-          statusPill.className = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs leading-4 font-semibold text-amber-800 dark:text-amber-300";
-          statusPill.appendChild(_createEl("span", "material-symbols-outlined text-[14px]", "replay"));
-          statusPill.appendChild(_createEl("span", "", wt("clickui.badge_duplicate", "Повтор")));
-        } else {
-          statusPill.className = "inline-flex items-center gap-1 ml-auto whitespace-nowrap shrink-0 rounded-full border border-error-light bg-error-lighter px-2 py-0.5 text-xs leading-4 font-semibold text-error-text";
-          statusPill.appendChild(_createEl("span", "material-symbols-outlined text-[14px]", "close"));
-          statusPill.appendChild(_createEl("span", "", wt("clickui.badge_out_of_bounds", "Вне зоны")));
-        }
-        rowTop.appendChild(statusPill);
-        item.appendChild(rowTop);
-
-        // Detail section (include user's entered label for L2/L3 + coverage if polygon)
         const userEnteredVal =
           action.kind === "click"
             ? state.labelsClicks && state.labelsClicks[action.index]
@@ -5693,22 +5694,47 @@
               ? state.labelsPolygons && state.labelsPolygons[action.index]
               : state.labelsLines && state.labelsLines[action.index];
         const cleanUserEntered = _normalizeReviewLabelText(userEnteredVal);
-        const detailParts = [];
+
+        let chipText = "";
+        let chipTitle = "";
         if (isDuplicate) {
-          detailParts.push(wt("clickui.duplicate_action_desc", "Цель уже была отмечена другим действием"));
+          chipText = wt("clickui.chip_duplicate_click", "Клик {n} — повтор").replace("{n}", action.index + 1);
+          chipTitle = wt("clickui.duplicate_action_desc", "Цель уже была отмечена другим действием");
         } else if (action.kind === "polygon") {
           const covStr = interp && Number.isFinite(Number(interp.coverage)) ? `${_formatPercentNumber(interp.coverage)}%` : "0%";
-          detailParts.push(wt("clickui.extra_polygon_desc", "Покрытие эталона: {cov} (ниже порога)").replace("{cov}", covStr));
+          chipText = wt("clickui.chip_missed_polygon", "Контур {n} ({cov})")
+            .replace("{n}", action.index + 1)
+            .replace("{cov}", covStr);
+          chipTitle = wt("clickui.extra_polygon_desc", "Покрытие эталона: {cov} (ниже порога)").replace("{cov}", covStr);
         } else {
-          detailParts.push(wt("clickui.extra_action_desc", "Отметка не попала ни в одну из целевых областей"));
+          chipText = wt("clickui.chip_missed_click", "Клик {n} — мимо").replace("{n}", action.index + 1);
+          chipTitle = wt("clickui.extra_action_desc", "Отметка не попала ни в одну из целевых областей");
         }
         if (_requiresLabels() && cleanUserEntered && cleanUserEntered !== "—") {
-          detailParts.push(`${wt("clickui.user_entered", "Введено:")} «${cleanUserEntered}»`);
+          chipText += ` · «${cleanUserEntered}»`;
+          chipTitle += ` · ${wt("clickui.user_entered", "Введено:")} «${cleanUserEntered}»`;
         }
-        const detailBox = _createEl("div", "pl-[30px] text-xs leading-4 text-text-secondary", detailParts.join(" · "));
-        item.appendChild(detailBox);
 
-        // Connected Hover
+        const chip = _createEl(
+          "button",
+          isDuplicate
+            ? "inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 text-xs leading-4 font-semibold text-amber-800 dark:text-amber-300 cursor-pointer transition-all"
+            : "inline-flex items-center gap-1 rounded-full border border-error-light bg-error-lighter px-2.5 py-0.5 text-xs leading-4 font-semibold text-error-text cursor-pointer transition-all",
+          ""
+        );
+        chip.type = "button";
+        chip.title = chipTitle;
+        chip.setAttribute("data-clickui", "unmatched-action-row");
+        chip.setAttribute("data-clickui-action-key", action.key);
+        chip.setAttribute("data-clickui-panel-row", "action");
+        chip.setAttribute("data-has-error", "true");
+        if (targetIdx !== null) {
+          chip.setAttribute("data-target-index", String(targetIdx));
+        }
+
+        chip.appendChild(_createEl("span", "material-symbols-outlined text-[13px] leading-none", isDuplicate ? "replay" : "close"));
+        chip.appendChild(_createEl("span", "", chipText));
+
         const onUnmatchedEnter = () => {
           _setHoveredActionKey(action.key);
           _setGlobalHover({ targetIndex: targetIdx, actionKey: action.key, source: "sidebar" });
@@ -5721,22 +5747,17 @@
             _setGlobalHover(null);
           }
         };
-        item.addEventListener("pointerenter", onUnmatchedEnter);
-        item.addEventListener("pointerleave", onUnmatchedLeave);
-        item.addEventListener("mouseenter", onUnmatchedEnter);
-        item.addEventListener("mouseleave", onUnmatchedLeave);
-        item.addEventListener("pointerdown", onUnmatchedEnter);
+        chip.addEventListener("pointerenter", onUnmatchedEnter);
+        chip.addEventListener("pointerleave", onUnmatchedLeave);
+        chip.addEventListener("mouseenter", onUnmatchedEnter);
+        chip.addEventListener("mouseleave", onUnmatchedLeave);
+        chip.addEventListener("pointerdown", onUnmatchedEnter);
 
-        extraFragment.appendChild(item);
-        state.unmatchedActionRows.push({ actionKey: action.key, el: item, targetIdx });
+        missStrip.appendChild(chip);
+        state.unmatchedActionRows.push({ actionKey: action.key, el: chip, targetIdx });
       });
-    }
-    if (extraFragment.childNodes.length > 0) {
-      if (targetsGroupHeader && targetsGroupHeader.parentNode === list) {
-        list.insertBefore(extraFragment, targetsGroupHeader);
-      } else {
-        list.insertBefore(extraFragment, list.firstChild);
-      }
+
+      list.appendChild(missStrip);
     }
 
     _refreshUserActionsPanel();
@@ -5753,24 +5774,12 @@
         btnErrors.className = inactiveClass;
         emptyPlaceholder.classList.add("hidden");
 
-        if (targetsGroupHeader) {
-          if (targets.length > 0 && unmatchedActions.length > 0) {
-            targetsGroupHeader.classList.remove("hidden");
-          } else {
-            targetsGroupHeader.classList.add("hidden");
-          }
-        }
-        if (extraGroupHeader) {
-          if (unmatchedActions.length > 0) {
-            extraGroupHeader.classList.remove("hidden");
-          } else {
-            extraGroupHeader.classList.add("hidden");
-          }
-        }
-
         state.targetRows.forEach((r) => {
           if (r.el) r.el.classList.remove("hidden");
         });
+        if (missStrip) {
+          missStrip.classList.remove("hidden");
+        }
         if (Array.isArray(state.unmatchedActionRows)) {
           state.unmatchedActionRows.forEach((r) => {
             if (r.el) r.el.classList.remove("hidden");
@@ -5807,19 +5816,11 @@
             }
           });
         }
-
-        if (targetsGroupHeader) {
-          if (visibleTargets > 0 && visibleUnmatched > 0) {
-            targetsGroupHeader.classList.remove("hidden");
-          } else {
-            targetsGroupHeader.classList.add("hidden");
-          }
-        }
-        if (extraGroupHeader) {
+        if (missStrip) {
           if (visibleUnmatched > 0) {
-            extraGroupHeader.classList.remove("hidden");
+            missStrip.classList.remove("hidden");
           } else {
-            extraGroupHeader.classList.add("hidden");
+            missStrip.classList.add("hidden");
           }
         }
 
@@ -5898,15 +5899,15 @@
     const requiredCorrect = details.required_correct != null ? Number(details.required_correct) : null;
     const thresholdMode = details.threshold_mode === true;
 
-    // Total user marks count vs found
+    // Total user marks count vs targets (only true surplus actions beyond totalTargets count as "extra")
     const userClicksCount = Array.isArray(state.clicks) ? state.clicks.length : 0;
     const userPolysCount = Array.isArray(state.polygons) ? state.polygons.length : 0;
     const userLinesCount = Array.isArray(state.lines) ? state.lines.length : 0;
     const totalUserActions = userClicksCount + userPolysCount + userLinesCount;
-    const extraActionsCount = Math.max(0, totalUserActions - foundCount);
+    const extraActionsCount = totalTargets > 0 ? Math.max(0, totalUserActions - totalTargets) : 0;
 
     // ==========================================
-    // A. Unified Result Toolbar (Left: Projection Modes; Right: Compact Metrics & Zoom)
+    // A. Unified Result Toolbar (6A Layer Toggles + Split Toggle; Right: Compact Metrics & Zoom)
     // ==========================================
     const headerBanner = _createEl(
       "div",
@@ -5918,96 +5919,64 @@
     const requiresJudgement = details.requires_user_judgement === true;
     const manualJudgement = details.manual_label_judgement;
 
-    // Unified 4-projection segmented control on the left above the preview panes (flat tinted track — Anti-Matryoshka)
+    // 6A: Independent layer toggles ("Мои клики" / "Мои контуры", "Эталон") + "2 снимка" layout toggle
     const modeSwitch = _createEl(
       "div",
-      "inline-flex items-center rounded-xl bg-bg-secondary p-1 max-w-full overflow-x-auto min-w-0 shrink-0 dark:bg-surface-2",
+      "inline-flex items-center gap-1.5 max-w-full overflow-x-auto min-w-0 shrink-0",
       ""
     );
     modeSwitch.setAttribute("data-clickui", "result-mode-switch");
-    modeSwitch.setAttribute("role", "tablist");
-    modeSwitch.setAttribute("aria-label", wt("clickui.projection_modes_aria", "Режимы отображения снимка"));
+    modeSwitch.setAttribute("role", "toolbar");
+    modeSwitch.setAttribute("aria-label", wt("clickui.projection_modes_aria", "Слои и режимы отображения снимка"));
 
-    const btnBaseClass = "inline-flex items-center justify-center px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0";
-    const activeBtnClass = `${btnBaseClass} bg-surface-1 text-text-main dark:text-text-on-dark shadow-xs`;
-    const inactiveBtnClass = `${btnBaseClass} text-text-secondary dark:text-text-muted hover:text-text-main`;
+    const toggleBaseClass = "inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer";
+    const toggleActiveClass = `${toggleBaseClass} border-border-strong bg-surface-1 text-text-main dark:text-text-on-dark shadow-xs`;
+    const toggleMutedClass = `${toggleBaseClass} border-border-subtle bg-bg-secondary text-text-secondary hover:text-text-main dark:bg-surface-2 dark:text-text-muted opacity-75`;
 
-    // 1. Side-by-Side button
-    const sideBtn = _createEl("button", activeBtnClass, "");
+    const userLayerText = _requiresDrawing()
+      ? wt("clickui.layer_my_contours", "Мои контуры")
+      : wt("clickui.layer_my_clicks", "Мои клики");
+
+    // 1. Toggle User Marks ("Мои клики" / "Мои контуры")
+    const toggleUserBtn = _createEl("button", toggleActiveClass, "");
+    toggleUserBtn.type = "button";
+    toggleUserBtn.setAttribute("aria-pressed", "true");
+    toggleUserBtn.setAttribute("data-clickui", "toggle-user-marks");
+    toggleUserBtn.title = userLayerText;
+    const toggleUserIcon = _createEl("span", "material-symbols-outlined text-[15px] leading-none text-primary", "visibility");
+    const toggleUserLabel = _createEl("span", "", userLayerText);
+    toggleUserBtn.appendChild(toggleUserIcon);
+    toggleUserBtn.appendChild(toggleUserLabel);
+
+    // 2. Toggle Reference Contours ("Эталон")
+    const toggleRefBtn = _createEl("button", toggleActiveClass, "");
+    toggleRefBtn.type = "button";
+    toggleRefBtn.setAttribute("aria-pressed", "true");
+    toggleRefBtn.setAttribute("data-clickui", "toggle-reference");
+    toggleRefBtn.title = wt("clickui.tab_reference", "Эталон");
+    const toggleRefIcon = _createEl("span", "material-symbols-outlined text-[15px] leading-none text-primary", "visibility");
+    const toggleRefLabel = _createEl("span", "", wt("clickui.tab_reference", "Эталон"));
+    toggleRefBtn.appendChild(toggleRefIcon);
+    toggleRefBtn.appendChild(toggleRefLabel);
+
+    const toolbarSep = _createEl("span", "h-4 w-px bg-border-subtle mx-0.5 shrink-0", "");
+    toolbarSep.setAttribute("aria-hidden", "true");
+
+    // 3. Split-view toggle ("2 снимка")
+    const sideBtn = _createEl("button", toggleMutedClass, "");
     sideBtn.type = "button";
-    sideBtn.setAttribute("role", "tab");
-    sideBtn.setAttribute("aria-selected", "true");
-    sideBtn.tabIndex = 0;
+    sideBtn.setAttribute("aria-pressed", "false");
     sideBtn.setAttribute("data-clickui", "mode-side-by-side");
     sideBtn.title = wt("clickui.mode_sbs", "2 снимка");
+    const sideIcon = _createEl("span", "material-symbols-outlined text-[15px] leading-none", "vertical_split");
     const sideLabel = _createEl("span", "", wt("clickui.mode_sbs", "2 снимка"));
+    sideBtn.appendChild(sideIcon);
     sideBtn.appendChild(sideLabel);
 
-    // 2. User Answer button
-    const tabBtnUser = _createEl("button", inactiveBtnClass, "");
-    tabBtnUser.type = "button";
-    tabBtnUser.setAttribute("role", "tab");
-    tabBtnUser.setAttribute("aria-selected", "false");
-    tabBtnUser.tabIndex = -1;
-    tabBtnUser.setAttribute("data-clickui", "tab-user");
-    tabBtnUser.title = wt("clickui.tab_user", "Ваш ответ");
-    const tabUserLabel = _createEl("span", "", wt("clickui.tab_user", "Ваш ответ"));
-    tabBtnUser.appendChild(tabUserLabel);
-
-    // 3. Reference button
-    const tabBtnRef = _createEl("button", inactiveBtnClass, "");
-    tabBtnRef.type = "button";
-    tabBtnRef.setAttribute("role", "tab");
-    tabBtnRef.setAttribute("aria-selected", "false");
-    tabBtnRef.tabIndex = -1;
-    tabBtnRef.setAttribute("data-clickui", "tab-reference");
-    tabBtnRef.title = wt("clickui.tab_reference", "Эталон");
-    const tabRefLabel = _createEl("span", "", wt("clickui.tab_reference", "Эталон"));
-    tabBtnRef.appendChild(tabRefLabel);
-
-    // 4. Overlay button
-    const tabBtnOverlay = _createEl("button", inactiveBtnClass, "");
-    tabBtnOverlay.type = "button";
-    tabBtnOverlay.setAttribute("role", "tab");
-    tabBtnOverlay.setAttribute("aria-selected", "false");
-    tabBtnOverlay.tabIndex = -1;
-    tabBtnOverlay.setAttribute("data-clickui", "tab-overlay");
-    tabBtnOverlay.title = wt("clickui.tab_overlay", "Наложение");
-    const tabOverlayLabel = _createEl("span", "", wt("clickui.tab_overlay", "Наложение"));
-    tabBtnOverlay.appendChild(tabOverlayLabel);
-
+    modeSwitch.appendChild(toggleUserBtn);
+    modeSwitch.appendChild(toggleRefBtn);
+    modeSwitch.appendChild(toolbarSep);
     modeSwitch.appendChild(sideBtn);
-    modeSwitch.appendChild(tabBtnUser);
-    modeSwitch.appendChild(tabBtnRef);
-    modeSwitch.appendChild(tabBtnOverlay);
-
-    // WAI-ARIA keyboard navigation for tabs
-    const projectionButtons = [sideBtn, tabBtnUser, tabBtnRef, tabBtnOverlay];
-    modeSwitch.addEventListener("keydown", (e) => {
-      let currentIndex = projectionButtons.findIndex((b) => b === document.activeElement);
-      if (currentIndex === -1) {
-        currentIndex = projectionButtons.findIndex((b) => b.getAttribute("aria-selected") === "true");
-      }
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        const nextIndex = (currentIndex + 1) % projectionButtons.length;
-        projectionButtons[nextIndex].focus();
-        projectionButtons[nextIndex].click();
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const prevIndex = (currentIndex - 1 + projectionButtons.length) % projectionButtons.length;
-        projectionButtons[prevIndex].focus();
-        projectionButtons[prevIndex].click();
-      } else if (e.key === "Home") {
-        e.preventDefault();
-        projectionButtons[0].focus();
-        projectionButtons[0].click();
-      } else if (e.key === "End") {
-        e.preventDefault();
-        projectionButtons[projectionButtons.length - 1].focus();
-        projectionButtons[projectionButtons.length - 1].click();
-      }
-    });
 
     headerBanner.appendChild(modeSwitch);
 
@@ -6205,349 +6174,9 @@
     headerBanner.appendChild(rightGroup);
     section.appendChild(headerBanner);
 
-    // ==========================================
-    // B. Contextual Second Row: Judgement Card OR Inspector Bar
-    // ==========================================
-    const allUserActionsForInspector = _collectUserActions();
-    const hasUnmatchedActionError = allUserActionsForInspector.some((action) => {
-      const interp = _getActionInterpretation(action.key);
-      if (!interp) return true;
-      if (interp.duplicate === true) return true;
-      if (interp.offTarget === true) return true;
-      if (interp.success !== true) return interp.targetIndex == null;
-      return false;
-    });
-    const isCleanSuccess = Boolean(
-      success &&
-        !requiresJudgement &&
-        extraActionsCount === 0 &&
-        foundCount >= totalTargets &&
-        !hasUnmatchedActionError &&
-        !(Array.isArray(details.off_target_clicks) && details.off_target_clicks.length > 0) &&
-        !(Array.isArray(details.duplicate_clicks) && details.duplicate_clicks.length > 0) &&
-        !(Array.isArray(details.unmatched_labels) && details.unmatched_labels.length > 0) &&
-        !(details.labels && Array.isArray(details.labels.unmatched_labels) && details.labels.unmatched_labels.length > 0) &&
-        !(Array.isArray(details.label_results) && details.label_results.some((l) => l && l.status === "unmatched"))
-    );
-
-    const inspectorBar = _createEl(
-      "div",
-      isCleanSuccess
-        ? "clickui-result-inspector flex items-center justify-between px-3.5 py-2 rounded-xl bg-success-lighter/65 dark:bg-emerald-950/30 select-none transition-colors duration-200 ease-out"
-        : "clickui-result-inspector flex items-center justify-between px-3.5 py-2 rounded-xl bg-bg-secondary dark:bg-surface-2 select-none transition-colors duration-200 ease-out",
-      ""
-    );
-    inspectorBar.classList.add("clickui-result-inspector");
-    inspectorBar.style.height = isCleanSuccess ? "34px" : "46px";
-    inspectorBar.style.minHeight = isCleanSuccess ? "34px" : "46px";
-    inspectorBar.style.boxSizing = "border-box";
-    inspectorBar.setAttribute("data-clickui", "result-inspector");
-
-    const inspectorLeft = _createEl("div", "flex items-center gap-2.5 min-w-0 flex-1", "");
-    const inspectorIcon = _createEl(
-      "span",
-      "material-symbols-outlined text-[20px] text-text-muted shrink-0 transition-colors",
-      success ? "check_circle" : "info"
-    );
-    if (success) inspectorIcon.classList.add("text-emerald-500");
-
-    const inspectorTextCol = _createEl("div", "flex flex-col min-w-0 flex-1", "");
-    const defaultIdleTitle = success
-      ? wt("clickui.inspector_idle_success_title", "Задание успешно выполнено")
-      : requiresJudgement && !state.judgementResolved
-        ? wt("clickui.inspector_idle_pending_title", "Проверка ответа")
-        : wt("clickui.inspector_idle_error_title", "Разбор ошибок выполнения");
-    const defaultIdleDesc = wt("clickui.inspector_idle_desc", "Наведите курсор на отметку на снимке или элемент списка для детального анализа");
-
-    const inspectorTitle = _createEl(
-      "div",
-      isCleanSuccess
-        ? "text-xs leading-4 font-semibold text-text-main dark:text-text-on-dark truncate transition-opacity duration-150"
-        : "text-xs leading-4 font-semibold text-text-secondary dark:text-text-muted truncate transition-opacity duration-150",
-      defaultIdleTitle
-    );
-    const inspectorDesc = _createEl(
-      "div",
-      `text-xs leading-4 text-text-main dark:text-text-on-dark truncate transition-opacity duration-150${isCleanSuccess ? " hidden" : ""}`,
-      defaultIdleDesc
-    );
-    inspectorTextCol.appendChild(inspectorTitle);
-    inspectorTextCol.appendChild(inspectorDesc);
-    inspectorLeft.appendChild(inspectorIcon);
-    inspectorLeft.appendChild(inspectorTextCol);
-    inspectorBar.appendChild(inspectorLeft);
-
-    const inspectorChip = _createEl("div", "inspector-chip shrink-0 ml-3", "");
-    inspectorBar.appendChild(inspectorChip);
-
-    // Variant A (Clean Visual Space): keep inspectorBar hidden in idle state so the left viewer
-    // stays uncluttered; verdict lives in the right sidebar "Разбор ответа" header. Reveal inspectorBar on hover.
-    inspectorBar.classList.add("hidden");
-    section.appendChild(inspectorBar);
-
-    let inspectorResetTimer = null;
-    let isMouseOverInspector = false;
-
-    inspectorBar.addEventListener("mouseenter", () => {
-      isMouseOverInspector = true;
-      if (inspectorResetTimer) {
-        clearTimeout(inspectorResetTimer);
-        inspectorResetTimer = null;
-        state._inspectorResetTimer = null;
-      }
-    });
-
-    inspectorBar.addEventListener("mouseleave", () => {
-      isMouseOverInspector = false;
-      if (!state.globalHoveredInfo) {
-        scheduleInspectorReset();
-      }
-    });
-
-    function getInspectorDelay() {
-      if (typeof window !== "undefined" && typeof window._CLICKUI_FORCE_INSPECTOR_DELAY === "number") {
-        return window._CLICKUI_FORCE_INSPECTOR_DELAY;
-      }
-      const isTestEnv =
-        (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent)) ||
-        (typeof process !== "undefined" && !!process?.env?.VITEST);
-      return isTestEnv ? 0 : 220;
-    }
-
-    function scheduleInspectorReset() {
-      if (inspectorResetTimer) {
-        clearTimeout(inspectorResetTimer);
-        inspectorResetTimer = null;
-        state._inspectorResetTimer = null;
-      }
-      const delay = getInspectorDelay();
-      if (delay <= 0) {
-        renderInspectorContent(null);
-        return;
-      }
-      inspectorResetTimer = setTimeout(() => {
-        inspectorResetTimer = null;
-        state._inspectorResetTimer = null;
-        if (!isMouseOverInspector && !state.globalHoveredInfo) {
-          renderInspectorContent(null);
-        }
-      }, delay);
-      state._inspectorResetTimer = inspectorResetTimer;
-    }
-
-    function renderInspectorContent(hoverInfo) {
-      const idleHeightCls = !hoverInfo && isCleanSuccess ? "h-[34px] min-h-[34px]" : "h-[46px] min-h-[46px]";
-      const baseInspectorCls = `clickui-result-inspector ${idleHeightCls} flex items-center justify-between px-3.5 py-2 rounded-xl select-none transition-colors duration-200 ease-out`;
-      if (!hoverInfo) {
-        // Variant A: keep idle inspector bar hidden visually, while resetting DOM state & i18n text cleanly
-        inspectorBar.className = `${baseInspectorCls} hidden`;
-        inspectorIcon.textContent = success ? "check_circle" : "info";
-        inspectorIcon.className = `material-symbols-outlined text-[20px] shrink-0 transition-colors ${success ? "text-emerald-500" : "text-text-muted"}`;
-        inspectorTitle.textContent = success
-          ? wt("clickui.inspector_idle_success_title", "Задание успешно выполнено")
-          : requiresJudgement && !state.judgementResolved
-            ? wt("clickui.inspector_idle_pending_title", "Проверка ответа")
-            : wt("clickui.inspector_idle_error_title", "Разбор ошибок выполнения");
-        inspectorDesc.textContent = wt(
-          "clickui.inspector_idle_desc",
-          "Наведите курсор на отметку на снимке или элемент списка для детального анализа"
-        );
-        inspectorChip.innerHTML = "";
-        return;
-      }
-      inspectorBar.className = `${baseInspectorCls} bg-surface-2 dark:bg-surface-2`;
-
-      inspectorBar.style.height = "46px";
-      inspectorBar.style.minHeight = "46px";
-      inspectorDesc.classList.remove("hidden");
-
-      const { targetIndex, actionKey } = hoverInfo;
-
-      // 1. Hovered on a specific user action (click:0, polygon:0, etc.)
-      if (actionKey) {
-        const action = _collectUserActions().find((a) => a.key === actionKey);
-        if (action) {
-          const interpretation = _getActionInterpretation(actionKey);
-          inspectorTitle.textContent = action.title;
-          const assignedTargetIdx = interpretation && typeof interpretation.targetIndex === "number" ? interpretation.targetIndex : null;
-          const targetLabel = assignedTargetIdx != null ? _getTargetLabelByIndex(assignedTargetIdx) : "";
-
-          // Check if L2 label mismatch
-          const labelStatus = _getLabelStatusForAction(action.kind, action.index);
-          const isLabelMismatch = labelStatus && labelStatus.status === "unmatched";
-
-          if (assignedTargetIdx != null) {
-            const color = _getTargetColor(assignedTargetIdx);
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide" style="background-color: ${_withAlpha(color, 0.15)}; color: ${color}; border: 1px solid ${_withAlpha(color, 0.3)};">${_escapeHtml(targetLabel || wt("clickui.target_fallback", "Цель") + " " + (assignedTargetIdx + 1))}</span>`;
-          } else {
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-rose-500/10 text-rose-500 border border-rose-500/25">${wt("clickui.badge_out_of_bounds", "Вне зоны")}</span>`;
-          }
-
-          if (interpretation && interpretation.duplicate) {
-            inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
-            inspectorIcon.textContent = "warning";
-            inspectorIcon.className = "material-symbols-outlined text-[20px] text-warning shrink-0 transition-colors";
-            inspectorTitle.textContent = wt("clickui.inspector_label_err_title", "Клик {n}: Место найдено, ошибка в названии").replace("{n}", action.index + 1);
-            inspectorDesc.textContent = wt("clickui.duplicate_click_detail", "Цель {ref} уже была отмечена другим кликом.").replace("{ref}", targetLabel || "");
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_duplicate", "Повтор")}</span>`;
-          } else if (interpretation && interpretation.success) {
-            const hasTypo = !!(labelStatus && labelStatus.hasTypo);
-            if (isLabelMismatch) {
-              const userLabel = _normalizeReviewLabelText(action.label || (state.labelsClicks && state.labelsClicks[action.index]));
-              const expectedLabel = labelStatus.correctLabel || targetLabel;
-              inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
-              inspectorIcon.textContent = "edit_note";
-              inspectorIcon.className = "material-symbols-outlined text-[20px] text-amber-500 shrink-0 transition-colors";
-              inspectorTitle.textContent = wt("clickui.inspector_label_err_title", "Клик {n}: Место найдено, ошибка в названии").replace("{n}", action.index + 1);
-              inspectorDesc.textContent = wt("clickui.inspector_label_err_desc", "Введено: «{user}», ожидалось: «{correct}»")
-                .replace("{user}", userLabel)
-                .replace("{correct}", expectedLabel);
-              inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_label_err", "Ошибка названия")}</span>`;
-            } else if (hasTypo) {
-              const userLabel = _normalizeReviewLabelText(labelStatus.userLabel || action.label || (state.labelsClicks && state.labelsClicks[action.index]));
-              const expectedLabel = labelStatus.canonicalLabel || labelStatus.correctLabel || targetLabel;
-              inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
-              inspectorIcon.textContent = "spellcheck";
-              inspectorIcon.className = "material-symbols-outlined text-[20px] text-amber-500 shrink-0 transition-colors";
-              inspectorTitle.textContent = wt("clickui.inspector_click_typo_title", "Клик {n}: Область «{label}» · Опечатка в названии")
-                .replace("{n}", action.index + 1)
-                .replace("{label}", targetLabel || "");
-              inspectorDesc.textContent = wt("clickui.inspector_click_typo_desc", "Введено: «{user}», правильное написание: «{correct}»")
-                .replace("{user}", userLabel)
-                .replace("{correct}", expectedLabel);
-              inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_typo", "Опечатка")}</span>`;
-            } else {
-              inspectorBar.className = `${baseInspectorCls} bg-emerald-500/10 dark:bg-emerald-500/15`;
-              inspectorIcon.textContent = "check_circle";
-              inspectorIcon.className = "material-symbols-outlined text-[20px] text-emerald-500 shrink-0 transition-colors";
-              inspectorTitle.textContent = wt("clickui.inspector_click_hit_title", "Клик {n}: Точное попадание в область «{label}»")
-                .replace("{n}", action.index + 1)
-                .replace("{label}", targetLabel || "");
-              inspectorDesc.textContent = wt("clickui.inspector_click_hit_desc", "Анатомическая область определена верно");
-            }
-          } else if (action.kind === "polygon" || action.kind === "line") {
-            const covVal = _formatPercentNumber(interpretation && interpretation.coverage) || "0";
-            const thrVal = _formatPercentNumber(interpretation && interpretation.threshold) || "75";
-            const isContourSuccess = interpretation && interpretation.success === true;
-            inspectorBar.className = isContourSuccess
-              ? `${baseInspectorCls} bg-emerald-500/10 dark:bg-emerald-500/15`
-              : `${baseInspectorCls} bg-rose-500/10 dark:bg-rose-500/15`;
-            inspectorIcon.textContent = isContourSuccess ? "check_circle" : "cancel";
-            inspectorIcon.className = "material-symbols-outlined text-[20px] " + (isContourSuccess ? "text-emerald-500" : "text-rose-500") + " shrink-0 transition-colors";
-            inspectorDesc.textContent = wt("clickui.coverage_stat", "Покрытие: {cov}% (порог: {thr}%)")
-              .replace("{cov}", covVal)
-              .replace("{thr}", thrVal);
-          } else {
-            inspectorBar.className = `${baseInspectorCls} bg-rose-500/10 dark:bg-rose-500/15`;
-            inspectorIcon.textContent = "cancel";
-            inspectorIcon.className = "material-symbols-outlined text-[20px] text-rose-500 shrink-0 transition-colors";
-            inspectorTitle.textContent = wt("clickui.inspector_click_miss_title", "Клик {n}: Вне целевой области").replace("{n}", action.index + 1);
-            inspectorDesc.textContent = wt("clickui.inspector_click_miss_desc", "В данной точке патологических или целевых структур нет");
-          }
-          return;
-        }
-      }
-
-      // 2. Hovered on a reference target (targetIndex)
-      if (targetIndex != null) {
-        const targetLabel = _getTargetLabelByIndex(targetIndex);
-        const color = _getTargetColor(targetIndex);
-        const isFound = foundTargets.has(targetIndex);
-        const labelStatus = _getLabelStatusForTarget(targetIndex);
-        const isLabelMismatch = labelStatus && labelStatus.status === "unmatched";
-        const polyResults = Array.isArray(details.polygon_results) ? details.polygon_results : [];
-        const lineResults = Array.isArray(details.line_results) ? details.line_results : [];
-        const polyRes = polyResults.find((r) => r.target_index === targetIndex);
-        const lineRes = lineResults.find((r) => r.target_index === targetIndex);
-        const contourRes = polyRes || lineRes;
-        const isLowCoverage = contourRes && contourRes.coverage < (contourRes.threshold || 75);
-
-        if (isLabelMismatch) {
-          const userLabel = _normalizeReviewLabelText(labelStatus.userLabel);
-          const expectedLabel = labelStatus.correctLabel || targetLabel;
-          inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
-          inspectorIcon.textContent = "edit_note";
-          inspectorIcon.className = "material-symbols-outlined text-[20px] text-amber-500 shrink-0 transition-colors";
-          inspectorTitle.textContent = wt("clickui.inspector_label_err_title_target", "Область «{label}»: Ошибка в названии").replace("{label}", targetLabel || "");
-          inspectorDesc.textContent = wt("clickui.inspector_label_err_desc", "Введено: «{user}», ожидалось: «{correct}»")
-            .replace("{user}", userLabel)
-            .replace("{correct}", expectedLabel);
-          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_label_err", "Ошибка названия")}</span>`;
-        } else if (contourRes && isLowCoverage) {
-          const covVal = _formatPercentNumber(contourRes.coverage);
-          const thrVal = _formatPercentNumber(contourRes.threshold || 75);
-          inspectorBar.className = `${baseInspectorCls} bg-rose-500/10 dark:bg-rose-500/15`;
-          inspectorIcon.textContent = "cancel";
-          inspectorIcon.className = "material-symbols-outlined text-[20px] text-rose-500 shrink-0 transition-colors";
-          inspectorTitle.textContent = wt("clickui.inspector_ref_missed_title", "Область «{label}» · Недостаточное покрытие").replace("{label}", targetLabel || "");
-          inspectorDesc.textContent = wt("clickui.coverage_stat", "Покрытие: {cov}% (порог: {thr}%)")
-            .replace("{cov}", covVal)
-            .replace("{thr}", thrVal);
-          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">${covVal}%</span>`;
-        } else if (isFound) {
-          const hasTypo = !!(labelStatus && labelStatus.hasTypo);
-          if (hasTypo) {
-            const userLabel = _normalizeReviewLabelText(labelStatus.userLabel);
-            const expectedLabel = labelStatus.canonicalLabel || labelStatus.correctLabel || targetLabel;
-            inspectorBar.className = `${baseInspectorCls} bg-amber-500/10 dark:bg-amber-500/15`;
-            inspectorIcon.textContent = "spellcheck";
-            inspectorIcon.className = "material-symbols-outlined text-[20px] text-amber-500 shrink-0 transition-colors";
-            inspectorTitle.textContent = wt("clickui.inspector_ref_typo_title", "Область «{label}» · Найдена с опечаткой").replace("{label}", targetLabel || "");
-            inspectorDesc.textContent = wt("clickui.inspector_click_typo_desc", "Введено: «{user}», правильное написание: «{correct}»")
-              .replace("{user}", userLabel)
-              .replace("{correct}", expectedLabel);
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">${wt("clickui.badge_typo", "Опечатка")}</span>`;
-          } else {
-            inspectorBar.className = `${baseInspectorCls} bg-emerald-500/10 dark:bg-emerald-500/15`;
-            inspectorIcon.textContent = "check_circle";
-            inspectorIcon.className = "material-symbols-outlined text-[20px] text-emerald-500 shrink-0 transition-colors";
-            inspectorTitle.textContent = wt("clickui.inspector_ref_found_title", "Область «{label}» · Найдена").replace("{label}", targetLabel || "");
-            const clickRes = clickResults.find((r) => r.target_index === targetIndex && r.click_success);
-            if (clickRes && clickRes.matched_click_idx != null) {
-              inspectorDesc.textContent = wt("clickui.inspector_ref_found_by_click", "Засчитано вашим кликом {n}").replace("{n}", clickRes.matched_click_idx + 1);
-            } else if (contourRes) {
-              inspectorDesc.textContent = wt("clickui.coverage_stat", "Покрытие: {cov}% (порог: {thr}%)")
-                .replace("{cov}", _formatPercentNumber(contourRes.coverage))
-                .replace("{thr}", _formatPercentNumber(contourRes.threshold || 75));
-            } else {
-              inspectorDesc.textContent = wt("clickui.inspector_ref_found_desc", "Целевая анатомическая область обнаружена");
-            }
-            inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">${wt("clickui.badge_passed", "Зачтено")}</span>`;
-          }
-        } else {
-          inspectorBar.className = `${baseInspectorCls} bg-rose-500/10 dark:bg-rose-500/15`;
-          inspectorIcon.textContent = "cancel";
-          inspectorIcon.className = "material-symbols-outlined text-[20px] text-rose-500 shrink-0 transition-colors";
-          inspectorTitle.textContent = wt("clickui.inspector_ref_missed_title", "Область «{label}» · Пропущена").replace("{label}", targetLabel || "");
-          inspectorDesc.textContent = wt("clickui.inspector_ref_missed_desc", "Отметка в данной анатомической зоне не была поставлена");
-          inspectorChip.innerHTML = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">${wt("clickui.badge_missed", "Пропущено")}</span>`;
-        }
-      }
-    }
-
-    function updateInspector(hoverInfo, forceImmediate = false) {
-      if (hoverInfo) {
-        if (inspectorResetTimer) {
-          clearTimeout(inspectorResetTimer);
-          inspectorResetTimer = null;
-          state._inspectorResetTimer = null;
-        }
-        renderInspectorContent(hoverInfo);
-      } else {
-        if (forceImmediate) {
-          if (inspectorResetTimer) {
-            clearTimeout(inspectorResetTimer);
-            inspectorResetTimer = null;
-            state._inspectorResetTimer = null;
-          }
-          renderInspectorContent(null);
-        } else {
-          scheduleInspectorReset();
-        }
-      }
-    }
-
-    state.resultInspectorUpdater = updateInspector;
+    // Variant 1B: No floating/in-flow inspector bar above the workspace (zero CLS, zero image occlusion).
+    // Hover feedback operates via connected spotlight on the canvas + auto-scroll & highlight in the sidebar.
+    state.resultInspectorUpdater = null;
 
     // ==========================================
     // C. Comparison Containers
@@ -6596,8 +6225,8 @@
 
     const hasReviewLabels = Boolean(userLabelsBlock || refLabelsBlock);
     const sbsViewportHeight = hasReviewLabels
-      ? "clamp(172px, calc(100vh - 524px), 290px)"
-      : "clamp(240px, calc(100vh - 392px), 420px)";
+      ? "clamp(240px, calc(100vh - 420px), 460px)"
+      : "clamp(340px, calc(100vh - 270px), 620px)";
 
     const viewportUser = _createEl(
       "div",
@@ -6726,7 +6355,7 @@
       "relative overflow-hidden rounded-xl bg-surface-2 select-none cursor-grab",
       ""
     );
-    viewportTab.style.height = "clamp(280px, calc(100vh - 335px), 460px)";
+    viewportTab.style.height = "clamp(400px, calc(100vh - 236px), 680px)";
     viewportTab.setAttribute("data-clickui", "viewport-tab");
 
     const contentLayerTab = _createEl("div", "absolute left-0 top-0", "");
@@ -6779,11 +6408,12 @@
     section.appendChild(tabsContainer);
 
     // ==========================================
-    // D. Synchronized Mirror Zoom & Pan Engine
+    // D. Synchronized Mirror Zoom & Pan Engine (6A Layered Single View Default)
     // ==========================================
     const mirrorState = { zoom: 1, panX: 0, panY: 0 };
-    let currentProjectionMode = "side_by_side";
-    let userChoseDisplayMode = false;
+    let currentLayoutMode = "single"; // "single" (large overlay default) | "side_by_side"
+    let showUserLayer = state.showUserMarks !== false;
+    let showRefLayer = state.showRef !== false;
 
     function applyMirrorTransform() {
       const transformStr = `translate(${mirrorState.panX}px, ${mirrorState.panY}px) scale(${mirrorState.zoom})`;
@@ -6797,14 +6427,14 @@
     }
 
     function fitView(targetVp) {
-      const vp = targetVp || (currentProjectionMode === "side_by_side" ? viewportUser : viewportTab);
+      const vp = targetVp || (currentLayoutMode === "side_by_side" ? viewportUser : viewportTab);
       if (!vp) return;
       const rect = typeof vp.getBoundingClientRect === "function" ? vp.getBoundingClientRect() : null;
       const w = rect && rect.width > 0 ? rect.width : (vp.clientWidth || 640);
       const h = rect && rect.height > 0 ? rect.height : (vp.clientHeight || 480);
       const nw = reviewW || 640;
       const nh = reviewH || 480;
-      const pad = 24;
+      const pad = 10;
       const availW = Math.max(64, w - pad);
       const availH = Math.max(64, h - pad);
       const fitX = availW / nw;
@@ -6894,78 +6524,74 @@
       fitView();
     }
 
-    function setProjectionMode(mode) {
-      currentProjectionMode = mode;
+    function syncReviewLayersUI(refit = false) {
+      state.showUserMarks = showUserLayer;
+      state.showRef = showRefLayer;
 
-      sideBtn.className = mode === "side_by_side" ? activeBtnClass : inactiveBtnClass;
-      tabBtnUser.className = mode === "user" ? activeBtnClass : inactiveBtnClass;
-      tabBtnRef.className = mode === "ref" ? activeBtnClass : inactiveBtnClass;
-      tabBtnOverlay.className = mode === "overlay" ? activeBtnClass : inactiveBtnClass;
+      toggleUserBtn.className = showUserLayer ? toggleActiveClass : toggleMutedClass;
+      toggleUserBtn.setAttribute("aria-pressed", showUserLayer ? "true" : "false");
+      toggleUserIcon.textContent = showUserLayer ? "visibility" : "visibility_off";
+      toggleUserIcon.className = showUserLayer
+        ? "material-symbols-outlined text-[15px] leading-none text-primary"
+        : "material-symbols-outlined text-[15px] leading-none text-text-muted";
 
-      sideBtn.setAttribute("aria-selected", mode === "side_by_side" ? "true" : "false");
-      tabBtnUser.setAttribute("aria-selected", mode === "user" ? "true" : "false");
-      tabBtnRef.setAttribute("aria-selected", mode === "ref" ? "true" : "false");
-      tabBtnOverlay.setAttribute("aria-selected", mode === "overlay" ? "true" : "false");
+      toggleRefBtn.className = showRefLayer ? toggleActiveClass : toggleMutedClass;
+      toggleRefBtn.setAttribute("aria-pressed", showRefLayer ? "true" : "false");
+      toggleRefIcon.textContent = showRefLayer ? "visibility" : "visibility_off";
+      toggleRefIcon.className = showRefLayer
+        ? "material-symbols-outlined text-[15px] leading-none text-primary"
+        : "material-symbols-outlined text-[15px] leading-none text-text-muted";
 
-      sideBtn.tabIndex = mode === "side_by_side" ? 0 : -1;
-      tabBtnUser.tabIndex = mode === "user" ? 0 : -1;
-      tabBtnRef.tabIndex = mode === "ref" ? 0 : -1;
-      tabBtnOverlay.tabIndex = mode === "overlay" ? 0 : -1;
+      const isSplit = currentLayoutMode === "side_by_side";
+      sideBtn.className = isSplit ? toggleActiveClass : toggleMutedClass;
+      sideBtn.setAttribute("aria-pressed", isSplit ? "true" : "false");
+      sideIcon.className = isSplit
+        ? "material-symbols-outlined text-[15px] leading-none text-primary"
+        : "material-symbols-outlined text-[15px] leading-none text-text-secondary";
 
-      if (mode === "side_by_side") {
+      svgTabUser.style.display = showUserLayer ? "block" : "none";
+      svgTabRef.style.display = showRefLayer ? "block" : "none";
+      svgUser.style.display = showUserLayer ? "block" : "none";
+      svgRef.style.display = showRefLayer ? "block" : "none";
+
+      if (isSplit) {
         sideBySideGrid.classList.remove("hidden");
         tabsContainer.classList.add("hidden");
         tabZoomBtn.classList.add("hidden");
-        fitView(viewportUser);
+        if (refit) fitView(viewportUser);
       } else {
         sideBySideGrid.classList.add("hidden");
         tabsContainer.classList.remove("hidden");
         tabZoomBtn.classList.remove("hidden");
-
-        if (mode === "user") {
-          svgTabUser.style.display = "block";
-          svgTabRef.style.display = "none";
-          tabZoomBtn.title = wt("clickui.fullscreen_user", "Развернуть ответ на весь экран");
-          tabZoomBtn.setAttribute("aria-label", wt("clickui.fullscreen_user", "Развернуть ответ на весь экран"));
-        } else if (mode === "ref") {
-          svgTabUser.style.display = "none";
-          svgTabRef.style.display = "block";
-          tabZoomBtn.title = wt("clickui.fullscreen_ref", "Развернуть эталон на весь экран");
-          tabZoomBtn.setAttribute("aria-label", wt("clickui.fullscreen_ref", "Развернуть эталон на весь экран"));
-        } else {
-          // overlay
-          svgTabUser.style.display = "block";
-          svgTabRef.style.display = "block";
-          tabZoomBtn.title = wt("clickui.fullscreen", "Развернуть на весь экран");
-          tabZoomBtn.setAttribute("aria-label", wt("clickui.fullscreen", "Развернуть на весь экран"));
-        }
-        fitView(viewportTab);
-      }
-
-      if (!state.globalHoveredInfo && typeof state.resultInspectorUpdater === "function") {
-        state.resultInspectorUpdater(null, true);
+        const fsTitle =
+          showUserLayer && showRefLayer
+            ? wt("clickui.fullscreen", "Развернуть на весь экран")
+            : showUserLayer
+              ? wt("clickui.fullscreen_user", "Развернуть ответ на весь экран")
+              : showRefLayer
+                ? wt("clickui.fullscreen_ref", "Развернуть эталон на весь экран")
+                : wt("clickui.fullscreen", "Развернуть на весь экран");
+        tabZoomBtn.title = fsTitle;
+        tabZoomBtn.setAttribute("aria-label", fsTitle);
+        if (refit) fitView(viewportTab);
       }
     }
 
+    toggleUserBtn.addEventListener("click", () => {
+      showUserLayer = !showUserLayer;
+      syncReviewLayersUI(false);
+    });
+    toggleRefBtn.addEventListener("click", () => {
+      showRefLayer = !showRefLayer;
+      syncReviewLayersUI(false);
+    });
     sideBtn.addEventListener("click", () => {
-      userChoseDisplayMode = true;
-      setProjectionMode("side_by_side");
-    });
-    tabBtnUser.addEventListener("click", () => {
-      userChoseDisplayMode = true;
-      setProjectionMode("user");
-    });
-    tabBtnRef.addEventListener("click", () => {
-      userChoseDisplayMode = true;
-      setProjectionMode("ref");
-    });
-    tabBtnOverlay.addEventListener("click", () => {
-      userChoseDisplayMode = true;
-      setProjectionMode("overlay");
+      currentLayoutMode = currentLayoutMode === "side_by_side" ? "single" : "side_by_side";
+      syncReviewLayersUI(true);
     });
 
     function stepZoom(factor) {
-      const vp = currentProjectionMode === "side_by_side" ? viewportUser : viewportTab;
+      const vp = currentLayoutMode === "side_by_side" ? viewportUser : viewportTab;
       if (!vp) return;
       const rect = typeof vp.getBoundingClientRect === "function" ? vp.getBoundingClientRect() : null;
       const w = rect && rect.width > 0 ? rect.width : (vp.clientWidth || 640);
@@ -6993,20 +6619,20 @@
 
     tabZoomBtn.addEventListener("click", () => {
       let title = wt("clickui.tab_overlay", "Наложение");
-      if (currentProjectionMode === "user") {
+      if (showUserLayer && !showRefLayer) {
         title = wt("clickui.your_answer", "Ваш ответ");
-      } else if (currentProjectionMode === "ref") {
+      } else if (!showUserLayer && showRefLayer) {
         title = wt("clickui.reference", "Эталон");
       }
       _openAdditionalModal(imageUrl, title, {
         naturalW: reviewW,
         naturalH: reviewH,
         renderSvg: (svg) => {
-          if (currentProjectionMode === "user" || currentProjectionMode === "overlay") {
-            _renderUserReviewSvg(svg, reviewW, reviewH);
+          if (showRefLayer) {
+            _renderReferenceReviewSvg(svg, reviewW, reviewH, "modal-ref");
           }
-          if (currentProjectionMode === "ref" || currentProjectionMode === "overlay") {
-            _renderReferenceReviewSvg(svg, reviewW, reviewH);
+          if (showUserLayer) {
+            _renderUserReviewSvg(svg, reviewW, reviewH, "tab-user");
           }
         },
       });
@@ -7146,29 +6772,23 @@
       });
     }
 
-    // Apply initial display mode explicitly before ResizeObserver fires.
-    setProjectionMode("side_by_side");
+    // Apply initial 6A single-canvas layered display mode explicitly before ResizeObserver fires.
+    syncReviewLayersUI(true);
 
-    // Auto-adaptive width observer: switches to single-view overlay only on truly narrow containers.
+    // Keep zoom/fit synced on container resize; auto-collapse split view only on narrow containers.
     if (typeof ResizeObserver !== "undefined") {
       let lastObservedW = 0;
-      let isFirstObserverCall = true;
       const ro = new ResizeObserver((entries) => {
         for (const entry of entries) {
           const width = entry.contentRect.width;
           if (width <= 0) continue;
           const widthChanged = Math.abs(width - lastObservedW) > 2;
           lastObservedW = width;
-          if (!userChoseDisplayMode) {
-            if (width < 640 && currentProjectionMode === "side_by_side") {
-              setProjectionMode("overlay");
-              return;
-            } else if (width >= 640 && currentProjectionMode !== "side_by_side") {
-              setProjectionMode("side_by_side");
-              return;
-            }
+          if (width < 640 && currentLayoutMode === "side_by_side") {
+            currentLayoutMode = "single";
+            syncReviewLayersUI(true);
+            return;
           }
-          isFirstObserverCall = false;
           if (widthChanged) {
             fitView();
           }
@@ -7188,14 +6808,12 @@
       scoreVal: typeof scoreVal !== "undefined" ? scoreVal : null,
       extraText: typeof extraText !== "undefined" ? extraText : null,
       extraActionsCount,
+      toggleUserBtn,
+      toggleUserLabel,
+      toggleRefBtn,
+      toggleRefLabel,
       sideBtn,
       sideLabel,
-      tabBtnUser,
-      tabBtnUserText: tabUserLabel,
-      tabBtnRef,
-      tabBtnRefText: tabRefLabel,
-      tabBtnOverlay,
-      tabBtnOverlayText: tabOverlayLabel,
       zoomOutBtn,
       zoomInBtn,
       resetLabel,
@@ -7340,9 +6958,15 @@
       Promise.all(imgsToDecode.map((img) => img.decode().catch(() => {}))).then(() => {
         section.style.opacity = "1";
         fitView();
+        if (typeof state._updateSideColumnMaxHeight === "function") {
+          state._updateSideColumnMaxHeight();
+        }
       });
     } else {
       section.style.opacity = "1";
+    }
+    if (typeof state._updateSideColumnMaxHeight === "function") {
+      requestAnimationFrame(() => state._updateSideColumnMaxHeight());
     }
   }
 
@@ -8344,6 +7968,9 @@
     if (state.drawLayer) {
       state.drawLayer.style.display = isOn ? "" : "none";
     }
+    if (typeof state._syncPrecheckMarksToggle === "function") {
+      state._syncPrecheckMarksToggle();
+    }
   }
 
   function _clearClicks() {
@@ -9104,7 +8731,6 @@
         "@media (max-height: 760px) and (min-width: 1024px) {" +
         "  .clickui-layout-row, .clickui-main-column { min-height: 0 !important; }" +
         "  .clickui-canvas-frame, [data-clickui=\"viewport\"] { min-height: 400px !important; height: clamp(400px, calc(100vh - 216px), 520px) !important; }" +
-        "  [data-clickui=\"review-host\"] { max-height: calc(100vh - 216px) !important; overflow-y: auto !important; overflow-x: hidden !important; }" +
         "}";
       document.head.appendChild(_s);
     }
@@ -9140,7 +8766,7 @@
     );
     const sideColumn = _createEl(
       "div",
-      "flex w-full shrink-0 flex-col gap-3 lg:w-[348px] lg:min-w-[340px] lg:max-w-[348px] xl:w-[348px] xl:min-w-[340px] xl:max-w-[348px] lg:sticky lg:top-3 lg:self-start lg:h-auto lg:max-h-[calc(100vh-216px)] lg:overflow-hidden",
+      "flex w-full shrink-0 flex-col gap-3 lg:w-[348px] lg:min-w-[340px] lg:max-w-[348px] xl:w-[348px] xl:min-w-[340px] xl:max-w-[348px] lg:sticky lg:top-3 lg:self-start lg:h-auto lg:overflow-hidden",
       ""
     );
     if (typeof window !== "undefined" && window.innerWidth >= 1024) {
@@ -9456,8 +9082,56 @@
     });
     clearWrap.appendChild(clearBtn);
 
+    const visibilityGroup = _createEl(
+      "div",
+      "flex flex-col overflow-hidden rounded-2xl border border-border-strong bg-surface-1/95 shadow-md backdrop-blur-sm dark:border-border-strong dark:bg-surface-2/95",
+      ""
+    );
+    const toggleMarksBtn = _iconBtn({
+      title: wt("clickui.hide_my_marks", "Скрыть мои клики"),
+      icon: "visibility",
+      sizeClass: "text-[20px]",
+      kind: "tool",
+      onClick: () => {
+        state.showUserMarks = !(state.showUserMarks !== false);
+        _applyUserMarksVisibility();
+      },
+    });
+    toggleMarksBtn.setAttribute("data-clickui", "toolbar-toggle-marks");
+    toggleMarksBtn.setAttribute("aria-pressed", "false");
+    visibilityGroup.appendChild(toggleMarksBtn);
+
+    const marksHiddenBadge = _createEl(
+      "div",
+      "hidden pointer-events-none absolute left-16 top-3 z-30 rounded-lg border border-warning-light bg-surface-1 px-2.5 py-1 text-xs font-semibold text-warning-darker shadow-sm dark:border-warning-light dark:bg-surface-2 dark:text-warning-lighter",
+      wt("clickui.marks_hidden_hint", "Отметки скрыты · новый клик вернёт видимость")
+    );
+    marksHiddenBadge.setAttribute("data-clickui", "marks-hidden-badge");
+    wrapper.appendChild(marksHiddenBadge);
+
+    state._syncPrecheckMarksToggle = function _syncPrecheckMarksToggle() {
+      const isOn = state.showUserMarks !== false;
+      const iconEl = toggleMarksBtn.querySelector(".material-symbols-outlined");
+      if (iconEl) iconEl.textContent = isOn ? "visibility" : "visibility_off";
+      const hideTitle = _requiresDrawing()
+        ? wt("clickui.hide_my_contours", "Скрыть мои контуры")
+        : wt("clickui.hide_my_marks", "Скрыть мои клики");
+      const showTitle = _requiresDrawing()
+        ? wt("clickui.show_my_contours", "Показать мои контуры")
+        : wt("clickui.show_my_marks", "Показать мои клики");
+      toggleMarksBtn.title = isOn ? hideTitle : showTitle;
+      toggleMarksBtn.setAttribute("aria-label", isOn ? hideTitle : showTitle);
+      toggleMarksBtn.setAttribute("aria-pressed", isOn ? "false" : "true");
+      toggleMarksBtn.className = isOn
+        ? toolbarButtonIdleClass
+        : `${toolbarButtonBaseClass} bg-warning-lighter text-warning-darker dark:bg-warning-light dark:text-warning-lighter`;
+      marksHiddenBadge.classList.toggle("hidden", isOn || state.locked === true);
+    };
+    state._syncPrecheckMarksToggle();
+
     toolbar.appendChild(toolGroup);
     toolbar.appendChild(zoomGroup);
+    toolbar.appendChild(visibilityGroup);
     toolbar.appendChild(clearWrap);
 
     const difficultyLevel = _getDifficultyLevel(taskDto);
@@ -9516,6 +9190,7 @@
             "lg:self-start",
             "lg:self-stretch",
             "lg:max-h-[calc(100vh-128px)]",
+            "lg:max-h-[calc(100vh-216px)]",
             "lg:overflow-y-auto",
             "lg:overflow-hidden",
             "lg:pr-1"
@@ -9838,26 +9513,30 @@
           sideColumn.style.height = "";
           return;
         }
-        // Clear inline height first so a previously taller viewport doesn't lock
-        // mainColumn via flex stretch when the window shrinks (e.g. 800px -> 720px).
+        // Clear inline constraints first so measurements reflect natural layout.
         sideColumn.style.maxHeight = "";
         sideColumn.style.height = "";
         const rect = sideColumn.getBoundingClientRect();
         const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-        const footerEl =
-          document.getElementById("action-footer") ||
-          document.querySelector(".s2-footer-bar");
+        const s1ActionBar = document.getElementById("s1-action-bar");
+        const isS1BarFloating = Boolean(
+          s1ActionBar &&
+          !s1ActionBar.classList.contains("hidden") &&
+          !s1ActionBar.hasAttribute("data-docked") &&
+          s1ActionBar.offsetHeight > 0
+        );
+        const footerEl = isS1BarFloating
+          ? s1ActionBar
+          : (document.getElementById("action-footer") || document.querySelector(".s2-footer-bar"));
         const footerReserve =
           footerEl && footerEl.offsetHeight > 0 ? footerEl.offsetHeight + 28 : 24;
         const top = Math.max(12, rect.top);
         const avail = vh - top - footerReserve;
-        let targetH = avail;
-        if (mainColumn && mainColumn.offsetHeight > 0) {
-          targetH = Math.min(avail, mainColumn.offsetHeight);
-        }
-        const boundedHeight = Math.max(200, targetH);
+        const boundedHeight = Math.max(240, Math.floor(avail));
+        // Constrain maxHeight to viewport space above the bottom action bar without
+        // forcing fixed height or clipping against a shorter mainColumn.
         sideColumn.style.maxHeight = `${boundedHeight}px`;
-        sideColumn.style.height = `${boundedHeight}px`;
+        sideColumn.style.height = "";
       } catch (e) {
         // ignore
       }
@@ -10332,6 +10011,10 @@
                 _flashHint(wt("clickui.limit_polygons_hint", "Достигнут лимит контуров. Нарисуй штрихи (фрихенд) или нажми «Проверить». "));
                 _setLiveStatus("bad", wt("clickui.limit_polygons_status", "Лимит контуров"));
               } else {
+                if (state.showUserMarks === false) {
+                  state.showUserMarks = true;
+                  _applyUserMarksVisibility();
+                }
                 state.polygons = Array.isArray(state.polygons) ? state.polygons : [];
                 state.polygons.push({ points: pts });
                 state.labelsPolygons = Array.isArray(state.labelsPolygons) ? state.labelsPolygons : [];
@@ -10357,6 +10040,10 @@
               _setLiveStatus("bad", wt("clickui.limit_lines_status", "Лимит штрихов"));
               _flashUndoButtonAttention();
             } else {
+              if (state.showUserMarks === false) {
+                state.showUserMarks = true;
+                _applyUserMarksVisibility();
+              }
               state.lines = Array.isArray(state.lines) ? state.lines : [];
               state.lines.push({ points: pts });
               state.labelsLines = Array.isArray(state.labelsLines) ? state.labelsLines : [];
@@ -10480,6 +10167,11 @@
         _setLiveStatus("bad", wt("clickui.miss_status", "Мимо"));
       }
 
+      // Safety auto-reveal: if user hid their marks and places a new click, restore visibility immediately
+      if (state.showUserMarks === false) {
+        state.showUserMarks = true;
+        _applyUserMarksVisibility();
+      }
       state.clicks.push(click);
       const newActionKey = _getActionKey("click", state.clicks.length - 1);
       state._suppressMarkerHoverKey = newActionKey;
@@ -11259,6 +10951,7 @@
       _viewportResizeObserver: null,
       _userInteractedWithViewport: false,
       _fitViewportImage: null,
+      _syncPrecheckMarksToggle: null,
     });
 
     // Note: Window event listeners (pointermove, pointerup, pointercancel) are attached

@@ -372,32 +372,52 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(placeholder?.textContent).toContain("Ошибок не обнаружено");
   });
 
-  it("updates inspector on hover over registry target row", () => {
+  it("renders no hover inspector bar above workspace (1B) and auto-scrolls sidebar on canvas hover in both Все and Ошибки tabs", async () => {
     const task = createL1ClickTaskFixture();
     const container = document.getElementById("app");
 
     dom.window.ClickUI.render(container, task, { runtimeMode: true });
 
     dom.window.ClickUI.applyCheckFeedback({
-      success: true,
+      success: false,
       details: {
-        found_targets: [0, 1],
+        found_targets: [0],
+        click_results: [{ target_index: 0, click_success: true, matched_click_idx: 0 }],
       },
     });
 
-    const inspector = container.querySelector('[data-clickui="result-inspector"]');
+    // Variant 1B: no in-flow or floating inspector bar above the image
+    expect(container.querySelector('[data-clickui="result-inspector"]')).toBeNull();
+
+    // Auto-scroll on canvas hover in "Ошибки" tab
+    const scrollEl = container.querySelector('[data-clickui="targets-list-section"]');
+    expect(scrollEl).toBeTruthy();
+    const scrollCalls = [];
+    scrollEl.scrollTo = (opts) => scrollCalls.push(opts);
+    scrollEl.getBoundingClientRect = () => ({ top: 0, bottom: 200, left: 0, right: 320, width: 320, height: 200 });
+
     const rows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
+    rows[1].getBoundingClientRect = () => ({ top: 320, bottom: 380, left: 0, right: 320, width: 320, height: 60 });
 
-    // Hover over row 0
-    rows[0]?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
+    const tabRefSvg = container.querySelector('[data-clickui="viewport-tab"] svg');
+    const missedPath = tabRefSvg?.querySelector('path[data-target-index="1"]');
+    expect(missedPath).toBeTruthy();
+    missedPath.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
 
-    expect(inspector?.textContent).toContain("Правое легкое");
-    expect(inspector?.textContent).toContain("Найдена");
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(scrollCalls.length).toBeGreaterThanOrEqual(1);
+    expect(scrollCalls[0]?.top).toBeGreaterThan(0);
 
-    // Mouse leave
-    rows[0]?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: true }));
+    // Switch to "Все" and verify hovering target 0 also auto-scrolls when off-screen
+    const btnAll = container.querySelector('[data-clickui-filter="all"]');
+    btnAll?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    rows[0].getBoundingClientRect = () => ({ top: -120, bottom: -60, left: 0, right: 320, width: 320, height: 60 });
+    scrollEl.scrollTop = 200;
+    const foundPath = tabRefSvg?.querySelector('path[data-target-index="0"]');
+    foundPath?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
 
-    expect(inspector?.textContent).toContain("Задание успешно выполнено");
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(scrollCalls.length).toBeGreaterThanOrEqual(2);
   });
 
   it("updates all Result Workspace and Registry texts dynamically on i18n:changed", () => {
@@ -441,15 +461,16 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     activeLoc = ukLoc;
     dom.window.dispatchEvent(new dom.window.CustomEvent("i18n:changed"));
 
-    // Check Ukrainian translated strings
+    // Check Ukrainian translated strings (including 6A layer toggles)
     expect(container.querySelector('[data-clickui="targets-title"]')?.textContent).toBe("Розбір відповіді");
     expect(container.querySelector('[data-clickui="result-verdict-badge"]')?.textContent).toContain("Зараховано");
     expect(container.querySelector('[data-clickui-filter="all"]')?.textContent).toContain("Всі (2)");
     expect(container.querySelector('[data-clickui-filter="errors"]')?.textContent).toContain("Помилки (0)");
-    expect(container.querySelector('[data-clickui="result-inspector"]')?.textContent).toContain("Завдання успішно виконано");
+    expect(container.querySelector('[data-clickui="toggle-user-marks"]')?.textContent).toContain("Мої кліки");
+    expect(container.querySelector('[data-clickui="toggle-reference"]')?.textContent).toContain("Еталон");
   });
 
-  it("automatically adapts display mode between side-by-side and tabs based on container width", () => {
+  it("defaults to single large layered canvas (6A) and collapses split view on narrow containers", () => {
     let resizeCallback = null;
     dom.window.ResizeObserver = class {
       constructor(cb) {
@@ -473,21 +494,26 @@ describe("ClickUI Result Registry (Stage 4)", () => {
 
     const sbsGrid = container.querySelector('[data-clickui="result-side-by-side"]');
     const tabsContainer = container.querySelector('[data-clickui="result-tabs-container"]');
+    const sideBtn = container.querySelector('[data-clickui="mode-side-by-side"]');
 
     expect(typeof resizeCallback).toBe("function");
 
-    // Simulate narrow container width (< 680px breakpoint)
-    resizeCallback([{ contentRect: { width: 600 } }]);
+    // Default mode is single layered view (not side-by-side)
     expect(sbsGrid?.classList.contains("hidden")).toBe(true);
     expect(tabsContainer?.classList.contains("hidden")).toBe(false);
 
-    // Simulate large desktop container width (>= 680px)
-    resizeCallback([{ contentRect: { width: 1200 } }]);
+    // User manually toggles split view on desktop
+    sideBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     expect(sbsGrid?.classList.contains("hidden")).toBe(false);
     expect(tabsContainer?.classList.contains("hidden")).toBe(true);
+
+    // Narrow container (< 640px) collapses split view back to single canvas
+    resizeCallback([{ contentRect: { width: 600 } }]);
+    expect(sbsGrid?.classList.contains("hidden")).toBe(true);
+    expect(tabsContainer?.classList.contains("hidden")).toBe(false);
   });
 
-  it("unifies all targets and extra/off-target user actions in a single table, hiding separate user actions card", () => {
+  it("counts errors strictly by targets (4A) and renders unmatched/duplicate clicks in compact diagnostic strip", () => {
     const task = createL1ClickTaskFixture();
     const container = document.getElementById("app");
 
@@ -502,7 +528,6 @@ describe("ClickUI Result Registry (Stage 4)", () => {
       action_history: [{ kind: "click" }, { kind: "click" }, { kind: "click" }],
     });
 
-    // Unified Paradigm P1 (Zero Split-Rail): user-actions panel is not mounted before check
     const userActionsBefore = container.querySelector('[data-clickui="user-actions-section"]');
     expect(userActionsBefore).toBeNull();
 
@@ -520,27 +545,28 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(userActionsAfter).toBeNull();
 
     const targetRows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
-    const unmatchedRows = Array.from(container.querySelectorAll('[data-clickui="unmatched-action-row"]'));
+    const unmatchedChips = Array.from(container.querySelectorAll('[data-clickui="unmatched-action-row"]'));
+    const strip = container.querySelector('[data-clickui="unmatched-actions-strip"]');
 
     expect(targetRows).toHaveLength(2);
-    expect(unmatchedRows).toHaveLength(2);
+    expect(unmatchedChips).toHaveLength(2);
+    expect(strip).toBeTruthy();
 
+    // 4A: 2 targets total, 1 missed target -> "Все (2)" and "Ошибки (1)" (no double count!)
     const btnAll = container.querySelector('[data-clickui-filter="all"]');
     const btnErrors = container.querySelector('[data-clickui-filter="errors"]');
-    expect(btnAll?.textContent).toContain("Все (4)");
-    expect(btnErrors?.textContent).toContain("Ошибки (3)");
+    expect(btnAll?.textContent).toContain("Все (2)");
+    expect(btnErrors?.textContent).toContain("Ошибки (1)");
 
-    expect(unmatchedRows[0]?.textContent).toContain("Повторная отметка №2");
-    expect(unmatchedRows[0]?.textContent).toContain("Повтор");
-    expect(unmatchedRows[1]?.textContent).toContain("Лишняя отметка №3");
-    expect(unmatchedRows[1]?.textContent).toContain("Вне зоны");
+    expect(unmatchedChips[0]?.textContent).toContain("Клик 2 — повтор");
+    expect(unmatchedChips[1]?.textContent).toContain("Клик 3 — мимо");
 
     btnErrors?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
 
     expect(targetRows[0]?.classList.contains("hidden")).toBe(true);
     expect(targetRows[1]?.classList.contains("hidden")).toBe(false);
-    expect(unmatchedRows[0]?.classList.contains("hidden")).toBe(false);
-    expect(unmatchedRows[1]?.classList.contains("hidden")).toBe(false);
+    expect(unmatchedChips[0]?.classList.contains("hidden")).toBe(false);
+    expect(unmatchedChips[1]?.classList.contains("hidden")).toBe(false);
   });
 
   it("properly displays draw task results with polygon, line, and extra user actions in Registry and sets badRefTargets on failure", () => {
@@ -623,11 +649,11 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(targetRows[1]?.textContent).toContain("10%");
     expect(targetRows[1]?.getAttribute("data-has-error")).toBe("true");
 
-    // Unmatched actions: extra polygon and extra line
+    // Unmatched actions rendered as compact diagnostic chips (4A)
     expect(unmatchedRows[0]?.getAttribute("data-clickui-action-key")).toBe("polygon:1");
-    expect(unmatchedRows[0]?.textContent).toContain("Вне зоны");
+    expect(unmatchedRows[0]?.textContent).toContain("Контур 2");
     expect(unmatchedRows[1]?.getAttribute("data-clickui-action-key")).toBe("line:0");
-    expect(unmatchedRows[1]?.textContent).toContain("Вне зоны");
+    expect(unmatchedRows[1]?.textContent).toContain("Клик 1 — мимо");
 
     // badRefTargets should contain index 1
     const badTargets = dom.window.ClickUI.getState().badRefTargets;
@@ -645,7 +671,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(unmatchedRows[1]?.classList.contains("hidden")).toBe(false);
   });
 
-  it("renders flat 4-mode projection toolbar and allows switching between side-by-side, user, ref, and overlay", () => {
+  it("renders 6A layered toolbar (My clicks, Reference, Split view) with independent layer visibility toggles", () => {
     const task = createL1ClickTaskFixture();
     const container = document.getElementById("app");
 
@@ -662,110 +688,102 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(toolbar).toBeTruthy();
 
     const modeSwitch = container.querySelector('[data-clickui="result-mode-switch"]');
-    expect(modeSwitch?.getAttribute("role")).toBe("tablist");
+    expect(modeSwitch?.getAttribute("role")).toBe("toolbar");
 
+    const toggleUserBtn = container.querySelector('[data-clickui="toggle-user-marks"]');
+    const toggleRefBtn = container.querySelector('[data-clickui="toggle-reference"]');
     const sideBtn = container.querySelector('[data-clickui="mode-side-by-side"]');
-    const userBtn = container.querySelector('[data-clickui="tab-user"]');
-    const refBtn = container.querySelector('[data-clickui="tab-reference"]');
-    const overlayBtn = container.querySelector('[data-clickui="tab-overlay"]');
     const resetViewBtn = container.querySelector('[data-clickui="result-reset-view"]');
     const zoomBtn = container.querySelector('[data-clickui="result-zoom-btn"]');
 
+    expect(toggleUserBtn).toBeTruthy();
+    expect(toggleRefBtn).toBeTruthy();
     expect(sideBtn).toBeTruthy();
-    expect(userBtn).toBeTruthy();
-    expect(refBtn).toBeTruthy();
-    expect(overlayBtn).toBeTruthy();
     expect(resetViewBtn).toBeTruthy();
     expect(zoomBtn).toBeTruthy();
 
-    expect(sideBtn?.getAttribute("role")).toBe("tab");
-    expect(userBtn?.getAttribute("role")).toBe("tab");
-    expect(refBtn?.getAttribute("role")).toBe("tab");
-    expect(overlayBtn?.getAttribute("role")).toBe("tab");
-
     const sbsGrid = container.querySelector('[data-clickui="result-side-by-side"]');
     const tabsContainer = container.querySelector('[data-clickui="result-tabs-container"]');
+    const tabSvgs = Array.from(container.querySelectorAll('[data-clickui="viewport-tab"] svg'));
+    expect(tabSvgs).toHaveLength(2); // [0] = ref, [1] = user
 
-    // Default mode is side-by-side
-    expect(sbsGrid?.classList.contains("hidden")).toBe(false);
-    expect(tabsContainer?.classList.contains("hidden")).toBe(true);
-    expect(sideBtn?.getAttribute("aria-selected")).toBe("true");
-    expect(sideBtn?.tabIndex).toBe(0);
-    expect(userBtn?.getAttribute("aria-selected")).toBe("false");
-    expect(userBtn?.tabIndex).toBe(-1);
-
-    // Switch to User Answer
-    userBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    // Default mode: single large canvas with both layers visible
     expect(sbsGrid?.classList.contains("hidden")).toBe(true);
     expect(tabsContainer?.classList.contains("hidden")).toBe(false);
-    expect(userBtn?.getAttribute("aria-selected")).toBe("true");
-    expect(userBtn?.tabIndex).toBe(0);
-    expect(sideBtn?.getAttribute("aria-selected")).toBe("false");
-    expect(sideBtn?.tabIndex).toBe(-1);
+    expect(toggleUserBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(toggleRefBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(sideBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(tabSvgs[0].style.display).toBe("block");
+    expect(tabSvgs[1].style.display).toBe("block");
 
-    // Keyboard navigation: ArrowRight from User Answer moves to Reference
-    userBtn?.focus();
-    modeSwitch?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    expect(refBtn?.getAttribute("aria-selected")).toBe("true");
-    expect(refBtn?.tabIndex).toBe(0);
-    expect(userBtn?.getAttribute("aria-selected")).toBe("false");
+    // Hide user clicks -> only reference remains visible
+    toggleUserBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(toggleUserBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(tabSvgs[1].style.display).toBe("none");
+    expect(tabSvgs[0].style.display).toBe("block");
 
-    // Switch to Overlay
-    overlayBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-    expect(sbsGrid?.classList.contains("hidden")).toBe(true);
-    expect(tabsContainer?.classList.contains("hidden")).toBe(false);
-    expect(overlayBtn?.getAttribute("aria-selected")).toBe("true");
+    // Hide reference -> completely clean image
+    toggleRefBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(toggleRefBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(tabSvgs[0].style.display).toBe("none");
+    expect(tabSvgs[1].style.display).toBe("none");
 
-    // Switch back to side-by-side
+    // Toggle split view (2 снимка)
     sideBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(sideBtn?.getAttribute("aria-pressed")).toBe("true");
     expect(sbsGrid?.classList.contains("hidden")).toBe(false);
     expect(tabsContainer?.classList.contains("hidden")).toBe(true);
-    expect(sideBtn?.getAttribute("aria-selected")).toBe("true");
+
+    // Toggle back to single canvas
+    sideBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(sideBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(sbsGrid?.classList.contains("hidden")).toBe(true);
+    expect(tabsContainer?.classList.contains("hidden")).toBe(false);
   });
 
-  it("maintains compact 46px inspector bar height and resets icon on hover-out (no sticky error icon bug)", () => {
+  it("renders clean reference contours without target number badges (3A) and provides pre-check eye toggle with auto-reveal", () => {
     const task = createL1ClickTaskFixture();
     const container = document.getElementById("app");
 
     dom.window.ClickUI.render(container, task, { runtimeMode: true });
 
-    dom.window.ClickUI.restoreInput({
-      clicks: [{ x: 99, y: 99 }],
-      action_history: [{ kind: "click" }],
-    });
+    // Pre-check eye toggle hides markerLayer and shows hidden badge
+    const eyeBtn = container.querySelector('[data-clickui="toolbar-toggle-marks"]');
+    const hiddenBadge = container.querySelector('[data-clickui="marks-hidden-badge"]');
+    expect(eyeBtn).toBeTruthy();
+    expect(hiddenBadge?.classList.contains("hidden")).toBe(true);
 
+    eyeBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(dom.window.ClickUI.getState().showUserMarks).toBe(false);
+    expect(eyeBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(hiddenBadge?.classList.contains("hidden")).toBe(false);
+
+    // Placing a new click auto-reveals markers
+    const img = container.querySelector("img");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, value: 100 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, value: 100 });
+    img.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 });
+    const viewport = container.querySelector('[data-clickui="viewport"]');
+    viewport?.dispatchEvent(new dom.window.MouseEvent("click", { clientX: 20, clientY: 20, bubbles: true }));
+
+    expect(dom.window.ClickUI.getState().showUserMarks).toBe(true);
+    expect(hiddenBadge?.classList.contains("hidden")).toBe(true);
+
+    // After check: reference SVG has clean contours with ZERO numbered index badges
     dom.window.ClickUI.applyCheckFeedback({
-      success: true,
+      success: false,
       details: {
-        found_targets: [0, 1],
-        off_target_clicks: [0],
+        found_targets: [0],
+        click_results: [{ target_index: 0, click_success: true, matched_click_idx: 0 }],
       },
     });
 
-    const inspector = container.querySelector('[data-clickui="result-inspector"]');
-    expect(inspector).toBeTruthy();
-    expect(inspector?.style.height).toBe("46px");
-    expect(inspector?.style.minHeight).toBe("46px");
-
-    const icon = inspector?.querySelector(".material-symbols-outlined");
-    expect(icon?.textContent).toBe("check_circle");
-    expect(icon?.classList.contains("text-emerald-500")).toBe(true);
-
-    // Hover over off-target click row (error)
-    const unmatchedRow = container.querySelector('[data-clickui="unmatched-action-row"]');
-    unmatchedRow?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
-
-    expect(icon?.textContent).toBe("cancel");
-    expect(icon?.classList.contains("text-rose-500")).toBe(true);
-    expect(inspector?.className).toContain("h-[46px]");
-
-    // Hover out
-    unmatchedRow?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: true }));
-
-    // Icon MUST be restored to check_circle and NOT stuck as cancel
-    expect(icon?.textContent).toBe("check_circle");
-    expect(icon?.classList.contains("text-emerald-500")).toBe(true);
-    expect(inspector?.className).toContain("h-[46px]");
+    const tabSvgs = Array.from(container.querySelectorAll('[data-clickui="viewport-tab"] svg'));
+    const refSvg = tabSvgs[0];
+    const userSvg = tabSvgs[1];
+    expect(refSvg?.querySelectorAll(".clickui-contour-index-badge")).toHaveLength(0);
+    // Clean layer isolation: user overlay SVG must not duplicate found-target reference polygons
+    expect(userSvg?.querySelector('[data-review-key="found-target:0"]')).toBeNull();
   });
 
   it("provides unified zoom cluster and context-aware fullscreen buttons without clutter", () => {
@@ -793,10 +811,10 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(zoomInBtn).toBeTruthy();
     expect(resetViewBtn).toBeTruthy();
 
-    // 2. In SBS mode (default), toolbar fullscreen button is hidden to prevent clutter and surprise overlay
-    expect(tabZoomBtn?.classList.contains("hidden")).toBe(true);
+    // 2. In single-canvas mode (default 6A), toolbar fullscreen button is visible
+    expect(tabZoomBtn?.classList.contains("hidden")).toBe(false);
 
-    // 3. Card headers have distinct open_in_full buttons
+    // 3. Card headers have distinct open_in_full buttons for split view
     const userPreviewZoom = container.querySelector('[data-clickui="review-user-preview-zoom"]');
     const refPreviewZoom = container.querySelector('[data-clickui="review-reference-preview-zoom"]');
     expect(userPreviewZoom).toBeTruthy();
@@ -806,11 +824,10 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(userPreviewZoom?.getAttribute("aria-label")).toBe("Развернуть ответ на весь экран");
     expect(refPreviewZoom?.getAttribute("aria-label")).toBe("Развернуть эталон на весь экран");
 
-    // 4. In tabs mode, toolbar fullscreen button becomes visible
-    const userTabBtn = container.querySelector('[data-clickui="tab-user"]');
-    userTabBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-    expect(tabZoomBtn?.classList.contains("hidden")).toBe(false);
-    expect(tabZoomBtn?.getAttribute("aria-label")).toBe("Развернуть ответ на весь экран");
+    // 4. Switching to split view (2 снимка) hides toolbar fullscreen button
+    const sideBtn = container.querySelector('[data-clickui="mode-side-by-side"]');
+    sideBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(tabZoomBtn?.classList.contains("hidden")).toBe(true);
 
     // 5. Open modal and check modal zoom controls
     userPreviewZoom?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
@@ -903,75 +920,12 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(container.querySelector('[data-clickui="review-user-labels"]')).toBeNull();
     expect(container.querySelector('[data-clickui="review-reference-labels"]')).toBeNull();
 
-    // 4. Hovering on target row activates inspector with typo state
+    // 4. Hovering on target row does not render an inspector bar (1B) and highlights row cleanly
     typoRow.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
-    const inspector = container.querySelector(".clickui-result-inspector");
-    expect(inspector?.textContent).toContain("Опечатка");
-    expect(inspector?.textContent).toContain("Правое легкае");
-    expect(inspector?.textContent).toContain("Правое легкое");
+    expect(container.querySelector(".clickui-result-inspector")).toBeNull();
   });
 
-  it("eliminates inspector jitter via grace-period debounce and sticky hover retention", async () => {
-    const task = createL1ClickTaskFixture();
-    const container = document.getElementById("app");
-
-    dom.window.ClickUI.render(container, task, { runtimeMode: true });
-
-    dom.window.ClickUI.applyCheckFeedback({
-      success: true,
-      score: 100,
-      details: {
-        found_targets: [0, 1],
-      },
-    });
-
-    const inspector = container.querySelector('[data-clickui="result-inspector"]');
-    const rows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-
-    // Initial state: idle prompt
-    expect(inspector?.textContent).toContain("Задание успешно выполнено");
-
-    // Enable custom delay for testing debounce behavior
-    dom.window._CLICKUI_FORCE_INSPECTOR_DELAY = 100;
-
-    try {
-      // 1. Instant update on mouseenter (0ms)
-      rows[0].dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
-      expect(inspector?.textContent).toContain("Правое легкое");
-      expect(inspector?.textContent).toContain("Найдена");
-
-      // 2. Mouse leave row 0 into gap: inspector MUST retain row 0 details during grace period (no flash)
-      rows[0].dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: true }));
-      expect(inspector?.textContent).toContain("Правое легкое");
-      expect(inspector?.textContent).not.toContain("Задание успешно выполнено");
-
-      // 3. Move into row 1 before grace period expires (at 30ms): transitions directly to row 1
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      rows[1].dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
-      expect(inspector?.textContent).toContain("Трахея");
-      expect(inspector?.textContent).not.toContain("Правое легкое");
-      expect(inspector?.textContent).not.toContain("Задание успешно выполнено");
-
-      // 4. Mouse leave row 1: remains sticky during grace period
-      rows[1].dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: true }));
-      expect(inspector?.textContent).toContain("Трахея");
-
-      // 5. User moves cursor into inspector bar: preserves content and prevents reset
-      inspector?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      expect(inspector?.textContent).toContain("Трахея");
-
-      // 6. User exits inspector bar and leaves: after delay expires, smoothly returns to idle prompt
-      inspector?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      expect(inspector?.textContent).toContain("Задание успешно выполнено");
-    } finally {
-      delete dom.window._CLICKUI_FORCE_INSPECTOR_DELAY;
-    }
-  });
-
-  it("syncs missed target and extra mark badge colors with canvas markers and renders clear group headers", () => {
+  it("syncs missed target status-icon badge colors and renders compact unmatched diagnostic strip (4A)", () => {
     const task = createL1ClickTaskFixture();
     const container = document.getElementById("app");
 
@@ -993,26 +947,24 @@ describe("ClickUI Result Registry (Stage 4)", () => {
       },
     });
 
-    const targetGroupHeader = container.querySelector('[data-clickui="registry-group-targets"]');
-    const extraGroupHeader = container.querySelector('[data-clickui="registry-group-extra"]');
-    expect(targetGroupHeader?.textContent).toContain("Цели задания (Эталон)");
-    expect(extraGroupHeader?.textContent).toContain("Неточные отметки (Ваш ответ)");
+    const strip = container.querySelector('[data-clickui="unmatched-actions-strip"]');
+    expect(strip?.textContent).toContain("Неточные клики:");
 
     const targetRows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
     const unmatchedRows = Array.from(container.querySelectorAll('[data-clickui="unmatched-action-row"]'));
     const missedBadge = targetRows[0]?.querySelector(".task-chip");
-    const extraBadge = unmatchedRows[0]?.querySelector(".task-chip");
 
-    // Missed target badge uses slate-blue (#3b82f6 -> rgb(59, 130, 246)) per Unified Paradigm P2
+    // Missed target status-icon badge uses slate-blue (#3b82f6 -> rgb(59, 130, 246)) and close icon (3A-1)
     expect(missedBadge?.style.backgroundColor).toBe("rgb(59, 130, 246)");
-    // Extra user click badge uses semantic red (#dc2626 -> rgb(220, 38, 38)) per Unified Paradigm P2
-    expect(extraBadge?.style.backgroundColor).toBe("rgb(220, 38, 38)");
+    expect(missedBadge?.textContent).toContain("close");
+    // Compact miss chip shows "Клик 1 — мимо"
+    expect(unmatchedRows[0]?.textContent).toContain("Клик 1 — мимо");
 
-    // Filter switching keeps group headers visible when both groups still have errors
+    // Filter switching keeps miss strip visible in "Ошибки" view without inflating error count (2 targets, 0 found -> 2 errors)
     const btnErrors = container.querySelector('[data-clickui-filter="errors"]');
+    expect(btnErrors?.textContent).toContain("Ошибки (2)");
     btnErrors?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-    expect(targetGroupHeader?.classList.contains("hidden")).toBe(false);
-    expect(extraGroupHeader?.classList.contains("hidden")).toBe(false);
+    expect(strip?.classList.contains("hidden")).toBe(false);
   });
 
   it("shows explicit label match count and hides opaque percentage when L2 fails on label text", () => {
@@ -1086,10 +1038,8 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     const filterWrap = container.querySelector('[data-clickui="registry-filter-controls"]');
     expect(filterWrap?.classList.contains("hidden")).toBe(true);
 
-    const inspector = container.querySelector('[data-clickui="result-inspector"]');
-    const descEl = inspector?.querySelector(".flex-col > div:nth-child(2)");
-    expect(inspector?.style.height).toBe("34px");
-    expect(descEl?.classList.contains("hidden")).toBe(true);
+    // 1B: no inspector bar rendered above workspace
+    expect(container.querySelector('[data-clickui="result-inspector"]')).toBeNull();
 
     const userViewportSvg = container.querySelector('[data-clickui="viewport-user"] svg');
     const badge = userViewportSvg?.querySelector(".clickui-coverage-badge");
@@ -1099,6 +1049,32 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(Number(badge?.getAttribute("data-cy"))).toBeLessThan(25);
     // "Ваш ответ" must not draw duplicate dashed target overlay over user contour
     expect(userViewportSvg?.querySelector('[data-review-key="found-target:0"]')).toBeNull();
+  });
+
+  it("accounts for #s1-action-bar in side-column maxHeight without locking height to mainColumn", () => {
+    const task = createL1ClickTaskFixture();
+    const container = document.getElementById("app");
+
+    // Create a mock floating #s1-action-bar in the document
+    const actionBar = dom.window.document.createElement("div");
+    actionBar.id = "s1-action-bar";
+    Object.defineProperty(actionBar, "offsetHeight", { configurable: true, value: 60 });
+    dom.window.document.body.appendChild(actionBar);
+
+    Object.defineProperty(dom.window, "innerWidth", { configurable: true, value: 1280 });
+    Object.defineProperty(dom.window, "innerHeight", { configurable: true, value: 720 });
+
+    dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    const sideColumn = container.querySelector('[data-clickui="side-column"]');
+    sideColumn.getBoundingClientRect = () => ({ top: 80, bottom: 500, left: 850, right: 1226, width: 376, height: 420 });
+
+    const st = dom.window.ClickUI.getState();
+    st._updateSideColumnMaxHeight();
+
+    // 720 - 80 - (60 + 28) = 552px maxHeight, and height must remain empty (auto)
+    expect(sideColumn.style.maxHeight).toBe("552px");
+    expect(sideColumn.style.height).toBe("");
+    actionBar.remove();
   });
 });
 
