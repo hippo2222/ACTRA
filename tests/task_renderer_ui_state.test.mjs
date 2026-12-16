@@ -1088,6 +1088,15 @@ describe("TaskRenderer UI state", () => {
         task_data: { content: { question: "Второй шаг" } },
       });
       expect(progressBar.style.width).toBe("50%");
+
+      // Segmented progress track renders 2 read-only segments and preserves task 1 verdict ("fail")
+      const progressTrack = document.getElementById("progress-track");
+      expect(progressTrack.classList.contains("has-segments")).toBe(true);
+      const segs = Array.from(progressTrack.querySelectorAll(".s1-progress-seg"));
+      expect(segs.length).toBe(2);
+      expect(segs[0].getAttribute("data-seg-state")).toBe("fail");
+      expect(segs[1].getAttribute("data-seg-state")).toBe("current");
+      expect(segs[0].tagName).toBe("SPAN");
     } finally {
       delete window.TestUI;
       delete window.OpenAnswerUI;

@@ -28,6 +28,8 @@
         pauseInFlight: false,
         paused: false,
         skipBeforeUnloadPrompt: false,
+        progressVerdicts: {},
+        progressSegmentKey: null,
 
         // Helpers to reset state between tasks if needed
         resetForNewTask() {

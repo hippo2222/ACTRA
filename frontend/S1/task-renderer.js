@@ -780,6 +780,90 @@
         );
     }
 
+    function syncSegmentedProgressTrack(opts) {
+        const track = document.getElementById("progress-track");
+        if (!track) return;
+        const total = Number(opts && opts.total) || 0;
+        const index = Number(opts && opts.index);
+        const safeIndex = Number.isFinite(index) && index >= 0 ? Math.floor(index) : 0;
+        const checked = Boolean(opts && opts.checked);
+        const verdict = opts && (opts.verdict === "ok" || opts.verdict === "fail") ? opts.verdict : null;
+        const pendingJudgement = Boolean(opts && opts.pendingJudgement);
+        const task = (opts && opts.task) || null;
+        const isWarmup = Boolean(task && task.is_warmup);
+
+        // Fallback to standard continuous #progress-bar for single-task or ultra-long (>48) sessions
+        if (total <= 1 || total > 48) {
+            track.classList.remove("has-segments");
+            const existing = track.querySelector("#progress-segments");
+            if (existing) existing.remove();
+            return;
+        }
+
+        if (typeof SessionState !== "undefined" && SessionState) {
+            const iterKey = [
+                SessionState.sessionId || "",
+                task && task.iteration != null ? task.iteration : "",
+                task && task.part_index != null ? task.part_index : "",
+                isWarmup ? "w" : "m",
+                total
+            ].join("|");
+            if (SessionState.progressSegmentKey !== iterKey) {
+                SessionState.progressSegmentKey = iterKey;
+                SessionState.progressVerdicts = {};
+            }
+            if (!SessionState.progressVerdicts || typeof SessionState.progressVerdicts !== "object") {
+                SessionState.progressVerdicts = {};
+            }
+            if (checked && verdict) {
+                SessionState.progressVerdicts[safeIndex] = verdict;
+            }
+        }
+
+        const verdictsMap = (typeof SessionState !== "undefined" && SessionState && SessionState.progressVerdicts)
+            ? SessionState.progressVerdicts
+            : {};
+
+        track.classList.add("has-segments");
+        let segContainer = track.querySelector("#progress-segments");
+        if (!segContainer) {
+            segContainer = document.createElement("div");
+            segContainer.id = "progress-segments";
+            segContainer.className = "s1-progress-segments";
+            segContainer.setAttribute("aria-hidden", "true");
+            track.appendChild(segContainer);
+        }
+
+        const existingSegs = segContainer.children;
+        if (existingSegs.length !== total) {
+            segContainer.innerHTML = "";
+            for (let i = 0; i < total; i += 1) {
+                const seg = document.createElement("span");
+                seg.className = "s1-progress-seg";
+                seg.setAttribute("data-seg-index", String(i));
+                segContainer.appendChild(seg);
+            }
+        }
+
+        for (let i = 0; i < total; i += 1) {
+            const seg = segContainer.children[i];
+            if (!seg) continue;
+            let stateName = "upcoming";
+            if (i < safeIndex) {
+                stateName = verdictsMap[i] || (isWarmup ? "warmup" : "done");
+            } else if (i === safeIndex) {
+                if (pendingJudgement) {
+                    stateName = "pending";
+                } else if (checked && verdict) {
+                    stateName = verdict;
+                } else {
+                    stateName = isWarmup ? "warmup" : "current";
+                }
+            }
+            seg.setAttribute("data-seg-state", stateName);
+        }
+    }
+
     function showEvaluationResult(result) {
         function buildToleranceExplanation(candidate) {
             if (!candidate || typeof candidate !== "object") return "";
@@ -935,12 +1019,20 @@
                     doneBar.setAttribute("data-verdict", success ? "success" : "fail");
                 }
             }
-            if (!pendingUserJudgement && SessionState.currentTask) {
+            if (SessionState.currentTask) {
                 const idx = SessionState.currentTask.queue?.index ?? SessionState.currentTaskIndex ?? SessionState.currentTask.index ?? 0;
                 const tot = SessionState.currentTask.queue?.total ?? SessionState.totalTasks ?? SessionState.currentTask.total ?? 0;
-                if (doneBar && tot > 0) {
+                if (!pendingUserJudgement && doneBar && tot > 0) {
                     doneBar.style.width = `${Math.min(100, ((idx + 1) / tot) * 100)}%`;
                 }
+                syncSegmentedProgressTrack({
+                    task: SessionState.currentTask,
+                    total: tot,
+                    index: idx,
+                    checked: !pendingUserJudgement,
+                    verdict: pendingUserJudgement ? null : (success ? "ok" : "fail"),
+                    pendingJudgement: pendingUserJudgement
+                });
             }
         }
         if (typeof UIHelpers !== "undefined" && typeof UIHelpers.setCanGoNext === "function") {
@@ -1846,7 +1938,12 @@
                 progressLabel.classList.add("hidden");
             }
             const progressTrackEmpty = document.getElementById("progress-track");
-            if (progressTrackEmpty) progressTrackEmpty.classList.add("hidden");
+            if (progressTrackEmpty) {
+                progressTrackEmpty.classList.add("hidden");
+                progressTrackEmpty.classList.remove("has-segments");
+                const segEmpty = progressTrackEmpty.querySelector("#progress-segments");
+                if (segEmpty) segEmpty.remove();
+            }
             const progressClusterEmpty = document.querySelector(".s1-progress-cluster");
             if (progressClusterEmpty) progressClusterEmpty.setAttribute("data-single-task", "true");
             if (difficultyLabel) {
@@ -2125,6 +2222,14 @@
             progressBar.removeAttribute("data-verdict");
             progressBar.classList.toggle("is-warmup-bar", Boolean(task.is_warmup));
         }
+        syncSegmentedProgressTrack({
+            task,
+            total,
+            index,
+            checked: false,
+            verdict: null,
+            pendingJudgement: false
+        });
 
         // LTM-2B Stage / Part / Memory Warmup header chip
         const modeAnchor = document.getElementById("s1-mode-tooltip-anchor");

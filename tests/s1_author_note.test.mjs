@@ -103,7 +103,7 @@ describe("S1 AuthorNoteUI", () => {
       expect(btn.classList.contains("hidden")).toBe(true);
     });
 
-    it("shows the button with noticeable amber styling even when is_author is true and no note exists", () => {
+    it("shows the button with neutral outlined styling when is_author is true and no note exists", () => {
       const btn = document.getElementById("s1-author-note-btn");
       const badge = document.getElementById("s1-author-note-badge");
 
@@ -116,8 +116,9 @@ describe("S1 AuthorNoteUI", () => {
 
       expect(btn.classList.contains("hidden")).toBe(false);
       expect(btn.classList.contains("has-note")).toBe(false);
-      expect(btn.classList.contains("bg-amber-500/15")).toBe(true);
-      expect(btn.classList.contains("text-amber-700")).toBe(true);
+      expect(btn.classList.contains("bg-surface-1")).toBe(true);
+      expect(btn.classList.contains("text-text-secondary")).toBe(true);
+      expect(btn.classList.contains("bg-amber-500/15")).toBe(false);
       expect(badge.classList.contains("hidden")).toBe(true);
     });
 
@@ -428,7 +429,7 @@ describe("S1 AuthorNoteUI", () => {
       expect(dialogClasses).not.toContain("flex");
       expect(dialogClasses).not.toContain("flex-col");
 
-      // S1 button must use flag icon without extra text label and amber base classes
+      // S1 button must use outlined flag icon without extra text label and neutral base classes
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, "text/html");
       const btn = doc.getElementById("s1-author-note-btn");
@@ -437,7 +438,8 @@ describe("S1 AuthorNoteUI", () => {
       expect(icon).not.toBeNull();
       expect(icon.textContent.trim()).toBe("flag");
       expect(btn.textContent.trim()).toBe("flag");
-      expect(btn.className).toContain("bg-amber-500/15");
+      expect(btn.className).toContain("bg-surface-1");
+      expect(btn.className).not.toContain("bg-amber-500/15");
     });
   });
 });

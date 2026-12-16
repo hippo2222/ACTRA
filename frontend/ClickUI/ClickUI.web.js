@@ -1691,6 +1691,89 @@
     }, 1800);
   }
 
+  function _ensureScrollFadeShell(panel, listSection) {
+    if (!panel || !listSection) return { update: () => {} };
+    let shell = panel.querySelector('[data-clickui="targets-scroll-shell"]');
+    if (!shell) {
+      shell = _createEl("div", "relative flex flex-1 min-h-0 flex-col overflow-hidden", "");
+      shell.setAttribute("data-clickui", "targets-scroll-shell");
+      if (listSection.parentNode === panel) {
+        panel.insertBefore(shell, listSection);
+      } else {
+        panel.appendChild(shell);
+      }
+    }
+    if (listSection.parentNode !== shell) {
+      shell.appendChild(listSection);
+    }
+    listSection.style.maskImage = "";
+    listSection.style.webkitMaskImage = "";
+    listSection.style.scrollPaddingBlock = "48px";
+
+    let fadeTop = shell.querySelector('[data-clickui="scroll-fade-top"]');
+    if (!fadeTop) {
+      fadeTop = _createEl("div", "pointer-events-none absolute left-0 top-0 z-10", "");
+      fadeTop.setAttribute("data-clickui", "scroll-fade-top");
+      fadeTop.setAttribute("aria-hidden", "true");
+      fadeTop.style.right = "6px";
+      fadeTop.style.height = "42px";
+      fadeTop.style.opacity = "0";
+      fadeTop.style.transition = "opacity 150ms ease";
+      fadeTop.style.background =
+        "linear-gradient(to bottom, var(--color-surface-1, #ffffff) 0%, color-mix(in srgb, var(--color-surface-1, #ffffff) 84%, transparent) 44%, transparent 100%)";
+      shell.insertBefore(fadeTop, listSection);
+    }
+
+    let fadeBottom = shell.querySelector('[data-clickui="scroll-fade-bottom"]');
+    if (!fadeBottom) {
+      fadeBottom = _createEl("div", "pointer-events-none absolute left-0 bottom-0 z-10", "");
+      fadeBottom.setAttribute("data-clickui", "scroll-fade-bottom");
+      fadeBottom.setAttribute("aria-hidden", "true");
+      fadeBottom.style.right = "6px";
+      fadeBottom.style.height = "42px";
+      fadeBottom.style.opacity = "0";
+      fadeBottom.style.transition = "opacity 150ms ease";
+      fadeBottom.style.background =
+        "linear-gradient(to top, var(--color-surface-1, #ffffff) 0%, color-mix(in srgb, var(--color-surface-1, #ffffff) 84%, transparent) 44%, transparent 100%)";
+      shell.appendChild(fadeBottom);
+    }
+
+    function updateScrollFades() {
+      if (!listSection) return;
+      const canScrollUp = listSection.scrollTop > 4;
+      const canScrollDown = listSection.scrollHeight - listSection.scrollTop - listSection.clientHeight > 4;
+      fadeTop.style.opacity = canScrollUp ? "1" : "0";
+      fadeTop.setAttribute("data-visible", canScrollUp ? "true" : "false");
+      fadeBottom.style.opacity = canScrollDown ? "1" : "0";
+      fadeBottom.setAttribute("data-visible", canScrollDown ? "true" : "false");
+    }
+
+    if (shell._fadeScrollHandler && shell._fadeScrollTarget) {
+      shell._fadeScrollTarget.removeEventListener("scroll", shell._fadeScrollHandler);
+    }
+    shell._fadeScrollHandler = updateScrollFades;
+    shell._fadeScrollTarget = listSection;
+    listSection.addEventListener("scroll", updateScrollFades, { passive: true });
+
+    if (shell._fadeRO && typeof shell._fadeRO.disconnect === "function") {
+      try { shell._fadeRO.disconnect(); } catch (_) {}
+    }
+    if (typeof ResizeObserver === "function") {
+      try {
+        const ro = new ResizeObserver(updateScrollFades);
+        ro.observe(listSection);
+        const listChild = listSection.querySelector('[data-clickui="targets-list"]');
+        if (listChild) ro.observe(listChild);
+        shell._fadeRO = ro;
+      } catch (_) {}
+    }
+
+    state._updateTargetsScrollFades = updateScrollFades;
+    requestAnimationFrame(updateScrollFades);
+    setTimeout(updateScrollFades, 120);
+    return { update: updateScrollFades, shell, fadeTop, fadeBottom };
+  }
+
   function _renderTargetsPanelV2(taskDto) {
     const targets = _getTargets(taskDto);
     _clearOutlineGuidanceAttention();
@@ -1880,40 +1963,14 @@
       return panel;
     }
 
-    // List section: internal scroll container with dynamic gradient mask
+    // List section: internal scroll container with 42px theme-aware top/bottom fade scrims
     const listSection = _createEl(
       "div",
-      "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-3 py-3 lg:py-2.5 pb-8 relative",
+      "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-3 py-3 lg:py-2.5 pb-10 relative",
       ""
     );
     listSection.setAttribute("data-clickui", "targets-list-section");
     state.targetsListSectionEl = listSection;
-
-    function updateScrollMask() {
-      if (!listSection) return;
-      const atTop = listSection.scrollTop <= 2;
-      const atBottom = listSection.scrollHeight - listSection.scrollTop - listSection.clientHeight <= 2;
-
-      if (atTop && atBottom) {
-        listSection.style.maskImage = "none";
-        listSection.style.webkitMaskImage = "none";
-      } else if (atTop) {
-        const mask = "linear-gradient(to bottom, black calc(100% - 20px), transparent 100%)";
-        listSection.style.maskImage = mask;
-        listSection.style.webkitMaskImage = mask;
-      } else if (atBottom) {
-        const mask = "linear-gradient(to bottom, transparent 0px, black 20px)";
-        listSection.style.maskImage = mask;
-        listSection.style.webkitMaskImage = mask;
-      } else {
-        const mask = "linear-gradient(to bottom, transparent 0px, black 20px, black calc(100% - 20px), transparent 100%)";
-        listSection.style.maskImage = mask;
-        listSection.style.webkitMaskImage = mask;
-      }
-    }
-    listSection.addEventListener("scroll", updateScrollMask, { passive: true });
-    requestAnimationFrame(updateScrollMask);
-    setTimeout(updateScrollMask, 60);
 
     const list = _createEl("div", "flex flex-col gap-1.5 pb-4", "");
     list.setAttribute("data-clickui", "targets-list");
@@ -2024,7 +2081,7 @@
     });
 
     listSection.appendChild(list);
-    panel.appendChild(listSection);
+    _ensureScrollFadeShell(panel, listSection);
     state.targetsProgress = null;
     _refreshTargetRowsState();
     if (shouldAccentOutlineGuidance) {
@@ -3384,6 +3441,7 @@
 
         const tagG = document.createElementNS("http://www.w3.org/2000/svg", "g");
         tagG.setAttribute("class", "clickui-marker-label");
+        tagG.setAttribute("data-tone", tone);
         tagG.setAttribute("data-cx", String(scaled.x));
         tagG.setAttribute("data-cy", String(scaled.y));
         tagG.style.pointerEvents = "none";
@@ -3730,20 +3788,25 @@
         if (!cardEl) return;
 
         // Compute visibility & target scroll inside scrollEl using bounding rects (immune to nested wrappers)
+        // Clearance inset of 48px ensures hovered cards never sit hidden behind the 42px top/bottom fade scrims
         const containerRect = scrollEl.getBoundingClientRect();
         const cardRect = cardEl.getBoundingClientRect();
         const hasLayoutRects = containerRect.height > 0 && cardRect.height > 0;
         if (hasLayoutRects) {
+          const canScrollUp = scrollEl.scrollTop > 4;
+          const canScrollDown = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight > 4;
+          const topSafePad = canScrollUp ? 48 : 4;
+          const bottomSafePad = canScrollDown ? 48 : 4;
           const isFullyVisible =
-            cardRect.top >= containerRect.top + 4 &&
-            cardRect.bottom <= containerRect.bottom - 4;
+            cardRect.top >= containerRect.top + topSafePad &&
+            cardRect.bottom <= containerRect.bottom - bottomSafePad;
           if (isFullyVisible) return;
 
           const cardTopInScroll = cardRect.top - containerRect.top + scrollEl.scrollTop;
-          const targetScrollTop = Math.max(
-            0,
-            cardTopInScroll - (containerRect.height - cardRect.height) / 2
-          );
+          const centeredScrollTop = cardTopInScroll - (containerRect.height - cardRect.height) / 2;
+          const hasScrollBounds = scrollEl.scrollHeight > 0 && scrollEl.clientHeight > 0;
+          const maxScrollTop = hasScrollBounds ? Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight) : Infinity;
+          const targetScrollTop = Math.max(0, Math.min(maxScrollTop, centeredScrollTop));
           if (typeof scrollEl.scrollTo === "function") {
             scrollEl.scrollTo({ top: targetScrollTop, behavior: "smooth" });
           } else {
@@ -3915,7 +3978,14 @@
 
           el.style.filter = `drop-shadow(0 0 4px ${_withAlpha(contourColor, 0.95)}) drop-shadow(0 0 8px ${_withAlpha(contourColor, 0.6)})`;
         } else if (tag === "g") {
-          el.style.filter = "drop-shadow(0 0 6px rgba(255, 255, 255, 0.95))";
+          if (el.getAttribute("data-clickui-ref-label") === "true") {
+            el.style.filter = "drop-shadow(0 2px 6px rgba(15, 23, 42, 0.5))";
+            if (el.parentNode) {
+              el.parentNode.appendChild(el);
+            }
+          } else {
+            el.style.filter = "drop-shadow(0 0 6px rgba(255, 255, 255, 0.95))";
+          }
         } else if (tag === "div") {
           el.style.opacity = "1";
           el.style.zIndex = "40";
@@ -4796,6 +4866,264 @@
     });
   }
 
+  let _reviewLabelMeasureCtx = null;
+  function _measureReviewLabelWidth(text, fontSize = 11) {
+    const str = String(text || "");
+    if (!str) return 0;
+    try {
+      if (!_reviewLabelMeasureCtx && typeof document !== "undefined" && typeof document.createElement === "function") {
+        const c = document.createElement("canvas");
+        c.width = 512;
+        c.height = 64;
+        if (typeof c.getContext === "function") {
+          _reviewLabelMeasureCtx = c.getContext("2d");
+        }
+      }
+      if (_reviewLabelMeasureCtx) {
+        _reviewLabelMeasureCtx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
+        const w = _reviewLabelMeasureCtx.measureText(str).width;
+        if (Number.isFinite(w) && w > 0) return w;
+      }
+    } catch (_) {
+      // jsdom or canvas fallback
+    }
+    return str.length * (fontSize * 0.58);
+  }
+
+  function _wrapReviewLabelLines(text, maxLinePx = 176, fontSize = 11) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return { lines: [], maxWidthPx: 0, pillW: 52, pillH: 22, lineHeight: 14 };
+    const words = clean.split(" ").filter(Boolean);
+    const lines = [];
+    let current = "";
+
+    const pushChunksOfLongWord = (word) => {
+      let buf = "";
+      for (const ch of word) {
+        const next = buf + ch;
+        if (_measureReviewLabelWidth(next, fontSize) <= maxLinePx || !buf) {
+          buf = next;
+        } else {
+          lines.push(buf);
+          buf = ch;
+        }
+      }
+      return buf;
+    };
+
+    words.forEach((word) => {
+      const candidate = current ? `${current} ${word}` : word;
+      if (_measureReviewLabelWidth(candidate, fontSize) <= maxLinePx) {
+        current = candidate;
+        return;
+      }
+      if (current) {
+        lines.push(current);
+        current = "";
+      }
+      if (_measureReviewLabelWidth(word, fontSize) <= maxLinePx) {
+        current = word;
+      } else {
+        current = pushChunksOfLongWord(word);
+      }
+    });
+    if (current) lines.push(current);
+
+    let widest = 0;
+    lines.forEach((ln) => {
+      widest = Math.max(widest, _measureReviewLabelWidth(ln, fontSize));
+    });
+    const lineHeight = 14;
+    const pillW = Math.max(52, Math.ceil(widest + 28));
+    const pillH = Math.max(22, lines.length * lineHeight + 8);
+    return { lines, maxWidthPx: widest, pillW, pillH, lineHeight };
+  }
+
+  function _getReviewTargetAnchor(target, naturalW, naturalH) {
+    if (!target) return null;
+    const shape = _getTargetShape(target);
+    if (shape === "point" && target.point) {
+      return _scaleReviewPoint(_normalizeXY(target.point), naturalW, naturalH);
+    }
+    if (Array.isArray(target.points) && target.points.length) {
+      const scaled = target.points
+        .map((pt) => _scaleReviewPoint(_normalizeXY(pt), naturalW, naturalH))
+        .filter(Boolean);
+      if (!scaled.length) return null;
+      if (shape === "freehand" || scaled.length === 2) {
+        const mid = scaled[Math.floor(scaled.length / 2)];
+        return mid || scaled[0];
+      }
+      let sx = 0;
+      let sy = 0;
+      for (const p of scaled) {
+        sx += p.x;
+        sy += p.y;
+      }
+      return { x: sx / scaled.length, y: sy / scaled.length };
+    }
+    const fallbackPt = target.point || (target.x != null ? [target.x, target.y] : null);
+    return fallbackPt ? _scaleReviewPoint(_normalizeXY(fallbackPt), naturalW, naturalH) : null;
+  }
+
+  function _renderRefLabelsReviewSvg(svg, naturalW, naturalH, zoom) {
+    if (!svg) return;
+    svg.innerHTML = "";
+    const targets = _getTargets(state.taskDto);
+    if (!Array.isArray(targets) || !targets.length) return;
+
+    const z = Math.max(0.15, Number(zoom) || 1);
+    const inv = 1 / z;
+    const items = [];
+
+    targets.forEach((target, idx) => {
+      const rawLabel = String((target && target.label) || "").trim();
+      if (!rawLabel) return;
+      const anchor = _getReviewTargetAnchor(target, naturalW, naturalH);
+      if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return;
+
+      const isBad = state.badRefTargets instanceof Set && state.badRefTargets.has(idx);
+      const labelSt = _getLabelStatusForTarget(idx);
+      const isLabelErr = !isBad && labelSt && labelSt.status === "unmatched";
+      const statusColor = isBad ? "#3b82f6" : isLabelErr ? "#d97706" : "#16a34a";
+
+      const layout = _wrapReviewLabelLines(rawLabel, 176, 11);
+      const wImg = layout.pillW * inv;
+      const hImg = layout.pillH * inv;
+      const preferAboveY = anchor.y - (layout.pillH / 2 + 10) * inv;
+      const initY = preferAboveY < hImg / 2 + 6 * inv ? anchor.y + (layout.pillH / 2 + 10) * inv : preferAboveY;
+
+      items.push({
+        idx,
+        rawLabel,
+        layout,
+        statusColor,
+        anchorX: anchor.x,
+        anchorY: anchor.y,
+        x: anchor.x,
+        y: initY,
+        w: wImg,
+        h: hImg,
+      });
+    });
+
+    if (!items.length) return;
+
+    // Deterministic 2D AABB anti-overlap solver (always ON)
+    if (items.length > 1) {
+      const pad = 4 * inv;
+      const margin = 6 * inv;
+      for (let iter = 0; iter < 20; iter += 1) {
+        for (let i = 0; i < items.length; i += 1) {
+          for (let j = i + 1; j < items.length; j += 1) {
+            const a = items[i];
+            const b = items[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const minDx = (a.w + b.w) / 2 + pad;
+            const minDy = (a.h + b.h) / 2 + pad;
+            if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
+              const overlapY = minDy - Math.abs(dy);
+              const overlapX = minDx - Math.abs(dx);
+              if (overlapY <= overlapX) {
+                const sign = dy >= 0 ? 1 : -1;
+                a.y -= sign * overlapY * 0.5;
+                b.y += sign * overlapY * 0.5;
+              } else {
+                const sign = dx >= 0 ? 1 : -1;
+                a.x -= sign * overlapX * 0.5;
+                b.x += sign * overlapX * 0.5;
+              }
+            }
+          }
+        }
+        for (let k = 0; k < items.length; k += 1) {
+          const it = items[k];
+          const minX = it.w / 2 + margin;
+          const maxX = Math.max(minX, naturalW - it.w / 2 - margin);
+          const minY = it.h / 2 + margin;
+          const maxY = Math.max(minY, naturalH - it.h / 2 - margin);
+          it.x = Math.max(minX, Math.min(maxX, it.x));
+          it.y = Math.max(minY, Math.min(maxY, it.y));
+        }
+      }
+    }
+
+    const ns = "http://www.w3.org/2000/svg";
+    items.forEach((it) => {
+      const g = document.createElementNS(ns, "g");
+      g.setAttribute("class", "clickui-ref-label");
+      g.setAttribute("data-clickui-ref-label", "true");
+      g.setAttribute("data-target-index", String(it.idx));
+      g.setAttribute("data-cx", String(Number(it.x.toFixed(2))));
+      g.setAttribute("data-cy", String(Number(it.y.toFixed(2))));
+      g.style.pointerEvents = "none";
+
+      const dist = Math.hypot(it.x - it.anchorX, it.y - it.anchorY);
+      if (dist > 20 * inv) {
+        const line = document.createElementNS(ns, "line");
+        line.setAttribute("x1", String(Number(it.anchorX.toFixed(2))));
+        line.setAttribute("y1", String(Number(it.anchorY.toFixed(2))));
+        line.setAttribute("x2", String(Number(it.x.toFixed(2))));
+        line.setAttribute("y2", String(Number(it.y.toFixed(2))));
+        line.setAttribute("stroke", "rgba(255,255,255,0.75)");
+        line.setAttribute("stroke-width", String(Number((1.2 * inv).toFixed(2))));
+        line.setAttribute("stroke-dasharray", `${Number((3 * inv).toFixed(2))} ${Number((2 * inv).toFixed(2))}`);
+        g.appendChild(line);
+      }
+
+      const pillG = document.createElementNS(ns, "g");
+      pillG.setAttribute(
+        "transform",
+        `translate(${Number(it.x.toFixed(2))} ${Number(it.y.toFixed(2))}) scale(${Number(inv.toFixed(4))}) translate(${Number((-it.x).toFixed(2))} ${Number((-it.y).toFixed(2))})`
+      );
+
+      const { pillW, pillH, lines, lineHeight } = it.layout;
+      const rx = it.x - pillW / 2;
+      const ry = it.y - pillH / 2;
+
+      const rect = document.createElementNS(ns, "rect");
+      rect.setAttribute("x", String(Number(rx.toFixed(2))));
+      rect.setAttribute("y", String(Number(ry.toFixed(2))));
+      rect.setAttribute("width", String(pillW));
+      rect.setAttribute("height", String(pillH));
+      rect.setAttribute("rx", "7");
+      rect.setAttribute("fill", "rgba(15,23,42,0.88)");
+      rect.setAttribute("stroke", "rgba(255,255,255,0.24)");
+      rect.setAttribute("stroke-width", "1");
+      pillG.appendChild(rect);
+
+      const dot = document.createElementNS(ns, "circle");
+      dot.setAttribute("cx", String(Number((rx + 10).toFixed(2))));
+      dot.setAttribute("cy", String(Number(it.y.toFixed(2))));
+      dot.setAttribute("r", "3.5");
+      dot.setAttribute("fill", it.statusColor);
+      pillG.appendChild(dot);
+
+      const textEl = document.createElementNS(ns, "text");
+      const textX = Number((rx + 18).toFixed(2));
+      const firstLineY = Number((it.y - ((lines.length - 1) * lineHeight) / 2 + 0.5).toFixed(2));
+      textEl.setAttribute("x", String(textX));
+      textEl.setAttribute("y", String(firstLineY));
+      textEl.setAttribute("fill", "#f8fafc");
+      textEl.setAttribute("font-size", "11");
+      textEl.setAttribute("font-family", "Inter, system-ui, sans-serif");
+      textEl.setAttribute("font-weight", "600");
+      textEl.setAttribute("dominant-baseline", "middle");
+      lines.forEach((ln, lineIdx) => {
+        const tspan = document.createElementNS(ns, "tspan");
+        tspan.setAttribute("x", String(textX));
+        if (lineIdx > 0) tspan.setAttribute("dy", String(lineHeight));
+        tspan.textContent = ln;
+        textEl.appendChild(tspan);
+      });
+      pillG.appendChild(textEl);
+
+      g.appendChild(pillG);
+      svg.appendChild(g);
+    });
+  }
+
   function _formatPluralCount(n, oneWord, fewWord, manyWord) {
     const num = Math.abs(Math.trunc(Number(n) || 0));
     const locale = _getCurrentUiLocale();
@@ -5121,47 +5449,24 @@
     filterWrap.appendChild(btnErrors);
     header.appendChild(filterWrap);
 
-    // 3. Targets List Section (Pinned inner scroll container)
+    // 3. Targets List Section (Pinned inner scroll container with 42px theme-aware top/bottom fade scrims)
     let listSection = targetsPanel.querySelector('[data-clickui="targets-list-section"]');
     if (!listSection) {
-      listSection = _createEl("div", "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 relative", "");
+      listSection = _createEl("div", "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 pb-10 relative", "");
       listSection.setAttribute("data-clickui", "targets-list-section");
       targetsPanel.appendChild(listSection);
     } else {
-      listSection.className = "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 relative";
+      listSection.className = "clickui-registry-scroll flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 pb-10 relative";
     }
     state.targetsListSectionEl = listSection;
     listSection.innerHTML = "";
 
-    function updateScrollMask() {
-      if (!listSection) return;
-      const atTop = listSection.scrollTop <= 2;
-      const atBottom = listSection.scrollHeight - listSection.scrollTop - listSection.clientHeight <= 2;
-
-      if (atTop && atBottom) {
-        listSection.style.maskImage = "none";
-        listSection.style.webkitMaskImage = "none";
-      } else if (atTop) {
-        const mask = "linear-gradient(to bottom, black calc(100% - 20px), transparent 100%)";
-        listSection.style.maskImage = mask;
-        listSection.style.webkitMaskImage = mask;
-      } else if (atBottom) {
-        const mask = "linear-gradient(to bottom, transparent 0px, black 20px)";
-        listSection.style.maskImage = mask;
-        listSection.style.webkitMaskImage = mask;
-      } else {
-        const mask = "linear-gradient(to bottom, transparent 0px, black 20px, black calc(100% - 20px), transparent 100%)";
-        listSection.style.maskImage = mask;
-        listSection.style.webkitMaskImage = mask;
-      }
-    }
-    listSection.addEventListener("scroll", updateScrollMask, { passive: true });
-    requestAnimationFrame(updateScrollMask);
-    setTimeout(updateScrollMask, 60);
-
-    const list = _createEl("div", "result-registry-list flex flex-col gap-1.5 pb-3", "");
+    const list = _createEl("div", "result-registry-list flex flex-col gap-1.5 pb-6", "");
     list.setAttribute("data-clickui", "targets-list");
     listSection.appendChild(list);
+
+    const postFadeCtrl = _ensureScrollFadeShell(targetsPanel, listSection);
+    const updateScrollMask = postFadeCtrl.update;
 
     // Empty state placeholder for errors filter
     const emptyPlaceholder = _createEl(
@@ -5959,6 +6264,21 @@
     toggleRefBtn.appendChild(toggleRefIcon);
     toggleRefBtn.appendChild(toggleRefLabel);
 
+    // 2b. Independent Toggle Target Labels ("Подписи") — Button A, OFF by default, hidden if targets have no names
+    const hasNamedRefTargets = _getTargets(state.taskDto).some((t) => Boolean(String((t && t.label) || "").trim()));
+    const toggleLabelsBtn = _createEl("button", toggleMutedClass, "");
+    toggleLabelsBtn.type = "button";
+    toggleLabelsBtn.setAttribute("aria-pressed", "false");
+    toggleLabelsBtn.setAttribute("data-clickui", "toggle-ref-labels");
+    toggleLabelsBtn.title = wt("clickui.toggle_ref_labels_title", "Показать или скрыть подписи мишеней на снимке");
+    const toggleLabelsIcon = _createEl("span", "material-symbols-outlined text-[15px] leading-none text-text-muted", "label_off");
+    const toggleLabelsText = _createEl("span", "", wt("clickui.layer_ref_labels", "Подписи"));
+    toggleLabelsBtn.appendChild(toggleLabelsIcon);
+    toggleLabelsBtn.appendChild(toggleLabelsText);
+    if (!hasNamedRefTargets) {
+      toggleLabelsBtn.classList.add("hidden");
+    }
+
     const toolbarSep = _createEl("span", "h-4 w-px bg-border-subtle mx-0.5 shrink-0", "");
     toolbarSep.setAttribute("aria-hidden", "true");
 
@@ -5975,6 +6295,7 @@
 
     modeSwitch.appendChild(toggleUserBtn);
     modeSwitch.appendChild(toggleRefBtn);
+    modeSwitch.appendChild(toggleLabelsBtn);
     modeSwitch.appendChild(toolbarSep);
     modeSwitch.appendChild(sideBtn);
 
@@ -6297,7 +6618,14 @@
       _openAdditionalModal(imageUrl, wt("clickui.reference", "Эталон"), {
         naturalW: reviewW,
         naturalH: reviewH,
-        renderSvg: (svg) => _renderReferenceReviewSvg(svg, reviewW, reviewH, "modal-ref"),
+        renderSvg: (svg) => {
+          _renderReferenceReviewSvg(svg, reviewW, reviewH, "modal-ref");
+          if (showRefLabelsLayer && hasNamedRefTargets) {
+            const labelsG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            _renderRefLabelsReviewSvg(labelsG, reviewW, reviewH, 1);
+            svg.appendChild(labelsG);
+          }
+        },
       });
     });
     refHeader.appendChild(refZoomBtn);
@@ -6337,6 +6665,19 @@
     svgRef.setAttribute("preserveAspectRatio", "none");
     _renderReferenceReviewSvg(svgRef, reviewW, reviewH, "ref");
     contentLayerRef.appendChild(svgRef);
+
+    const svgRefLabels = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svgRefLabels.setAttribute("class", "absolute inset-0 block select-none pointer-events-none");
+    svgRefLabels.setAttribute("data-clickui", "svg-ref-labels");
+    svgRefLabels.setAttribute("width", String(reviewW));
+    svgRefLabels.setAttribute("height", String(reviewH));
+    svgRefLabels.style.width = reviewW + "px";
+    svgRefLabels.style.height = reviewH + "px";
+    svgRefLabels.style.display = "none";
+    svgRefLabels.setAttribute("viewBox", `0 0 ${reviewW} ${reviewH}`);
+    svgRefLabels.setAttribute("preserveAspectRatio", "none");
+    contentLayerRef.appendChild(svgRefLabels);
+
     viewportRef.appendChild(contentLayerRef);
     refCard.appendChild(viewportRef);
 
@@ -6396,6 +6737,18 @@
     _renderUserReviewSvg(svgTabUser, reviewW, reviewH, "tab-user");
     contentLayerTab.appendChild(svgTabUser);
 
+    const svgTabLabels = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svgTabLabels.setAttribute("class", "absolute inset-0 block select-none pointer-events-none");
+    svgTabLabels.setAttribute("data-clickui", "svg-tab-labels");
+    svgTabLabels.setAttribute("width", String(reviewW));
+    svgTabLabels.setAttribute("height", String(reviewH));
+    svgTabLabels.style.width = reviewW + "px";
+    svgTabLabels.style.height = reviewH + "px";
+    svgTabLabels.style.display = "none";
+    svgTabLabels.setAttribute("viewBox", `0 0 ${reviewW} ${reviewH}`);
+    svgTabLabels.setAttribute("preserveAspectRatio", "none");
+    contentLayerTab.appendChild(svgTabLabels);
+
     viewportTab.appendChild(contentLayerTab);
     tabsContainer.appendChild(viewportTab);
 
@@ -6414,6 +6767,26 @@
     let currentLayoutMode = "single"; // "single" (large overlay default) | "side_by_side"
     let showUserLayer = state.showUserMarks !== false;
     let showRefLayer = state.showRef !== false;
+    let showRefLabelsLayer = false; // OFF by default on post-check canvas
+    let lastLabelLayoutZoom = null;
+
+    function refreshReviewLabels(force = false) {
+      if (!showRefLabelsLayer || !hasNamedRefTargets) {
+        svgTabLabels.style.display = "none";
+        svgRefLabels.style.display = "none";
+        return;
+      }
+      svgTabLabels.style.display = "block";
+      svgRefLabels.style.display = "block";
+      const zKey = Number((mirrorState.zoom || 1).toFixed(3));
+      if (!force && lastLabelLayoutZoom === zKey) return;
+      lastLabelLayoutZoom = zKey;
+      _renderRefLabelsReviewSvg(svgTabLabels, reviewW, reviewH, mirrorState.zoom);
+      _renderRefLabelsReviewSvg(svgRefLabels, reviewW, reviewH, mirrorState.zoom);
+      if (state.globalHoveredInfo) {
+        _updateGlobalHoverOpacities();
+      }
+    }
 
     function applyMirrorTransform() {
       const transformStr = `translate(${mirrorState.panX}px, ${mirrorState.panY}px) scale(${mirrorState.zoom})`;
@@ -6424,6 +6797,9 @@
       _rescaleReviewSvg(svgRef, mirrorState.zoom);
       _rescaleReviewSvg(svgTabRef, mirrorState.zoom);
       _rescaleReviewSvg(svgTabUser, mirrorState.zoom);
+      if (showRefLabelsLayer && hasNamedRefTargets) {
+        refreshReviewLabels(false);
+      }
     }
 
     function fitView(targetVp) {
@@ -6492,6 +6868,13 @@
         svgRef.innerHTML = "";
         _renderReferenceReviewSvg(svgRef, reviewW, reviewH, "ref");
       }
+      if (svgRefLabels) {
+        svgRefLabels.setAttribute("width", String(reviewW));
+        svgRefLabels.setAttribute("height", String(reviewH));
+        svgRefLabels.style.width = reviewW + "px";
+        svgRefLabels.style.height = reviewH + "px";
+        svgRefLabels.setAttribute("viewBox", `0 0 ${reviewW} ${reviewH}`);
+      }
 
       if (contentLayerTab) {
         contentLayerTab.style.width = reviewW + "px";
@@ -6519,14 +6902,26 @@
         svgTabUser.innerHTML = "";
         _renderUserReviewSvg(svgTabUser, reviewW, reviewH, "tab-user");
       }
+      if (svgTabLabels) {
+        svgTabLabels.setAttribute("width", String(reviewW));
+        svgTabLabels.setAttribute("height", String(reviewH));
+        svgTabLabels.style.width = reviewW + "px";
+        svgTabLabels.style.height = reviewH + "px";
+        svgTabLabels.setAttribute("viewBox", `0 0 ${reviewW} ${reviewH}`);
+      }
 
+      lastLabelLayoutZoom = null;
       _setupReviewHoverEffects(section);
       fitView();
+      if (showRefLabelsLayer && hasNamedRefTargets) {
+        refreshReviewLabels(true);
+      }
     }
 
     function syncReviewLayersUI(refit = false) {
       state.showUserMarks = showUserLayer;
       state.showRef = showRefLayer;
+      state.showReviewRefLabels = showRefLabelsLayer;
 
       toggleUserBtn.className = showUserLayer ? toggleActiveClass : toggleMutedClass;
       toggleUserBtn.setAttribute("aria-pressed", showUserLayer ? "true" : "false");
@@ -6542,6 +6937,14 @@
         ? "material-symbols-outlined text-[15px] leading-none text-primary"
         : "material-symbols-outlined text-[15px] leading-none text-text-muted";
 
+      toggleLabelsBtn.className = showRefLabelsLayer ? toggleActiveClass : toggleMutedClass;
+      if (!hasNamedRefTargets) toggleLabelsBtn.classList.add("hidden");
+      toggleLabelsBtn.setAttribute("aria-pressed", showRefLabelsLayer ? "true" : "false");
+      toggleLabelsIcon.textContent = showRefLabelsLayer ? "label" : "label_off";
+      toggleLabelsIcon.className = showRefLabelsLayer
+        ? "material-symbols-outlined text-[15px] leading-none text-primary"
+        : "material-symbols-outlined text-[15px] leading-none text-text-muted";
+
       const isSplit = currentLayoutMode === "side_by_side";
       sideBtn.className = isSplit ? toggleActiveClass : toggleMutedClass;
       sideBtn.setAttribute("aria-pressed", isSplit ? "true" : "false");
@@ -6553,6 +6956,13 @@
       svgTabRef.style.display = showRefLayer ? "block" : "none";
       svgUser.style.display = showUserLayer ? "block" : "none";
       svgRef.style.display = showRefLayer ? "block" : "none";
+
+      // Suppress redundant green matched L2 user labelTags on layered canvas when reference target labels are shown
+      svgTabUser.querySelectorAll('.clickui-marker-label[data-tone="correct"]').forEach((el) => {
+        el.style.display = showRefLabelsLayer ? "none" : "";
+      });
+
+      refreshReviewLabels(true);
 
       if (isSplit) {
         sideBySideGrid.classList.remove("hidden");
@@ -6583,6 +6993,10 @@
     });
     toggleRefBtn.addEventListener("click", () => {
       showRefLayer = !showRefLayer;
+      syncReviewLayersUI(false);
+    });
+    toggleLabelsBtn.addEventListener("click", () => {
+      showRefLabelsLayer = !showRefLabelsLayer;
       syncReviewLayersUI(false);
     });
     sideBtn.addEventListener("click", () => {
@@ -6633,6 +7047,11 @@
           }
           if (showUserLayer) {
             _renderUserReviewSvg(svg, reviewW, reviewH, "tab-user");
+          }
+          if (showRefLabelsLayer && hasNamedRefTargets) {
+            const labelsG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            _renderRefLabelsReviewSvg(labelsG, reviewW, reviewH, 1);
+            svg.appendChild(labelsG);
           }
         },
       });
@@ -9537,6 +9956,11 @@
         // forcing fixed height or clipping against a shorter mainColumn.
         sideColumn.style.maxHeight = `${boundedHeight}px`;
         sideColumn.style.height = "";
+        if (typeof state._updateTargetsScrollFades === "function") {
+          requestAnimationFrame(() => {
+            if (typeof state._updateTargetsScrollFades === "function") state._updateTargetsScrollFades();
+          });
+        }
       } catch (e) {
         // ignore
       }

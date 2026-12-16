@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JSDOM } from "jsdom";
 import fs from "fs";
 import path from "path";
@@ -472,9 +472,10 @@ describe("ClickUI Result Registry (Stage 4)", () => {
 
   it("defaults to single large layered canvas (6A) and collapses split view on narrow containers", () => {
     let resizeCallback = null;
+    const resizeCallbacks = [];
     dom.window.ResizeObserver = class {
       constructor(cb) {
-        resizeCallback = cb;
+        resizeCallbacks.push(cb);
       }
       observe() {}
       disconnect() {}
@@ -496,7 +497,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     const tabsContainer = container.querySelector('[data-clickui="result-tabs-container"]');
     const sideBtn = container.querySelector('[data-clickui="mode-side-by-side"]');
 
-    expect(typeof resizeCallback).toBe("function");
+    expect(resizeCallbacks.length).toBeGreaterThanOrEqual(1);
 
     // Default mode is single layered view (not side-by-side)
     expect(sbsGrid?.classList.contains("hidden")).toBe(true);
@@ -508,7 +509,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(tabsContainer?.classList.contains("hidden")).toBe(true);
 
     // Narrow container (< 640px) collapses split view back to single canvas
-    resizeCallback([{ contentRect: { width: 600 } }]);
+    resizeCallbacks.forEach((cb) => cb([{ contentRect: { width: 600 } }]));
     expect(sbsGrid?.classList.contains("hidden")).toBe(true);
     expect(tabsContainer?.classList.contains("hidden")).toBe(false);
   });
@@ -705,9 +706,9 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     const sbsGrid = container.querySelector('[data-clickui="result-side-by-side"]');
     const tabsContainer = container.querySelector('[data-clickui="result-tabs-container"]');
     const tabSvgs = Array.from(container.querySelectorAll('[data-clickui="viewport-tab"] svg'));
-    expect(tabSvgs).toHaveLength(2); // [0] = ref, [1] = user
+    expect(tabSvgs).toHaveLength(3); // [0] = ref, [1] = user, [2] = ref-labels (hidden by default)
 
-    // Default mode: single large canvas with both layers visible
+    // Default mode: single large canvas with both layers visible, target labels off by default
     expect(sbsGrid?.classList.contains("hidden")).toBe(true);
     expect(tabsContainer?.classList.contains("hidden")).toBe(false);
     expect(toggleUserBtn?.getAttribute("aria-pressed")).toBe("true");
@@ -715,6 +716,7 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(sideBtn?.getAttribute("aria-pressed")).toBe("false");
     expect(tabSvgs[0].style.display).toBe("block");
     expect(tabSvgs[1].style.display).toBe("block");
+    expect(tabSvgs[2].style.display).toBe("none");
 
     // Hide user clicks -> only reference remains visible
     toggleUserBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
@@ -1075,6 +1077,158 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(sideColumn.style.maxHeight).toBe("552px");
     expect(sideColumn.style.height).toBe("");
     actionBar.remove();
+  });
+
+  it("toggles independent workspace target labels (Button A) with full non-truncated text and anti-overlap", () => {
+    const longLabel = "Левая передняя нисходящая коронарная артерия";
+    const task = {
+      task_id: "click-labels-full",
+      task_type: "click",
+      difficulty: 1,
+      task_data: {
+        task_type: "click",
+        _difficulty_level: 1,
+        content: {
+          prompt: "Найдите структуры",
+          image_url: "",
+          mode: "click",
+        },
+      },
+      answer_key: {
+        targets: [
+          {
+            label: longLabel,
+            shape: "polygon",
+            points: [[200, 150], [260, 150], [260, 210], [200, 210]],
+          },
+          {
+            label: "Легочный ствол",
+            shape: "polygon",
+            // Same centroid as target 0 to verify anti-overlap repulsion
+            points: [[205, 155], [255, 155], [255, 205], [205, 205]],
+          },
+        ],
+      },
+    };
+    const container = document.getElementById("app");
+    dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    dom.window.ClickUI.restoreInput({
+      clicks: [{ x: 230, y: 180 }],
+      action_history: [{ kind: "click" }],
+    });
+    dom.window.ClickUI.applyCheckFeedback({
+      success: false,
+      details: {
+        found_targets: [0],
+        click_results: [
+          { target_index: 0, click_success: true, matched_click_idx: 0 },
+          { target_index: 1, click_success: false },
+        ],
+      },
+    });
+
+    const toggleLabelsBtn = container.querySelector('[data-clickui="toggle-ref-labels"]');
+    const toggleRefBtn = container.querySelector('[data-clickui="toggle-reference"]');
+    const svgTabLabels = container.querySelector('[data-clickui="svg-tab-labels"]');
+    const svgTabRef = container.querySelector('[data-clickui="svg-tab-labels"]')?.parentElement?.querySelector("svg");
+
+    // OFF by default
+    expect(toggleLabelsBtn).toBeTruthy();
+    expect(toggleLabelsBtn.classList.contains("hidden")).toBe(false);
+    expect(toggleLabelsBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(svgTabLabels.style.display).toBe("none");
+
+    // Toggle ON -> renders full wrapped label text without ellipsis truncation
+    toggleLabelsBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(toggleLabelsBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(svgTabLabels.style.display).toBe("block");
+
+    const labelNodes = Array.from(svgTabLabels.querySelectorAll('[data-clickui-ref-label="true"]'));
+    expect(labelNodes.length).toBe(2);
+    const firstText = Array.from(labelNodes[0].querySelectorAll("tspan")).map((t) => t.textContent).join(" ");
+    expect(firstText).toBe(longLabel);
+    expect(firstText).not.toContain("…");
+    expect(labelNodes[0].querySelectorAll("tspan").length).toBeGreaterThanOrEqual(2);
+
+    // Anti-overlap separated the two coincident centroids
+    const x0 = Number(labelNodes[0].getAttribute("data-cx"));
+    const y0 = Number(labelNodes[0].getAttribute("data-cy"));
+    const x1 = Number(labelNodes[1].getAttribute("data-cx"));
+    const y1 = Number(labelNodes[1].getAttribute("data-cy"));
+    expect(Math.hypot(x1 - x0, y1 - y0)).toBeGreaterThan(10);
+
+    // Independent from "Эталон": hiding reference contours keeps labels visible
+    toggleRefBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(svgTabRef.style.display).toBe("none");
+    expect(svgTabLabels.style.display).toBe("block");
+  });
+
+  it("hides target labels toggle when no target has a custom label", () => {
+    const task = {
+      task_id: "click-unnamed",
+      task_type: "click",
+      difficulty: 1,
+      task_data: {
+        task_type: "click",
+        _difficulty_level: 1,
+        content: { prompt: "", image_url: "", mode: "click" },
+      },
+      answer_key: {
+        targets: [{ label: "", shape: "polygon", points: [[10, 10], [40, 10], [40, 40], [10, 40]] }],
+      },
+    };
+    const container = document.getElementById("app");
+    dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    dom.window.ClickUI.applyCheckFeedback({ success: true, details: { found_targets: [0] } });
+    const toggleLabelsBtn = container.querySelector('[data-clickui="toggle-ref-labels"]');
+    expect(toggleLabelsBtn?.classList.contains("hidden")).toBe(true);
+  });
+
+  it("mounts 42px top/bottom scroll fade scrims and clears 48px safe zone during hover auto-scroll", () => {
+    vi.useFakeTimers();
+    try {
+      const task = createL1ClickTaskFixture();
+      const container = document.getElementById("app");
+      dom.window.ClickUI.render(container, task, { runtimeMode: true });
+      dom.window.ClickUI.applyCheckFeedback({
+        success: false,
+        details: { found_targets: [], click_results: [{ target_index: 0, click_success: false }, { target_index: 1, click_success: false }] },
+      });
+
+      const fadeTop = container.querySelector('[data-clickui="scroll-fade-top"]');
+      const fadeBottom = container.querySelector('[data-clickui="scroll-fade-bottom"]');
+      const listSection = container.querySelector('[data-clickui="targets-list-section"]');
+      expect(fadeTop?.style.height).toBe("42px");
+      expect(fadeBottom?.style.height).toBe("42px");
+      expect(listSection?.style.scrollPaddingBlock).toBe("48px");
+
+      // Simulate scrollable container where target row 1 sits inside the bottom 42px fade scrim
+      Object.defineProperty(listSection, "scrollHeight", { configurable: true, value: 800 });
+      Object.defineProperty(listSection, "clientHeight", { configurable: true, value: 300 });
+      Object.defineProperty(listSection, "scrollTop", { configurable: true, writable: true, value: 0 });
+      listSection.getBoundingClientRect = () => ({ top: 100, bottom: 400, left: 0, right: 340, width: 340, height: 300 });
+      const scrollSpy = vi.fn();
+      listSection.scrollTo = scrollSpy;
+
+      // Update fades on scroll event -> bottom fade visible, top fade hidden
+      listSection.dispatchEvent(new dom.window.Event("scroll"));
+      expect(fadeTop.getAttribute("data-visible")).toBe("false");
+      expect(fadeBottom.getAttribute("data-visible")).toBe("true");
+
+      // Row 1 is at bottom 365..392 (only 8px above container bottom -> behind 42px fade scrim!)
+      const row1 = container.querySelector('[data-clickui="target-row"][data-target-index="1"]');
+      row1.getBoundingClientRect = () => ({ top: 365, bottom: 392, left: 0, right: 320, width: 320, height: 27 });
+
+      // Hover target 1 on the canvas -> must auto-scroll clear of the 42px scrim!
+      const refPath1 = container.querySelector('[data-clickui="viewport-tab"] svg [data-target-index="1"]');
+      refPath1.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: true }));
+      vi.advanceTimersByTime(80);
+
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy.mock.calls[0][0].top).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

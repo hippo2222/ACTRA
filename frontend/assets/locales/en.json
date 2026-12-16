@@ -10268,6 +10268,8 @@
     "show_my_marks": "Show my clicks",
     "hide_my_contours": "Hide my contours",
     "show_my_contours": "Show my contours",
-    "marks_hidden_hint": "Marks hidden · placing a new mark reveals them"
+    "marks_hidden_hint": "Marks hidden · placing a new mark reveals them",
+    "layer_ref_labels": "Labels",
+    "toggle_ref_labels_title": "Show or hide target labels on the image"
   }
 }

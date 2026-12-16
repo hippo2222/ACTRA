@@ -131,15 +131,18 @@
         const note = getAuthorNote(task);
         const hasOpenNote = !!(note && note.status !== 'resolved');
 
+        const iconEl = els.btn.querySelector('.material-symbols-outlined');
         if (hasOpenNote) {
-            els.btn.classList.add('has-note', 'border-amber-600/70', 'bg-amber-500/25', 'text-amber-800', 'dark:text-amber-200');
-            els.btn.classList.remove('border-amber-500/50', 'bg-amber-500/15', 'text-amber-700', 'dark:text-amber-300', 'bg-surface-2', 'text-text-secondary');
+            els.btn.classList.add('has-note', 'border-amber-500/60', 'bg-amber-500/15', 'text-amber-700', 'dark:text-amber-300');
+            els.btn.classList.remove('border-border-strong', 'bg-surface-1', 'text-text-secondary', 'hover:bg-surface-2', 'hover:text-text-main', 'border-amber-600/70', 'bg-amber-500/25', 'text-amber-800', 'dark:text-amber-200', 'bg-surface-2');
+            if (iconEl) iconEl.style.fontVariationSettings = "'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24";
             if (els.badge) els.badge.classList.remove('hidden');
             const preview = note.text.length > 50 ? note.text.slice(0, 47) + '...' : note.text;
             els.btn.setAttribute('title', `${wt('s1.author_note_title', 'Заметка автора к заданию')}: ${preview}`);
         } else {
-            els.btn.classList.remove('has-note', 'border-amber-600/70', 'bg-amber-500/25', 'text-amber-800', 'dark:text-amber-200', 'bg-surface-2', 'text-text-secondary');
-            els.btn.classList.add('border-amber-500/50', 'bg-amber-500/15', 'text-amber-700', 'dark:text-amber-300');
+            els.btn.classList.remove('has-note', 'border-amber-600/70', 'bg-amber-500/25', 'text-amber-800', 'dark:text-amber-200', 'border-amber-500/60', 'border-amber-500/50', 'bg-amber-500/15', 'text-amber-700', 'dark:text-amber-300', 'bg-surface-2');
+            els.btn.classList.add('border-border-strong', 'bg-surface-1', 'text-text-secondary', 'hover:bg-surface-2', 'hover:text-text-main');
+            if (iconEl) iconEl.style.fontVariationSettings = "'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24";
             if (els.badge) els.badge.classList.add('hidden');
             els.btn.setAttribute('title', wt('s1.author_note_title', 'Заметка автора к заданию'));
         }
