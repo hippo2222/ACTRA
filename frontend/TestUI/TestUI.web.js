@@ -290,6 +290,15 @@ const TestUI = (function () {
       list = document.createElement("ol");
       list.className = "grid grid-cols-5 gap-2.5";
       sidebarCard.appendChild(list);
+
+      // 2A: Dock S1 action bar (Check test / Next) in the test-level sidebar when > 1 question
+      if (state.questions.length > 1) {
+        const sidebarActionSlot = document.createElement("div");
+        sidebarActionSlot.className = "s1-action-slot mt-3.5";
+        sidebarActionSlot.setAttribute("data-s1-action-slot", "sidebar");
+        sidebarCard.appendChild(sidebarActionSlot);
+      }
+
       sidebar.appendChild(sidebarCard);
 
       // Legend lives inside a collapsible <details> below a hairline divider (clean sidebar on 10th session)
@@ -434,6 +443,11 @@ const TestUI = (function () {
           state,
           listElement: list,
           onSelectQuestion: (idx) => {
+            const prevIdx = state.currentIndex || 0;
+            if (idx !== prevIdx) {
+              state._navDirection = idx > prevIdx ? 1 : -1;
+              state._lastTransitionReason = "navigate";
+            }
             state.currentIndex = idx;
             state.visitedIndices = state.visitedIndices || {};
             state.visitedIndices[idx] = true;
@@ -474,10 +488,10 @@ const TestUI = (function () {
 
         if (isPendingUnanswered && isCurrent && !status) {
           baseClass =
-            "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-warning-light bg-warning-lighter text-warning-darker text-xs font-semibold cursor-pointer select-none ring-2 ring-offset-2 ring-offset-surface-1 ring-primary/40 shadow-sm transition-colors";
+            "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-warning bg-warning-lighter text-warning-text text-xs font-semibold cursor-pointer select-none ring-2 ring-offset-2 ring-offset-surface-1 ring-primary/40 shadow-sm transition-colors";
         } else if (isPendingUnanswered && !status) {
           baseClass =
-            "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-warning-light bg-warning-lighter text-warning-darker text-xs font-semibold cursor-pointer select-none shadow-sm transition-colors";
+            "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-warning bg-warning-lighter text-warning-text text-xs font-semibold cursor-pointer select-none shadow-sm transition-colors";
         } else if (isAnswered && isCurrent && !status) {
           baseClass =
             "relative flex items-center justify-center size-9 md:size-10 rounded-lg border-2 border-primary bg-primary text-primary-fg text-xs font-semibold cursor-pointer select-none ring-2 ring-offset-2 ring-offset-surface-1 ring-primary/40 shadow-sm transition-colors";
@@ -527,6 +541,11 @@ const TestUI = (function () {
         }
 
         item.addEventListener("click", () => {
+          const prevIdx = state.currentIndex || 0;
+          if (idx !== prevIdx) {
+            state._navDirection = idx > prevIdx ? 1 : -1;
+            state._lastTransitionReason = "navigate";
+          }
           state.currentIndex = idx;
           renderQuestionSidebarC1();
           renderQuestionViewC2C3C4();
@@ -627,6 +646,11 @@ const TestUI = (function () {
     state._rerenderQuestion = renderQuestionViewC2C3C4;
     state._notifyAnswerStateChanged = emitAnswerStateChanged;
     state._notifyCurrentQuestionChanged = emitCurrentQuestionChanged;
+    state._lastTransitionReason =
+      typeof window !== "undefined" && window.__S1_TASK_MOUNTING
+        ? "task-mount"
+        : "initial";
+    state._navDirection = 0;
 
     renderQuestionSidebarC1();
     renderQuestionViewC2C3C4();
@@ -1006,6 +1030,11 @@ const TestUI = (function () {
               (q) => String(q.id) === firstUnansweredId
             );
             if (targetIdx >= 0) {
+              const prevIdx = state.currentIndex || 0;
+              if (targetIdx !== prevIdx) {
+                state._navDirection = targetIdx > prevIdx ? 1 : -1;
+                state._lastTransitionReason = "navigate";
+              }
               state.currentIndex = targetIdx;
               state.visitedIndices = state.visitedIndices || {};
               state.visitedIndices[targetIdx] = true;
@@ -1033,6 +1062,7 @@ const TestUI = (function () {
       applyCheckFeedback(result) {
         state.mode = "review";
         state.pendingUnansweredQuestionIds = [];
+        state._lastTransitionReason = "check";
 
         let perQuestion = null;
         if (result && result.details && result.details.per_question_ui) {

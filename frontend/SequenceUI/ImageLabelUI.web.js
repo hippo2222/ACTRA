@@ -1657,7 +1657,7 @@ const ImageLabelUI = (function () {
                 const badgeClassToken = className.split(/\s+/)[0];
                 if (badgeClassToken && overlay.querySelector(`.${badgeClassToken}`)) return;
                 const badge = document.createElement('div');
-                badge.className = `${className} absolute z-40 flex items-center justify-center font-bold text-white text-xs select-none shadow-md rounded-full shrink-0 overflow-hidden`;
+                badge.className = `${className} actra-pop absolute z-40 flex items-center justify-center font-bold text-white text-xs select-none shadow-md rounded-full shrink-0 overflow-hidden`;
                 badge.style.width = '20px';
                 badge.style.height = '20px';
                 badge.style.minWidth = '20px';
@@ -1697,8 +1697,8 @@ const ImageLabelUI = (function () {
                 if (rectH < 10) return;
                 const expEl = document.createElement('span');
                 expEl.className = hasInputEl
-                    ? 'zone-expected-inline block max-w-full truncate text-[11px] font-bold leading-[14px] text-text-main px-1.5'
-                    : 'zone-expected-inline block max-w-full truncate text-xs font-bold leading-4 text-text-main mt-0.5 px-1.5';
+                    ? 'zone-expected-inline s1-feedback-enter block max-w-full truncate text-[11px] font-bold leading-[14px] text-text-main px-1.5'
+                    : 'zone-expected-inline s1-feedback-enter block max-w-full truncate text-xs font-bold leading-4 text-text-main mt-0.5 px-1.5';
                 if (hasInputEl) {
                     expEl.style.marginTop = '1px';
                 }
@@ -1711,6 +1711,7 @@ const ImageLabelUI = (function () {
 
             // Loop through all overlays
             canvasContainer.querySelectorAll('.player-zone-overlay').forEach(overlay => {
+                overlay.classList.add('actra-color-smooth');
                 overlay.style.pointerEvents = 'none';
                 const oldExp = overlay.querySelector('.zone-expected-inline');
                 if (oldExp) oldExp.remove();

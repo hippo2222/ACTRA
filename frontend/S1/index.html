@@ -20,40 +20,35 @@
       font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
     }
 
-    /* UX-17: Compositor-only task entrance + inline feedback reveal */
+    /* UX-17: Compositor-only task stage & inline feedback reveal (keyframes in animations.css) */
     #task-content {
       will-change: auto;
     }
 
-    @keyframes s1FeedbackEnter {
-      from {
-        opacity: 0;
-        transform: translateY(6px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .s1-feedback-enter {
-      animation: s1FeedbackEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .s1-feedback-enter {
-        animation: none !important;
+    @media (prefers-reduced-motion: no-preference) {
+      @supports (view-transition-name: none) {
+        #s1-task-stage {
+          view-transition-name: s1-task-stage;
+        }
       }
     }
 
     /* UX-19: Result box slide-in */
     #result-box {
-      transition: opacity 0.3s ease, transform 0.3s ease;
+      transition:
+        opacity var(--motion-base, 220ms) var(--ease-out-smooth, ease),
+        transform var(--motion-base, 220ms) var(--ease-out-smooth, ease);
     }
 
     #result-box.result-entering {
       opacity: 0;
       transform: translateY(-8px);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #result-box {
+        transition: none !important;
+      }
     }
 
     /* Streamlined compact layout for interactive boards (maintains Fold Clearance) */
@@ -130,9 +125,13 @@
       padding: 0.25rem 0.5rem !important;
     }
 
-    /* Page entrance */
-    .s1-page-enter {
-      animation: a-fade-in 0.25s ease-out both;
+    /* Page entrance (fallback only when native @view-transition is unsupported) */
+    @media (prefers-reduced-motion: no-preference) {
+      @supports not (view-transition-name: none) {
+        .s1-page-enter {
+          animation: a-fade-in 0.25s ease-out both;
+        }
+      }
     }
 
     /* LTM-2B S1 Stage / Part / Memory Warmup Chip & Popover */
@@ -498,13 +497,45 @@
     }
 
     .s1-action-bar[data-docked="card-footer"],
-    .s1-action-bar[data-docked="inline"] {
+    .s1-action-bar[data-docked="inline"],
+    .s1-action-bar[data-docked="sidebar"] {
       position: static !important;
       bottom: auto !important;
       z-index: auto;
       margin-top: 0 !important;
       width: 100%;
       pointer-events: auto;
+    }
+
+    .s1-action-bar[data-docked="sidebar"] {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.5rem;
+    }
+
+    .s1-action-bar[data-docked="sidebar"] .s1-action-bar-primary {
+      width: 100%;
+      margin-left: 0;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .s1-action-bar[data-docked="sidebar"] #check-answer-btn,
+    .s1-action-bar[data-docked="sidebar"] #next-task-btn {
+      width: 100%;
+      min-width: 0;
+    }
+
+    #check-answer-btn[data-test-incomplete="true"]:not([data-test-force-mode="true"]) {
+      background-color: var(--color-surface-2, #f1f5f9) !important;
+      border: 1px solid var(--color-border-strong, #94a3b8) !important;
+      color: var(--color-text-secondary, #475569) !important;
+      box-shadow: none !important;
+    }
+
+    #check-answer-btn[data-test-incomplete="true"]:not([data-test-force-mode="true"]):hover {
+      background-color: var(--color-bg-hover, #e2e8f0) !important;
+      color: var(--color-text-main, #0f172a) !important;
     }
 
     .s1-action-bar[data-docked="inline"] {
@@ -556,23 +587,24 @@
     #check-answer-btn[data-test-force-mode="true"],
     .s1-toolbar[data-force-submit-active="true"] #check-answer-btn,
     .s1-action-bar[data-force-submit-active="true"] #check-answer-btn {
-      background-color: var(--color-warning-dark, #d97706) !important;
-      border-color: var(--color-warning, #f59e0b) !important;
-      color: #ffffff !important;
-      box-shadow: 0 2px 10px rgba(217, 119, 6, 0.28);
+      background-color: var(--color-warning-btn-bg, #b45309) !important;
+      border-color: var(--color-warning-btn-bg, #b45309) !important;
+      color: var(--color-warning-btn-fg, #ffffff) !important;
+      box-shadow: 0 2px 10px rgba(217, 119, 6, 0.24);
     }
 
     #check-answer-btn[data-test-force-mode="true"]:hover,
     .s1-toolbar[data-force-submit-active="true"] #check-answer-btn:hover,
     .s1-action-bar[data-force-submit-active="true"] #check-answer-btn:hover {
-      background-color: var(--color-warning, #f59e0b) !important;
+      background-color: var(--color-warning-btn-bg-hover, #92400e) !important;
+      color: var(--color-warning-btn-fg, #ffffff) !important;
     }
 
     #check-answer-btn[data-test-force-mode="true"]:focus-visible,
     .s1-toolbar[data-force-submit-active="true"] #check-answer-btn:focus-visible,
     .s1-action-bar[data-force-submit-active="true"] #check-answer-btn:focus-visible {
       outline: 2px solid transparent;
-      box-shadow: 0 0 0 1px var(--color-surface-1, #ffffff), 0 0 0 3px var(--color-warning-dark, #b45309), 0 2px 10px rgba(217, 119, 6, 0.24);
+      box-shadow: 0 0 0 1px var(--color-surface-1, #ffffff), 0 0 0 3px var(--color-warning-btn-bg, #b45309), 0 2px 10px rgba(217, 119, 6, 0.24);
     }
 
     @media (min-width: 1024px) {

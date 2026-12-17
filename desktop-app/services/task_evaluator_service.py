@@ -411,6 +411,102 @@ class TaskEvaluatorService:
             return min(required, expected_error_count)
         return required
     
+    def _match_clicks_to_targets_optimal(
+        self,
+        candidate_clicks_by_target: List[List[int]],
+        preferred_clicks_by_target: Optional[List[set]] = None,
+    ) -> Dict[int, int]:
+        """Оптимальное 1-к-1 сопоставление кликов и мишеней (алгоритм Куна).
+
+        Устраняет ложные ошибки при наложении/вложенности контуров независимо от порядка кликов.
+        Если передан preferred_clicks_by_target (L2 с совпавшими подписями), сначала максимизирует
+        число пар с совпавшей подписью, а затем добирает максимум остальных геометрических попаданий.
+        """
+        num_targets = len(candidate_clicks_by_target)
+        click_to_target: Dict[int, int] = {}
+        target_to_click: Dict[int, int] = {}
+
+        def _try_kuhn(t_idx: int, adj_lists: List[List[int]], visited_clicks: set) -> bool:
+            for c_idx in adj_lists[t_idx]:
+                if c_idx in visited_clicks:
+                    continue
+                visited_clicks.add(c_idx)
+                prev_target = click_to_target.get(c_idx)
+                if prev_target is None or _try_kuhn(prev_target, adj_lists, visited_clicks):
+                    click_to_target[c_idx] = t_idx
+                    target_to_click[t_idx] = c_idx
+                    return True
+            return False
+
+        # Фаза 1: приоритет парам с совпавшей подписью (L2)
+        if preferred_clicks_by_target is not None:
+            pref_adj = [
+                [c for c in candidate_clicks_by_target[i] if c in preferred_clicks_by_target[i]]
+                for i in range(num_targets)
+            ]
+            for t_idx in range(num_targets):
+                if pref_adj[t_idx]:
+                    _try_kuhn(t_idx, pref_adj, set())
+
+        # Фаза 2: добираем максимум по всем геометрическим попаданиям,
+        # ставя preferred-клики в начало списка смежности
+        ordered_adj: List[List[int]] = []
+        for i in range(num_targets):
+            cands = candidate_clicks_by_target[i]
+            if preferred_clicks_by_target is not None and preferred_clicks_by_target[i]:
+                pref_set = preferred_clicks_by_target[i]
+                ordered_adj.append([c for c in cands if c in pref_set] + [c for c in cands if c not in pref_set])
+            else:
+                ordered_adj.append(list(cands))
+
+        for t_idx in range(num_targets):
+            if t_idx not in target_to_click and ordered_adj[t_idx]:
+                _try_kuhn(t_idx, ordered_adj, set())
+
+        return target_to_click
+
+    def _build_preferred_click_sets_for_labels(
+        self,
+        targets: List[Dict[str, Any]],
+        candidate_clicks_by_target: List[List[int]],
+        labels_clicks: List[Any],
+    ) -> Optional[List[set]]:
+        """Определяет для неоднозначных (перекрывающихся) попаданий, какие клики совпадают по подписи."""
+        if not labels_clicks or not isinstance(labels_clicks, list):
+            return None
+        click_hit_count: Dict[int, int] = {}
+        for cands in candidate_clicks_by_target:
+            for c_idx in cands:
+                click_hit_count[c_idx] = click_hit_count.get(c_idx, 0) + 1
+
+        # Если нет ни одного перекрытия (каждый клик попал <=1 мишени и в каждую мишень <=1 клика),
+        # дополнительная проверка подписей при матчинге не нужна.
+        has_ambiguity = any(len(cands) > 1 for cands in candidate_clicks_by_target) or any(
+            cnt > 1 for cnt in click_hit_count.values()
+        )
+        if not has_ambiguity:
+            return None
+
+        preferred: List[set] = [set() for _ in targets]
+        for t_idx, cands in enumerate(candidate_clicks_by_target):
+            correct_lbl = str(targets[t_idx].get('label') or '').strip()
+            if not correct_lbl or not cands:
+                continue
+            for c_idx in cands:
+                if c_idx >= len(labels_clicks):
+                    continue
+                user_lbl = str(labels_clicks[c_idx] or '').strip()
+                if not user_lbl:
+                    continue
+                try:
+                    res = self._evaluate_labels([user_lbl], [correct_lbl])
+                    if isinstance(res, dict) and res.get('success') is True:
+                        preferred[t_idx].add(c_idx)
+                except Exception:
+                    if user_lbl.lower() == correct_lbl.lower():
+                        preferred[t_idx].add(c_idx)
+        return preferred
+
     def evaluate_click_task(self, user_input: Dict[str, Any], 
                            answer_key: Dict[str, Any],
                            task_data: Optional[Dict[str, Any]] = None) -> EvaluationResult:
@@ -1004,11 +1100,11 @@ class TaskEvaluatorService:
             settings = task_data.get('settings', {})
             tolerance_px = settings.get('tolerancePx', self.default_click_tolerance)
         
-        # Проверяем каждый target на наличие попадания
+        # Проверяем каждый target на все геометрические попадания кликов
         found_targets = set()
         targets_info = []
-        used_click_indices = set()
-        
+        candidate_clicks_by_target: List[List[int]] = []
+
         for idx, target in enumerate(targets):
             target_shape = target.get('shape') or target.get('type')
             
@@ -1038,46 +1134,32 @@ class TaskEvaluatorService:
                         target_shape = 'polygon' if len(points) >= 3 else 'freehand'
                 elif 'point' in target or 'coordinates' in target:
                     target_shape = 'point'
-            
-            found = False
-            matched_click_idx = None
-            
-            # Проверяем все клики на попадание в этот target
+
+            cands: List[int] = []
             for click_idx, click in enumerate(clicks):
-                if click_idx in used_click_indices:
-                    continue
                 click_x = click['x']
                 click_y = click['y']
-                
+
                 if target_shape == 'polygon':
                     if self._check_polygon_target(click_x, click_y, target,
                                                 click.get('scale_factor', 1.0),
                                                 click.get('offset_x', 0.0),
                                                 click.get('offset_y', 0.0)):
-                        found = True
-                        matched_click_idx = click_idx
-                        used_click_indices.add(click_idx)
-                        break
+                        cands.append(click_idx)
                 elif target_shape == 'point':
                     target_tolerance = target.get('tolerance_px') or target.get('tolerancePx')
                     if target_tolerance is None:
                         target_tolerance = tolerance_px
-                    
                     if self._check_point_target(click_x, click_y, target,
                                               click.get('scale_factor', 1.0),
                                               click.get('offset_x', 0.0),
                                               click.get('offset_y', 0.0),
                                               tolerance_px=target_tolerance):
-                        found = True
-                        matched_click_idx = click_idx
-                        used_click_indices.add(click_idx)
-                        break
+                        cands.append(click_idx)
                 elif target_shape == 'freehand':
-                    # НОВОЕ: проверка попадания клика на freehand-линию
                     target_tolerance = target.get('tolerance_px')
                     if target_tolerance is None:
                         target_tolerance = target.get('tolerancePx')
-
                     if target_tolerance is None:
                         target_tolerance = self.default_freehand_tolerance
                     if self._check_freehand_target(click_x, click_y, target,
@@ -1085,14 +1167,27 @@ class TaskEvaluatorService:
                                                   click.get('offset_x', 0.0),
                                                   click.get('offset_y', 0.0),
                                                   tolerance_px=target_tolerance):
-                        found = True
-                        matched_click_idx = click_idx
-                        used_click_indices.add(click_idx)
-                        break
-            
+                        cands.append(click_idx)
+
+            candidate_clicks_by_target.append(cands)
+
+        labels_clicks_for_match = user_input.get('labels_clicks', []) if requires_labels else []
+        preferred_for_match = (
+            self._build_preferred_click_sets_for_labels(targets, candidate_clicks_by_target, labels_clicks_for_match)
+            if requires_labels and isinstance(labels_clicks_for_match, list) and labels_clicks_for_match
+            else None
+        )
+        matched_by_target = self._match_clicks_to_targets_optimal(
+            candidate_clicks_by_target,
+            preferred_clicks_by_target=preferred_for_match,
+        )
+
+        for idx, target in enumerate(targets):
+            matched_click_idx = matched_by_target.get(idx)
+            found = matched_click_idx is not None
             if found:
                 found_targets.add(idx)
-            
+
             targets_info.append({
                 'index': idx,
                 'label': target.get('label', f'Область {idx + 1}'),
@@ -1515,15 +1610,16 @@ class TaskEvaluatorService:
             settings = task_data.get('settings', {})
             tolerance_px = settings.get('tolerancePx', self.default_click_tolerance)
         
-        # ЭТАП 1: Проверка кликов для всех targets
+        # ЭТАП 1: Проверка кликов для всех targets (оптимальное сопоставление)
         clicks = user_input.get('clicks', [])
         found_targets = set()
         click_results = []
-        used_click_indices = set()
-        
+        candidate_clicks_by_target: List[List[int]] = []
+        target_shapes: List[Optional[str]] = []
+
         for idx, target in enumerate(targets):
             target_shape = target.get('shape') or target.get('type')
-            
+
             # Определяем тип target
             if target_shape is None:
                 points = target.get('points', [])
@@ -1536,26 +1632,20 @@ class TaskEvaluatorService:
                         target_shape = 'polygon' if len(points) >= 3 else 'freehand'
                 elif 'point' in target or 'coordinates' in target:
                     target_shape = 'point'
-            
-            found = False
-            matched_click_idx = None
-            
-            # Проверяем все клики на попадание в этот target
+
+            target_shapes.append(target_shape)
+            cands: List[int] = []
+
             for click_idx, click in enumerate(clicks):
-                if click_idx in used_click_indices:
-                    continue
                 click_x = click['x']
                 click_y = click['y']
-                
+
                 if target_shape == 'polygon':
                     if self._check_polygon_target(click_x, click_y, target,
                                                 click.get('scale_factor', 1.0),
                                                 click.get('offset_x', 0.0),
                                                 click.get('offset_y', 0.0)):
-                        found = True
-                        matched_click_idx = click_idx
-                        used_click_indices.add(click_idx)
-                        break
+                        cands.append(click_idx)
                 elif target_shape == 'point':
                     target_tolerance = target.get('tolerance_px')
                     if target_tolerance is None:
@@ -1569,10 +1659,7 @@ class TaskEvaluatorService:
                                               click.get('offset_x', 0.0),
                                               click.get('offset_y', 0.0),
                                               tolerance_px=target_tolerance):
-                        found = True
-                        matched_click_idx = click_idx
-                        used_click_indices.add(click_idx)
-                        break
+                        cands.append(click_idx)
                 elif target_shape == 'freehand':
                     target_tolerance = target.get('tolerance_px')
                     if target_tolerance is None:
@@ -1586,18 +1673,31 @@ class TaskEvaluatorService:
                                                   click.get('offset_x', 0.0),
                                                   click.get('offset_y', 0.0),
                                                   tolerance_px=target_tolerance):
-                        found = True
-                        matched_click_idx = click_idx
-                        used_click_indices.add(click_idx)
-                        break
-            
+                        cands.append(click_idx)
+
+            candidate_clicks_by_target.append(cands)
+
+        labels_clicks_mixed = user_input.get('labels_clicks', [])
+        preferred_mixed = (
+            self._build_preferred_click_sets_for_labels(targets, candidate_clicks_by_target, labels_clicks_mixed)
+            if isinstance(labels_clicks_mixed, list) and labels_clicks_mixed
+            else None
+        )
+        matched_by_target = self._match_clicks_to_targets_optimal(
+            candidate_clicks_by_target,
+            preferred_clicks_by_target=preferred_mixed,
+        )
+
+        for idx, target in enumerate(targets):
+            matched_click_idx = matched_by_target.get(idx)
+            found = matched_click_idx is not None
             if found:
                 found_targets.add(idx)
-            
+
             click_results.append({
                 'target_index': idx,
                 'click_success': found,
-                'requires_line': target_shape == 'freehand',
+                'requires_line': target_shapes[idx] == 'freehand',
                 'matched_click_idx': matched_click_idx if found else None
             })
         

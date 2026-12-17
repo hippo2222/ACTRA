@@ -17,8 +17,12 @@
     s.id = "testui-anim-style";
     s.textContent =
       "@keyframes tuiSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }" +
+      "@keyframes tuiNavNext { from { opacity: 0.72; transform: translateX(8px); } to { opacity: 1; transform: translateX(0); } }" +
+      "@keyframes tuiNavPrev { from { opacity: 0.72; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }" +
       ".tui-question-enter { animation: tuiSlideUp 220ms ease-out forwards; }" +
       ".tui-option-enter { animation: tuiSlideUp 180ms ease-out both; }" +
+      ".tui-nav-next { animation: tuiNavNext 150ms cubic-bezier(0.22, 1, 0.36, 1); }" +
+      ".tui-nav-prev { animation: tuiNavPrev 150ms cubic-bezier(0.22, 1, 0.36, 1); }" +
       ".tui-choice-icon { width: 20px; height: 20px; min-width: 20px; min-height: 20px; max-width: 20px; max-height: 20px; border-width: 2px; border-style: solid; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; box-sizing: border-box; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }" +
       "details[data-testui=\"sidebar-legend\"] summary::-webkit-details-marker { display: none; }" +
       ".tui-choice-icon--radio { border-radius: 9999px; }" +
@@ -31,7 +35,19 @@
       ".tui-choice-icon--error { border-color: var(--color-error, #ef4444); background-color: var(--color-error, #ef4444); color: #ffffff; }" +
       ".tui-choice-dot { width: 8px; height: 8px; border-radius: 9999px; background-color: currentColor; display: block; flex-shrink: 0; }" +
       ".tui-choice-check { width: 13px; height: 13px; stroke-width: 2.5; stroke: currentColor; fill: none; display: block; flex-shrink: 0; }" +
-      "mark[data-testui=\"l2-reference-diff\"] { background-color: color-mix(in srgb, var(--color-warning-light, #fde68a) 55%, transparent); color: inherit; padding: 0; border: 0; border-radius: 2px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--color-warning-darker, #b45309); text-decoration-thickness: 2px; text-underline-offset: 3px; }";
+      "mark[data-testui=\"l2-reference-diff\"] { background-color: color-mix(in srgb, var(--color-warning-light, #fde68a) 55%, transparent); color: inherit; padding: 0; border: 0; border-radius: 2px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--color-warning-darker, #b45309); text-decoration-thickness: 2px; text-underline-offset: 3px; }" +
+      ".tui-card-with-rails { position: relative; padding-left: 3.15rem !important; padding-right: 3.15rem !important; }" +
+      ".tui-side-rail { position: absolute; top: 1px; bottom: 1px; width: 40px; z-index: 4; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--color-text-muted, #64748b); cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease; }" +
+      ".tui-side-rail--prev { left: 1px; border-radius: 15px 0 0 15px; border-right: 1px solid transparent; }" +
+      ".tui-side-rail--next { right: 1px; border-radius: 0 15px 15px 0; border-left: 1px solid transparent; }" +
+      ".tui-side-rail:hover:not(:disabled) { background-color: color-mix(in srgb, var(--color-primary, #27187e) 7%, transparent); border-color: color-mix(in srgb, var(--color-primary, #27187e) 18%, transparent); color: var(--color-primary, #27187e); }" +
+      ".tui-side-rail:focus-visible { outline: 2px solid var(--color-primary, #27187e); outline-offset: -2px; }" +
+      ".tui-side-rail .material-symbols-outlined { font-size: 24px; transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }" +
+      ".tui-side-rail--prev:hover:not(:disabled) .material-symbols-outlined { transform: translateX(-4px); }" +
+      ".tui-side-rail--next:hover:not(:disabled) .material-symbols-outlined { transform: translateX(4px); }" +
+      ".tui-side-rail:disabled { opacity: 0.22; cursor: default; pointer-events: none; }" +
+      "@media (max-width: 640px) { .tui-card-with-rails { padding-left: 2.65rem !important; padding-right: 2.65rem !important; } .tui-side-rail { width: 34px; } }" +
+      "@media (prefers-reduced-motion: reduce) { .tui-question-enter, .tui-option-enter, .tui-nav-next, .tui-nav-prev { animation: none !important; } .tui-choice-icon, .tui-side-rail, .tui-side-rail .material-symbols-outlined { transition: none !important; } }";
     document.head.appendChild(s);
   })();
 
@@ -39,25 +55,27 @@
     l1: {
       textOption: {
         neutral:
-          "flex cursor-pointer items-start gap-3 rounded-xl border border-border-strong/80 hover:border-primary/40 bg-surface-1 px-4 py-3.5 text-sm text-text-main dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark transition-colors hover:bg-surface-2/60 active:scale-[.99]",
+          "flex cursor-pointer items-start gap-3 rounded-xl border-2 border-border-strong/75 hover:border-primary/45 bg-surface-1 px-4 py-3.5 text-sm text-text-main dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark actra-color-smooth transition-colors hover:bg-surface-2/60 active:scale-[.99]",
         selected:
-          "flex cursor-pointer items-start gap-3 rounded-xl border-2 border-primary bg-primary/5 dark:bg-primary/10 px-4 py-3.5 text-sm font-medium text-text-main dark:text-text-on-dark ring-2 ring-primary/15 shadow-xs transition-colors active:scale-[.99]",
+          "flex cursor-pointer items-start gap-3 rounded-xl border-2 border-primary bg-primary/5 dark:bg-primary/10 px-4 py-3.5 text-sm font-medium text-text-main dark:text-text-on-dark ring-2 ring-primary/15 shadow-xs actra-color-smooth transition-colors active:scale-[.99]",
+        reviewNeutral:
+          "flex cursor-default items-start gap-3 rounded-xl border-2 border-border-subtle/85 bg-surface-1 px-4 py-3.5 text-sm text-text-main dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark actra-color-smooth transition-colors",
         reviewCorrectChosen:
-          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-success bg-success-light px-5 py-4 text-sm text-success-text shadow-sm transition-colors dark:border-success dark:bg-success-light dark:text-success-lighter",
+          "flex cursor-default items-start gap-3 rounded-xl border-2 border-success bg-success-light px-4 py-3.5 text-sm text-success-text shadow-sm actra-color-smooth transition-colors dark:border-success dark:bg-success-light dark:text-success-lighter",
         reviewCorrectMissed:
-          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-dashed border-success bg-surface-1 px-5 py-4 text-sm text-success-text shadow-sm transition-colors dark:border-success dark:bg-surface-1 dark:text-success-lighter",
+          "flex cursor-default items-start gap-3 rounded-xl border-2 border-dashed border-success bg-surface-1 px-4 py-3.5 text-sm text-success-text shadow-sm actra-color-smooth transition-colors dark:border-success dark:bg-surface-1 dark:text-success-lighter",
         reviewWrongChosen:
-          "flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-error bg-error-light px-5 py-4 text-sm text-error-dark shadow-sm transition-colors dark:border-error dark:bg-error-light dark:text-error-lighter",
+          "flex cursor-default items-start gap-3 rounded-xl border-2 border-error bg-error-light px-4 py-3.5 text-sm text-error-dark shadow-sm actra-color-smooth transition-colors dark:border-error dark:bg-error-light dark:text-error-lighter",
       },
     },
     l2: {
       open: {
         textareaAnswering:
-          "w-full rounded-xl border border-border-strong dark:border-border-strong bg-surface-1 dark:bg-bg-hover p-3.5 text-sm text-text-main dark:text-text-on-dark placeholder:text-text-secondary dark:placeholder:text-text-secondary focus:ring-2 focus:ring-primary focus:border-primary transition-colors min-h-[120px] leading-relaxed",
+          "w-full rounded-xl border-2 border-border-strong dark:border-border-strong bg-surface-1 dark:bg-bg-hover px-3.5 py-3 text-sm text-text-main dark:text-text-on-dark placeholder:text-text-secondary dark:placeholder:text-text-secondary focus:ring-2 focus:ring-primary focus:border-primary actra-color-smooth transition-colors min-h-[112px] leading-relaxed",
         textareaReviewCorrect:
-          "w-full rounded-xl border-2 border-success bg-surface-1 dark:bg-surface-1 px-3.5 py-2.5 text-sm text-text-main dark:text-text-on-dark cursor-not-allowed leading-relaxed resize-none",
+          "w-full rounded-xl border-2 border-success bg-surface-1 dark:bg-surface-1 px-3.5 py-3 text-sm text-text-main dark:text-text-on-dark cursor-not-allowed actra-color-smooth transition-colors min-h-[112px] leading-relaxed resize-none",
         textareaReviewIncorrect:
-          "w-full rounded-xl border-2 border-error bg-surface-1 dark:bg-surface-1 px-3.5 py-2.5 text-sm text-text-main dark:text-text-on-dark cursor-not-allowed leading-relaxed resize-none",
+          "w-full rounded-xl border-2 border-error bg-surface-1 dark:bg-surface-1 px-3.5 py-3 text-sm text-text-main dark:text-text-on-dark cursor-not-allowed actra-color-smooth transition-colors min-h-[112px] leading-relaxed resize-none",
       },
     },
   };
@@ -420,8 +438,52 @@
       return badge;
     }
 
+    function appendSectionHeaderToShell(wrapper, options = {}, animateEntrance = false) {
+      if (!wrapper || wrapper.querySelector('[data-testui="choice-section-header"]')) return;
+      const title = String(options.title || "").trim();
+      const description = String(options.description || "").trim();
+      const headerClass = String(options.headerClass || "").trim();
+      const badge = options.badge || null;
+
+      if (!title && !description && !badge) return;
+
+      const header = document.createElement("div");
+      header.dataset.testui = "choice-section-header";
+      header.className = (
+        "mt-4 px-3.5 py-2.5 rounded-lg flex items-center justify-between gap-3 " +
+        (animateEntrance ? "s1-feedback-enter " : "") +
+        headerClass
+      ).trim();
+
+      const textBlock = document.createElement("div");
+      textBlock.className = "min-w-0 space-y-0.5";
+
+      if (title) {
+        const titleEl = document.createElement("div");
+        titleEl.className =
+          "text-xs font-semibold text-text-main dark:text-text-on-dark";
+        titleEl.textContent = title;
+        textBlock.appendChild(titleEl);
+      }
+
+      if (description) {
+        const descriptionEl = document.createElement("p");
+        descriptionEl.className =
+          "text-sm leading-relaxed text-text-main dark:text-text-on-dark";
+        descriptionEl.textContent = description;
+        textBlock.appendChild(descriptionEl);
+      }
+
+      header.appendChild(textBlock);
+      if (badge) {
+        header.appendChild(badge);
+      }
+      wrapper.appendChild(header);
+    }
+
     function appendSectionShell(body, options = {}) {
       const wrapper = document.createElement("section");
+      wrapper.dataset.testui = "choice-section";
       wrapper.className = (
         "mt-3 " +
         String(options.wrapperClass || "")
@@ -431,43 +493,7 @@
       content.className = String(options.contentClass || "space-y-3");
       wrapper.appendChild(content);
 
-      const title = String(options.title || "").trim();
-      const description = String(options.description || "").trim();
-      const headerClass = String(options.headerClass || "").trim();
-      const badge = options.badge || null;
-
-      if (title || description || badge) {
-        const header = document.createElement("div");
-        header.className = (
-          "mt-4 px-3.5 py-2.5 rounded-lg flex items-center justify-between gap-3 " +
-          headerClass
-        ).trim();
-
-        const textBlock = document.createElement("div");
-        textBlock.className = "min-w-0 space-y-0.5";
-
-        if (title) {
-          const titleEl = document.createElement("div");
-          titleEl.className =
-            "text-xs font-semibold text-text-main dark:text-text-on-dark";
-          titleEl.textContent = title;
-          textBlock.appendChild(titleEl);
-        }
-
-        if (description) {
-          const descriptionEl = document.createElement("p");
-          descriptionEl.className =
-            "text-sm leading-relaxed text-text-main dark:text-text-on-dark";
-          descriptionEl.textContent = description;
-          textBlock.appendChild(descriptionEl);
-        }
-
-        header.appendChild(textBlock);
-        if (badge) {
-          header.appendChild(badge);
-        }
-        wrapper.appendChild(header);
-      }
+      appendSectionHeaderToShell(wrapper, options, false);
 
       body.appendChild(wrapper);
       return { wrapper, content };
@@ -505,32 +531,159 @@
       };
     }
 
+    function appendExplanationIfPresent(host, currentMeta, raw, animateEntrance) {
+      if (state.mode !== "review" || !currentMeta) return;
+      if (host.querySelector('[data-testui="question-explanation"]')) return;
+      const questionFeedback =
+        state.questionResults && state.questionResults[currentMeta.id];
+      const explanation =
+        (raw && typeof raw.explanation === "string" && raw.explanation.trim()) ||
+        (questionFeedback && typeof questionFeedback.explanation === "string" && questionFeedback.explanation.trim()) ||
+        (questionFeedback && questionFeedback.details && typeof questionFeedback.details.explanation === "string" && questionFeedback.details.explanation.trim());
+
+      if (explanation) {
+        const expCard = document.createElement("div");
+        expCard.dataset.testui = "question-explanation";
+        expCard.className =
+          "mt-3 rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-4" +
+          (animateEntrance ? " s1-feedback-enter" : "");
+        const expHeader = document.createElement("div");
+        expHeader.className = "mb-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted";
+        expHeader.textContent = wt('testui_q.explanation_title', 'Пояснение');
+        const expBody = document.createElement("div");
+        expBody.className = "text-sm text-text-main dark:text-text-on-dark leading-relaxed whitespace-pre-wrap";
+        expBody.textContent = explanation;
+        expCard.appendChild(expHeader);
+        expCard.appendChild(expBody);
+        host.appendChild(expCard);
+      }
+    }
+
+    function syncPersistentCardRails(cardEl) {
+      if (!cardEl) return;
+      const total = Array.isArray(state.questions) ? state.questions.length : 0;
+      const currentIndex = state.currentIndex || 0;
+      const prevBtn = cardEl.querySelector('[data-testui-nav="prev"]');
+      const nextBtn = cardEl.querySelector('[data-testui-nav="next"]');
+      if (prevBtn) prevBtn.disabled = currentIndex <= 0;
+      if (nextBtn) nextBtn.disabled = currentIndex >= total - 1;
+    }
+
     function renderQuestionView() {
+      const reason = state._lastTransitionReason || "rerender";
+      const navDir = state._navDirection || 0;
+      state._lastTransitionReason = "rerender";
+      state._navDirection = 0;
+
+      const currentMeta =
+        (Array.isArray(state.questions) && (state.questions[state.currentIndex] || state.questions[0])) || null;
+      const hasMultiQuestions = Boolean(state.questions && state.questions.length > 1);
+      const hasQuestions = Boolean(currentMeta && state.questions && state.questions.length > 0);
+      const hasS1ActionBar = Boolean(
+        typeof document !== "undefined" && document.getElementById("s1-action-bar")
+      );
+      const topologyKey = `${hasMultiQuestions ? "multi" : "single"}:${hasQuestions ? "q" : "empty"}:${hasS1ActionBar ? "bar" : "nobar"}`;
+
+      const existingCard =
+        main &&
+        main.firstElementChild &&
+        main.firstElementChild.dataset &&
+        main.firstElementChild.dataset.testui === "question-card"
+          ? main.firstElementChild
+          : null;
+
+      if (existingCard && existingCard.dataset.topology === topologyKey) {
+        syncPersistentCardRails(existingCard);
+
+        const canTryInPlaceReviewMorph =
+          hasQuestions &&
+          existingCard.dataset.questionId === String(currentMeta.id) &&
+          existingCard.dataset.questionMode === "answering" &&
+          state.mode === "review" &&
+          typeof existingCard._morphToReview === "function";
+
+        if (canTryInPlaceReviewMorph) {
+          const morphed = existingCard._morphToReview();
+          if (morphed) {
+            existingCard.dataset.questionMode = "review";
+            existingCard._morphToReview = null;
+            return;
+          }
+        }
+
+        const contentHost = existingCard.querySelector('[data-testui="question-content"]');
+        if (contentHost) {
+          existingCard.classList.remove("tui-question-enter");
+          existingCard._morphToReview = null;
+          contentHost.innerHTML = "";
+          populateQuestionContent(contentHost, existingCard, currentMeta, {
+            allowOptionStagger: false,
+          });
+          existingCard.dataset.questionId = currentMeta ? String(currentMeta.id) : "";
+          existingCard.dataset.questionMode = String(state.mode || "answering");
+
+          contentHost.classList.remove("tui-nav-next", "tui-nav-prev");
+          if (reason === "navigate" && navDir !== 0) {
+            void contentHost.offsetWidth;
+            contentHost.classList.add(navDir > 0 ? "tui-nav-next" : "tui-nav-prev");
+          }
+          return;
+        }
+      }
+
       if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.reclaimActionBar === "function") {
         window.TaskRenderer.reclaimActionBar();
       }
       main.innerHTML = "";
-      const currentMeta =
-        state.questions[state.currentIndex] || state.questions[0] || null;
-      const body = renderQuestionBody(currentMeta);
+      const allowInitialEnter =
+        reason === "initial" &&
+        !(typeof window !== "undefined" && window.__S1_TASK_MOUNTING);
+      const body = renderQuestionBody(currentMeta, {
+        topologyKey,
+        allowInitialEnter,
+      });
       main.appendChild(body);
       if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.syncActionBarHost === "function") {
         window.TaskRenderer.syncActionBarHost();
       }
     }
 
-    function renderQuestionBody(currentMeta) {
+    function renderQuestionBody(currentMeta, opts = {}) {
+      const hasMultiQuestions = Boolean(state.questions && state.questions.length > 1);
+      const allowInitialEnter = Boolean(opts.allowInitialEnter);
       const body = document.createElement("div");
+      body.dataset.testui = "question-card";
+      body.dataset.topology = String(opts.topologyKey || "");
+      body.dataset.questionId = currentMeta ? String(currentMeta.id) : "";
+      body.dataset.questionMode = String(state.mode || "answering");
       body.className =
-        "space-y-3 rounded-2xl border border-border-subtle bg-surface-1 px-6 py-5 text-sm text-text-main shadow-sm dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark tui-question-enter lg:px-7 lg:py-6";
+        "space-y-3 rounded-2xl border border-border-subtle bg-surface-1 px-6 py-5 text-sm text-text-main shadow-sm dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark lg:px-7 lg:py-6" +
+        (allowInitialEnter ? " tui-question-enter" : "") +
+        (hasMultiQuestions ? " tui-card-with-rails" : "");
+
+      const contentHost = document.createElement("div");
+      contentHost.dataset.testui = "question-content";
+      contentHost.className = "space-y-3";
+      body.appendChild(contentHost);
+
+      populateQuestionContent(contentHost, body, currentMeta, {
+        allowOptionStagger: allowInitialEnter,
+      });
+
+      // Навигация между вопросами (стрелки или слот под вариантами / полем ответа)
+      renderQuestionNavigation(body);
+
+      return body;
+    }
+
+    function populateQuestionContent(body, cardHost, currentMeta, renderOpts = {}) {
+      const allowOptionStagger = Boolean(renderOpts.allowOptionStagger);
 
       if (!currentMeta || !state.questions.length) {
         const empty = document.createElement("p");
         empty.textContent = wt('testui_q.no_questions', 'В задании нет вопросов');
         body.appendChild(empty);
-        // Навигация между вопросами (стрелки под вариантами / полем ответа)
-        renderQuestionNavigation(body);
-        return body;
+        return;
       }
 
       const raw =
@@ -538,18 +691,9 @@
           state.rawQuestions[currentMeta.index ?? state.currentIndex]) ||
         null;
 
-      // Question heading (+ "Вопрос X из Y" counter consistently for all questions)
+      // Question heading (counter omitted: question grid in sidebar already displays current index & total)
       const qHeader = document.createElement("div");
       qHeader.className = "space-y-1";
-      if (state.questions.length >= 1) {
-        const qCounter = document.createElement("div");
-        qCounter.dataset.testui = "question-counter";
-        qCounter.className = "text-xs font-semibold text-text-secondary dark:text-text-muted";
-        qCounter.textContent = wt('s1.question_n_of_total', 'Вопрос {n} из {total}')
-          .replace('{n}', (state.currentIndex || 0) + 1)
-          .replace('{total}', state.questions.length);
-        qHeader.appendChild(qCounter);
-      }
 
       const qText = document.createElement("h3");
       qText.className =
@@ -607,46 +751,19 @@
       const forceClosedForImageOnly = hasOptions && allImageOptions;
 
       if (state.isOpenMode && !forceClosedForImageOnly) {
-        renderOpenQuestion(body, currentMeta, raw);
+        renderOpenQuestion(body, currentMeta, raw, cardHost);
       } else if (hasOptions) {
         if (hasImageOptions) {
-          renderImageOptions(body, currentMeta, raw);
+          renderImageOptions(body, currentMeta, raw, cardHost, allowOptionStagger);
         } else {
-          renderTextOptions(body, currentMeta, raw);
+          renderTextOptions(body, currentMeta, raw, cardHost, allowOptionStagger);
         }
       }
 
-      if (state.mode === "review") {
-        const questionFeedback =
-          state.questionResults && state.questionResults[currentMeta.id];
-        const explanation =
-          (raw && typeof raw.explanation === "string" && raw.explanation.trim()) ||
-          (questionFeedback && typeof questionFeedback.explanation === "string" && questionFeedback.explanation.trim()) ||
-          (questionFeedback && questionFeedback.details && typeof questionFeedback.details.explanation === "string" && questionFeedback.details.explanation.trim());
-
-        if (explanation) {
-          const expCard = document.createElement("div");
-          expCard.dataset.testui = "question-explanation";
-          expCard.className = "mt-3 rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-4";
-          const expHeader = document.createElement("div");
-          expHeader.className = "mb-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted";
-          expHeader.textContent = wt('testui_q.explanation_title', 'Пояснение');
-          const expBody = document.createElement("div");
-          expBody.className = "text-sm text-text-main dark:text-text-on-dark leading-relaxed whitespace-pre-wrap";
-          expBody.textContent = explanation;
-          expCard.appendChild(expHeader);
-          expCard.appendChild(expBody);
-          body.appendChild(expCard);
-        }
-      }
-
-      // Навигация между вопросами (стрелки под вариантами / полем ответа)
-      renderQuestionNavigation(body);
-
-      return body;
+      appendExplanationIfPresent(body, currentMeta, raw, false);
     }
 
-    function renderOpenQuestion(body, currentMeta, raw) {
+    function renderOpenQuestion(body, currentMeta, raw, cardHost) {
       const qId = currentMeta.id;
       const existing =
         typeof state.answers[qId] === "string" ? state.answers[qId] : "";
@@ -662,10 +779,12 @@
       const isMultiple = isMultipleChoiceQuestion(raw, state);
 
       const textWrapper = document.createElement("div");
+      textWrapper.dataset.testui = "open-question-wrapper";
       textWrapper.className = "mt-2 space-y-3";
 
+      let multiHint = null;
       if (isMultiple) {
-        const multiHint = document.createElement("div");
+        multiHint = document.createElement("div");
         multiHint.dataset.testui = "open-multiple-hint";
         multiHint.className =
           "flex items-center gap-2 rounded-xl bg-primary/10 px-3.5 py-2.5 text-xs font-medium text-primary-dark dark:text-primary-light";
@@ -679,12 +798,17 @@
         textWrapper.appendChild(multiHint);
       }
 
+      const labelRow = document.createElement("div");
+      labelRow.dataset.testui = "open-label-row";
+      labelRow.className = "flex items-center justify-between gap-3";
+
       const label = document.createElement("label");
       label.className =
-        "flex items-center justify-between gap-2 text-xs font-semibold text-text-secondary dark:text-text-secondary";
+        "text-xs font-semibold text-text-secondary dark:text-text-secondary";
       label.textContent = wt('testui_q.your_answer', 'Ваш ответ:');
 
-      textWrapper.appendChild(label);
+      labelRow.appendChild(label);
+      textWrapper.appendChild(labelRow);
 
       const textarea = document.createElement("textarea");
       textarea.className = CLASSMAP.l2.open.textareaAnswering;
@@ -694,6 +818,7 @@
         : wt('testui_q.enter_answer', 'Введите точный ответ');
 
       textarea.addEventListener("input", () => {
+        if (state.mode !== "answering") return;
         const val = textarea.value || "";
         if (val.trim()) {
           state.answers[qId] = val;
@@ -715,28 +840,47 @@
 
       textWrapper.appendChild(textarea);
       body.appendChild(textWrapper);
+
+      if (cardHost) {
+        cardHost._morphToReview = () => {
+          const liveFeedback = state.questionResults && state.questionResults[qId];
+          if (!liveFeedback) return false;
+          if (multiHint && multiHint.parentNode) {
+            multiHint.remove();
+          }
+          populateOpenReviewArtifacts(
+            textWrapper,
+            labelRow,
+            textarea,
+            currentMeta,
+            liveFeedback,
+            textarea.value,
+            true
+          );
+          appendExplanationIfPresent(body, currentMeta, raw, true);
+          return true;
+        };
+      }
     }
 
-    function renderOpenReviewL2(body, currentMeta, feedback, existingText) {
+    function populateOpenReviewArtifacts(
+      textWrapper,
+      labelRow,
+      textarea,
+      currentMeta,
+      feedback,
+      existingText,
+      animateEntrance
+    ) {
       const qId = currentMeta.id;
       const referenceAnswer = getOpenQuestionReferenceAnswer(currentMeta, feedback);
 
-      const textWrapper = document.createElement("div");
-      textWrapper.className = "mt-2 space-y-3";
-
-      const labelRow = document.createElement("div");
-      labelRow.className =
-        "flex items-center justify-between gap-3";
-
-      const label = document.createElement("span");
-      label.className =
-        "text-xs font-semibold text-text-secondary dark:text-text-secondary";
-      label.textContent = wt('testui_q.your_answer', 'Ваш ответ:');
+      const existingBadge = labelRow.querySelector("#l2-status-badge");
+      if (existingBadge) existingBadge.remove();
 
       const badge = document.createElement("div");
       badge.id = "l2-status-badge";
 
-      // Определяем базовый статус и толерантность
       const status = getNormalizedFeedbackStatus(feedback) || "unknown"; // correct / incorrect / unanswered
       const tolType = feedback.tolerance_type || feedback.tolerance || null; // typo / ending / both / normalized
       const tolKinds = Array.isArray(feedback.normalization_kinds)
@@ -794,7 +938,8 @@
 
       if (caveatMatch) {
         badge.className =
-          "inline-flex items-center overflow-hidden rounded-full border border-amber-300 dark:border-amber-600/70 text-xs font-semibold";
+          "inline-flex items-center overflow-hidden rounded-full border border-amber-300 dark:border-amber-600/70 text-xs font-semibold" +
+          (animateEntrance ? " actra-pop" : "");
         badge.dataset.toleranceCaveat = String(tolType);
         const okSeg = document.createElement("span");
         okSeg.className =
@@ -816,28 +961,22 @@
         badge.appendChild(okSeg);
         badge.appendChild(warnSeg);
       } else {
-        badge.className = badgeClass;
+        badge.className = badgeClass + (animateEntrance ? " actra-pop" : "");
         badge.textContent = badgeText;
       }
 
-      labelRow.appendChild(label);
       labelRow.appendChild(badge);
-      textWrapper.appendChild(labelRow);
 
-      const textarea = document.createElement("textarea");
       const textValue =
         existingText ||
         (typeof state.answers[qId] === "string" ? state.answers[qId] : "") ||
         "";
       textarea.value = textValue;
       textarea.readOnly = true;
-      textarea.rows = Math.min(4, Math.max(1, String(textValue).split("\n").length));
       textarea.className =
         status === "incorrect"
           ? CLASSMAP.l2.open.textareaReviewIncorrect
           : CLASSMAP.l2.open.textareaReviewCorrect;
-
-      textWrapper.appendChild(textarea);
 
       let statusLineText = "";
       let statusLineClass = "";
@@ -848,7 +987,6 @@
           ? "text-text-secondary dark:text-text-muted"
           : "text-success-text dark:text-success";
         if (tolType === "typo") {
-          // Top tolerance badge + reference diff already communicate typo acceptance cleanly.
           statusLineText = "";
         } else if (tolType === "ending") {
           statusLineText = wt('testui_q.status_correct_ending', 'Ответ засчитан как верный с учетом окончания слова.');
@@ -867,9 +1005,11 @@
       if (statusLineText) {
         const statusLineWrapper = document.createElement("div");
         statusLineWrapper.id = "l2-status-line";
-        statusLineWrapper.className = hasTolerance
-          ? "flex items-center gap-1.5 text-xs text-text-secondary dark:text-text-muted pt-0.5"
-          : "flex items-start gap-2.5 rounded-xl bg-surface-2/60 px-3.5 py-2.5 dark:bg-surface-2/40";
+        statusLineWrapper.className =
+          (hasTolerance
+            ? "flex items-center gap-1.5 text-xs text-text-secondary dark:text-text-muted pt-0.5"
+            : "flex items-start gap-2.5 rounded-xl bg-surface-2/60 px-3.5 py-2.5 dark:bg-surface-2/40") +
+          (animateEntrance ? " s1-feedback-enter" : "");
 
         const statusIcon = document.createElement("span");
         statusIcon.className = hasTolerance
@@ -889,11 +1029,14 @@
       }
 
       if (status === "incorrect" && referenceAnswer) {
-        appendReferenceAnswerCard(textWrapper, {
+        const refObj = appendReferenceAnswerCard(textWrapper, {
           dataTestUi: "l2-reference-answer",
           title: wt('testui_q.reference_answer', 'Эталонный ответ'),
           html: escapeHtml(referenceAnswer),
         });
+        if (animateEntrance && refObj && refObj.wrapper) {
+          refObj.wrapper.classList.add("s1-feedback-enter");
+        }
       }
 
       if (
@@ -902,13 +1045,46 @@
         hasToleranceAcceptance(feedback)
       ) {
         const diffResult = buildReferenceAnswerDiff(referenceAnswer, textValue);
-        appendReferenceAnswerCard(textWrapper, {
+        const refObj = appendReferenceAnswerCard(textWrapper, {
           dataTestUi: "l2-reference-answer",
           title: wt('testui_q.reference_answer', 'Эталонный ответ'),
           html: diffResult.html || escapeHtml(referenceAnswer),
           hintText: "",
         });
+        if (animateEntrance && refObj && refObj.wrapper) {
+          refObj.wrapper.classList.add("s1-feedback-enter");
+        }
       }
+    }
+
+    function renderOpenReviewL2(body, currentMeta, feedback, existingText) {
+      const textWrapper = document.createElement("div");
+      textWrapper.dataset.testui = "open-question-wrapper";
+      textWrapper.className = "mt-2 space-y-3";
+
+      const labelRow = document.createElement("div");
+      labelRow.dataset.testui = "open-label-row";
+      labelRow.className = "flex items-center justify-between gap-3";
+
+      const label = document.createElement("span");
+      label.className =
+        "text-xs font-semibold text-text-secondary dark:text-text-secondary";
+      label.textContent = wt('testui_q.your_answer', 'Ваш ответ:');
+      labelRow.appendChild(label);
+      textWrapper.appendChild(labelRow);
+
+      const textarea = document.createElement("textarea");
+      textWrapper.appendChild(textarea);
+
+      populateOpenReviewArtifacts(
+        textWrapper,
+        labelRow,
+        textarea,
+        currentMeta,
+        feedback,
+        existingText,
+        false
+      );
 
       body.appendChild(textWrapper);
     }
@@ -1670,23 +1846,50 @@
       return "/api/local-image?path=" + encodeURIComponent(imgSrc);
     }
 
-    function renderTextOptions(body, currentMeta, raw) {
+    function renderTextOptions(body, currentMeta, raw, cardHost, allowOptionStagger) {
       const isMultiple = isMultipleChoiceQuestion(raw, state);
 
       const currentAnswer = state.answers[currentMeta.id];
       const questionFeedback =
         state.questionResults && state.questionResults[currentMeta.id];
-      const reviewShell =
-        state.mode === "review" && questionFeedback
-          ? appendSectionShell(body, {
-              ...getChoiceReviewMeta(questionFeedback, isMultiple),
-              contentClass: "space-y-3",
-            })
-          : null;
+      const sectionShell = appendSectionShell(body, {
+        ...(state.mode === "review" && questionFeedback
+          ? getChoiceReviewMeta(questionFeedback, isMultiple)
+          : {}),
+        contentClass: "space-y-3",
+      });
 
       const optionsWrapper = document.createElement("div");
-      optionsWrapper.className = reviewShell ? "space-y-3" : "mt-3 space-y-3";
+      optionsWrapper.className = "space-y-3";
       const optionRows = [];
+
+      function computeTextOptionReviewPresentation(idx, fb) {
+        const correctIds = toOptionIndexSet(fb.correct_option_ids);
+        const userIds = toOptionIndexSet(fb.user_option_ids);
+        const isCorrect = correctIds.has(idx);
+        const isChosen = userIds.has(idx);
+        let optionClass = CLASSMAP.l1.textOption.reviewNeutral;
+        let reviewTagText = "";
+        let reviewTagTone = "neutral";
+
+        if (isCorrect && isChosen) {
+          optionClass = CLASSMAP.l1.textOption.reviewCorrectChosen;
+          reviewTagText = wt('testui_q.review_selected_correct', 'Выбрано верно');
+          reviewTagTone = "success";
+        } else if (isCorrect && !isChosen) {
+          optionClass = CLASSMAP.l1.textOption.reviewCorrectMissed;
+          reviewTagText = isMultiple
+            ? wt('testui_q.review_correct_missed', 'Правильный (не выбран)')
+            : wt('testui_q.review_correct_option', 'Правильный');
+          reviewTagTone = "success";
+        } else if (!isCorrect && isChosen) {
+          optionClass = CLASSMAP.l1.textOption.reviewWrongChosen;
+          reviewTagText = wt('testui_q.your_choice_badge', 'Ваш выбор');
+          reviewTagTone = "error";
+        }
+
+        return { optionClass, reviewTagText, reviewTagTone, isChosen };
+      }
 
       function syncTextOptionSelectionState() {
         const liveAnswer = state.answers[currentMeta.id];
@@ -1719,37 +1922,22 @@
         }
 
         if (state.mode === "review" && questionFeedback) {
-          const correctIds = toOptionIndexSet(questionFeedback.correct_option_ids);
-          const userIds = toOptionIndexSet(questionFeedback.user_option_ids);
-          const isCorrect = correctIds.has(idx);
-          const isChosen = userIds.has(idx);
-          isChosenInReview = isChosen;
-
-          if (isCorrect && isChosen) {
-            optionClass = CLASSMAP.l1.textOption.reviewCorrectChosen;
-            reviewTagText = wt('testui_q.review_selected_correct', 'Выбрано верно');
-            reviewTagTone = "success";
-          } else if (isCorrect && !isChosen) {
-            optionClass = CLASSMAP.l1.textOption.reviewCorrectMissed;
-            reviewTagText = isMultiple
-              ? wt('testui_q.review_correct_missed', 'Правильный (не выбран)')
-              : wt('testui_q.review_correct_option', 'Правильный');
-            reviewTagTone = "success";
-          } else if (!isCorrect && isChosen) {
-            optionClass = CLASSMAP.l1.textOption.reviewWrongChosen;
-            reviewTagText = wt('testui_q.your_choice_badge', 'Ваш выбор');
-            reviewTagTone = "error";
-          }
+          const rev = computeTextOptionReviewPresentation(idx, questionFeedback);
+          optionClass = rev.optionClass;
+          reviewTagText = rev.reviewTagText;
+          reviewTagTone = rev.reviewTagTone;
+          isChosenInReview = rev.isChosen;
         }
 
-        optionRow.className = optionClass + " tui-option-enter";
-        optionRow.style.animationDelay = `${idx * 0.04}s`;
+        optionRow.className = optionClass + (allowOptionStagger ? " tui-option-enter" : "");
+        if (allowOptionStagger) {
+          optionRow.style.animationDelay = `${idx * 0.04}s`;
+        }
         optionRow.setAttribute("data-testui-option-index", String(idx));
 
         const input = document.createElement("input");
         input.type = isMultiple ? "checkbox" : "radio";
         input.name = `q_${currentMeta.id}`;
-        // Прячем нативный radio/checkbox, оставляя только визуальное выделение строки.
         input.className = "hidden";
 
         if (isMultiple) {
@@ -1827,7 +2015,6 @@
           }
         });
 
-
         const textWrapper = document.createElement("div");
         textWrapper.className = "flex min-w-0 flex-1 items-start justify-between gap-3";
         const txt = document.createElement("span");
@@ -1836,7 +2023,9 @@
         textWrapper.appendChild(txt);
 
         if (reviewTagText) {
-          textWrapper.appendChild(createCompactStatusBadge(reviewTagText, reviewTagTone));
+          const tagBadge = createCompactStatusBadge(reviewTagText, reviewTagTone);
+          tagBadge.dataset.testui = "option-review-tag";
+          textWrapper.appendChild(tagBadge);
         }
 
         const iconEl = createChoiceControlIcon(
@@ -1849,44 +2038,121 @@
         optionRow.appendChild(iconEl);
         optionRow.appendChild(textWrapper);
         optionsWrapper.appendChild(optionRow);
-        optionRows.push({ idx, input, optionRow, iconEl });
+        optionRows.push({ idx, input, optionRow, iconEl, textWrapper });
       });
 
-      if (reviewShell) {
-        reviewShell.content.appendChild(optionsWrapper);
-      } else {
-        body.appendChild(optionsWrapper);
-        if (state.mode === "answering" && isMultiple) {
-          body.appendChild(createInstructionBadge(true));
-        }
+      sectionShell.content.appendChild(optionsWrapper);
+      let instructionBadgeEl = null;
+      if (state.mode === "answering" && isMultiple) {
+        instructionBadgeEl = createInstructionBadge(true);
+        body.appendChild(instructionBadgeEl);
+      }
+
+      if (cardHost && state.mode === "answering") {
+        cardHost._morphToReview = () => {
+          const liveFeedback = state.questionResults && state.questionResults[currentMeta.id];
+          if (!liveFeedback) return false;
+          if (instructionBadgeEl && instructionBadgeEl.parentNode) {
+            instructionBadgeEl.remove();
+          }
+          optionRows.forEach(({ idx, input, optionRow, iconEl, textWrapper }) => {
+            input.disabled = true;
+            optionRow.style.animationDelay = "";
+            const rev = computeTextOptionReviewPresentation(idx, liveFeedback);
+            optionRow.className = rev.optionClass;
+            const oldTag = textWrapper.querySelector('[data-testui="option-review-tag"]');
+            if (oldTag) oldTag.remove();
+            if (rev.reviewTagText) {
+              const tagBadge = createCompactStatusBadge(rev.reviewTagText, rev.reviewTagTone);
+              tagBadge.dataset.testui = "option-review-tag";
+              tagBadge.classList.add("actra-pop");
+              textWrapper.appendChild(tagBadge);
+            }
+            updateChoiceControlIcon(
+              iconEl,
+              isMultiple,
+              rev.isChosen,
+              rev.reviewTagTone !== "neutral" ? rev.reviewTagTone : null,
+              true
+            );
+          });
+          appendSectionHeaderToShell(
+            sectionShell.wrapper,
+            getChoiceReviewMeta(liveFeedback, isMultiple),
+            true
+          );
+          appendExplanationIfPresent(body, currentMeta, raw, true);
+          return true;
+        };
       }
     }
 
-    function renderImageOptions(body, currentMeta, raw) {
+    function renderImageOptions(body, currentMeta, raw, cardHost, allowOptionStagger) {
       // Используем компактную адаптивную сетку для вариантов с изображениями.
       const isMultiple = isMultipleChoiceQuestion(raw, state);
       const currentAnswer = state.answers[currentMeta.id];
       const questionFeedback =
         state.questionResults && state.questionResults[currentMeta.id];
-      const reviewShell =
-        state.mode === "review" && questionFeedback
-          ? appendSectionShell(body, {
-              ...getChoiceReviewMeta(questionFeedback, isMultiple),
-              contentClass: "",
-            })
-          : null;
+      const sectionShell = appendSectionShell(body, {
+        ...(state.mode === "review" && questionFeedback
+          ? getChoiceReviewMeta(questionFeedback, isMultiple)
+          : {}),
+        contentClass: "",
+      });
 
       const optionCount = Array.isArray(raw.answers) ? raw.answers.length : 0;
       const grid = document.createElement("div");
       grid.className =
         optionCount <= 1
-          ? "mt-3 grid grid-cols-1 gap-3 max-w-md"
+          ? "grid grid-cols-1 gap-3 max-w-md"
           : optionCount === 2
-            ? "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"
+            ? "grid grid-cols-1 gap-3 sm:grid-cols-2"
             : optionCount === 3
-              ? "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3"
-              : "mt-3 grid grid-cols-2 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4";
+              ? "grid grid-cols-1 gap-3 sm:grid-cols-3"
+              : "grid grid-cols-2 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4";
       const optionCards = [];
+
+      const IMAGE_CARD_CLASSES = {
+        neutral:
+          "flex flex-col gap-2.5 rounded-2xl border-2 border-border-subtle bg-surface-1 p-3 shadow-xs actra-color-smooth transition-colors transition-transform active:scale-[.99] cursor-pointer group hover:-translate-y-[1px] hover:border-border-strong hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:hover:bg-bg-hover",
+        selected:
+          "flex flex-col gap-2.5 rounded-2xl border-2 border-primary bg-primary/5 dark:bg-primary/10 p-3 ring-2 ring-primary/20 shadow-xs actra-color-smooth transition-colors transition-transform active:scale-[.99] cursor-pointer group",
+        reviewNeutral:
+          "flex flex-col gap-2.5 rounded-2xl border-2 border-border-subtle bg-surface-1 p-3 shadow-xs actra-color-smooth transition-colors cursor-default group dark:border-border-strong dark:bg-surface-1",
+        reviewCorrectChosen:
+          "flex flex-col gap-2.5 rounded-2xl border-2 border-success bg-success-light p-3 shadow-sm text-success-text dark:border-success dark:bg-success-light dark:text-success-lighter actra-color-smooth transition-colors cursor-default group",
+        reviewCorrectMissed:
+          "flex flex-col gap-2.5 rounded-2xl border-2 border-dashed border-success bg-surface-1 p-3 shadow-sm text-success-text dark:border-success dark:bg-surface-1 dark:text-success-lighter actra-color-smooth transition-colors cursor-default group",
+        reviewWrongChosen:
+          "flex flex-col gap-2.5 rounded-2xl border-2 border-error bg-error-light p-3 shadow-sm text-error-dark dark:border-error dark:bg-error-light dark:text-error-lighter actra-color-smooth transition-colors cursor-default group",
+      };
+
+      function computeImageOptionReviewPresentation(idx, fb) {
+        const correctIds = toOptionIndexSet(fb.correct_option_ids);
+        const userIds = toOptionIndexSet(fb.user_option_ids);
+        const isCorrect = correctIds.has(idx);
+        const isChosen = userIds.has(idx);
+        let cardClass = IMAGE_CARD_CLASSES.reviewNeutral;
+        let reviewTagText = "";
+        let reviewTagTone = "neutral";
+
+        if (isCorrect && isChosen) {
+          cardClass = IMAGE_CARD_CLASSES.reviewCorrectChosen;
+          reviewTagText = wt('testui_q.review_selected_correct', 'Выбрано верно');
+          reviewTagTone = "success";
+        } else if (isCorrect && !isChosen) {
+          cardClass = IMAGE_CARD_CLASSES.reviewCorrectMissed;
+          reviewTagText = isMultiple
+            ? wt('testui_q.review_correct_missed', 'Правильный (не выбран)')
+            : wt('testui_q.review_correct_option', 'Правильный');
+          reviewTagTone = "success";
+        } else if (!isCorrect && isChosen) {
+          cardClass = IMAGE_CARD_CLASSES.reviewWrongChosen;
+          reviewTagText = wt('testui_q.your_choice_badge', 'Ваш выбор');
+          reviewTagTone = "error";
+        }
+        return { cardClass, reviewTagText, reviewTagTone, isChosen };
+      }
 
       function syncImageOptionSelectionState() {
         const liveAnswer = state.answers[currentMeta.id];
@@ -1896,8 +2162,8 @@
             : typeof liveAnswer === "number" && liveAnswer === idx;
           input.checked = isSelected;
           card.className = isSelected
-            ? "flex flex-col gap-2.5 rounded-2xl border-2 border-primary bg-primary/5 dark:bg-primary/10 p-3 ring-2 ring-primary/20 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group"
-            : "flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-surface-1 p-3 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group hover:border-border-strong hover:bg-surface-2/60 dark:border-border-strong dark:bg-surface-1 dark:hover:bg-surface-2/60";
+            ? IMAGE_CARD_CLASSES.selected
+            : IMAGE_CARD_CLASSES.neutral;
           captionEl.className = isSelected
             ? "text-sm text-text-main dark:text-text-on-dark text-center font-bold leading-relaxed"
             : "text-sm text-text-secondary dark:text-text-muted text-center font-medium leading-relaxed";
@@ -1909,14 +2175,11 @@
         const imgSrc = resolveImageUrlForWeb(ans);
         const caption = ans && ans.text ? ans.text : "";
 
-        // Оборачиваем карточку в отдельный контейнер, чтобы лупа жила
-        // вне <label> (без вложенного button в label и не перекрывая рисунок).
         const wrapper = document.createElement("div");
         wrapper.className = "relative group";
 
         const card = document.createElement("label");
-        let cardClass =
-          "flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-surface-1 p-3 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group hover:-translate-y-[1px] hover:border-border-strong hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:hover:bg-bg-hover";
+        let cardClass = IMAGE_CARD_CLASSES.neutral;
         let reviewTagText = "";
         let reviewTagTone = "neutral";
         let isChosenInReview = false;
@@ -1926,39 +2189,21 @@
           : typeof currentAnswer === "number" && currentAnswer === idx;
 
         if (state.mode === "answering" && isSelected) {
-          cardClass =
-            "flex flex-col gap-3 rounded-2xl border-2 border-primary bg-primary/5 dark:bg-primary/10 p-3 ring-2 ring-primary/20 shadow-xs transition-colors transition-transform active:scale-[.99] cursor-pointer group";
+          cardClass = IMAGE_CARD_CLASSES.selected;
         }
 
         if (state.mode === "review" && questionFeedback) {
-          const correctIds = toOptionIndexSet(questionFeedback.correct_option_ids);
-          const userIds = toOptionIndexSet(questionFeedback.user_option_ids);
-          const isCorrect = correctIds.has(idx);
-          const isChosen = userIds.has(idx);
-          isChosenInReview = isChosen;
-
-          if (isCorrect && isChosen) {
-            cardClass =
-              "flex flex-col gap-2.5 rounded-2xl border-2 border-success bg-success-light p-3 shadow-sm text-success-text dark:border-success dark:bg-success-light dark:text-success-lighter transition-colors cursor-pointer group";
-            reviewTagText = wt('testui_q.review_selected_correct', 'Выбрано верно');
-            reviewTagTone = "success";
-          } else if (isCorrect && !isChosen) {
-            cardClass =
-              "flex flex-col gap-2.5 rounded-2xl border-2 border-dashed border-success bg-surface-1 p-3 shadow-sm text-success-text dark:border-success dark:bg-surface-1 dark:text-success-lighter transition-colors cursor-pointer group";
-            reviewTagText = isMultiple
-              ? wt('testui_q.review_correct_missed', 'Правильный (не выбран)')
-              : wt('testui_q.review_correct_option', 'Правильный');
-            reviewTagTone = "success";
-          } else if (!isCorrect && isChosen) {
-            cardClass =
-              "flex flex-col gap-2.5 rounded-2xl border-2 border-error bg-error-light p-3 shadow-sm text-error-dark dark:border-error dark:bg-error-light dark:text-error-lighter transition-colors cursor-pointer group";
-            reviewTagText = wt('testui_q.your_choice_badge', 'Ваш выбор');
-            reviewTagTone = "error";
-          }
+          const rev = computeImageOptionReviewPresentation(idx, questionFeedback);
+          cardClass = rev.cardClass;
+          reviewTagText = rev.reviewTagText;
+          reviewTagTone = rev.reviewTagTone;
+          isChosenInReview = rev.isChosen;
         }
 
-        card.className = cardClass + " tui-option-enter";
-        card.style.animationDelay = `${idx * 0.04}s`;
+        card.className = cardClass + (allowOptionStagger ? " tui-option-enter" : "");
+        if (allowOptionStagger) {
+          card.style.animationDelay = `${idx * 0.04}s`;
+        }
         card.setAttribute("data-testui-option-index", String(idx));
 
         const imgBox = document.createElement("div");
@@ -1970,18 +2215,13 @@
           img.src = finalSrc;
           img.alt = caption || wt('testui_q.answer_option_alt', 'Вариант ответа');
           img.className = "w-full h-full object-contain";
-          // ВАЖНО: не вешаем обработчик click на img, чтобы он не запускал зум,
-          // выбор варианта обрабатывается через label/input.
           imgBox.appendChild(img);
-
         }
 
         const captionEl = document.createElement("p");
-        // Стиль подписи как в макете IMG-A1: выбранный вариант — синий и жирный,
-        // остальные — серые и обычные.
         if (state.mode === "answering" && isSelected) {
           captionEl.className =
-            "text-sm text-primary-fg text-center font-bold leading-relaxed";
+            "text-sm text-text-main dark:text-text-on-dark text-center font-bold leading-relaxed";
         } else {
           captionEl.className =
             "text-sm text-text-secondary dark:text-text-muted text-center font-medium leading-relaxed";
@@ -2044,8 +2284,6 @@
           applySelection(!!input.checked);
         });
 
-        // Явно используем label+input: клик по карточке выбирает вариант.
-        // Обработчик на card НЕ вызывает зум и не мешает лупе (которая стопорит всплытие).
         card.addEventListener("click", (ev) => {
           if (ev.defaultPrevented) return;
           if (state.mode !== "answering") return;
@@ -2076,6 +2314,7 @@
         topLeftGroup.appendChild(iconEl);
         if (reviewTagText) {
           const reviewTag = createCompactStatusBadge(reviewTagText, reviewTagTone);
+          reviewTag.dataset.testui = "option-review-tag";
           topLeftGroup.appendChild(reviewTag);
         }
         cardTopBar.appendChild(topLeftGroup);
@@ -2084,12 +2323,10 @@
         card.appendChild(imgBox);
         card.appendChild(captionEl);
         card.appendChild(input);
-        optionCards.push({ idx, input, card, captionEl, iconEl });
+        optionCards.push({ idx, input, card, captionEl, iconEl, topLeftGroup });
 
         wrapper.appendChild(card);
 
-        // Кнопка-лупа живёт в зарезервированной верхней шапке карточки (вне <label>),
-        // чтобы не перекрывать сам рисунок схемы и не запускать выбор варианта.
         if (imgSrc) {
           const finalSrc = resolveImageUrlForWeb(imgSrc);
           const zoomBtn = document.createElement("button");
@@ -2112,15 +2349,52 @@
         grid.appendChild(wrapper);
       });
 
-      if (reviewShell) {
-        reviewShell.content.appendChild(grid);
-      } else {
-        body.appendChild(grid);
-        if (state.mode === "answering" && isMultiple) {
-          body.appendChild(createInstructionBadge(true));
-        }
+      sectionShell.content.appendChild(grid);
+      let instructionBadgeEl = null;
+      if (state.mode === "answering" && isMultiple) {
+        instructionBadgeEl = createInstructionBadge(true);
+        body.appendChild(instructionBadgeEl);
       }
 
+      if (cardHost && state.mode === "answering") {
+        cardHost._morphToReview = () => {
+          const liveFeedback = state.questionResults && state.questionResults[currentMeta.id];
+          if (!liveFeedback) return false;
+          if (instructionBadgeEl && instructionBadgeEl.parentNode) {
+            instructionBadgeEl.remove();
+          }
+          optionCards.forEach(({ idx, input, card, captionEl, iconEl, topLeftGroup }) => {
+            input.disabled = true;
+            card.style.animationDelay = "";
+            const rev = computeImageOptionReviewPresentation(idx, liveFeedback);
+            card.className = rev.cardClass;
+            captionEl.className =
+              "text-sm text-text-secondary dark:text-text-muted text-center font-medium leading-relaxed";
+            const oldTag = topLeftGroup.querySelector('[data-testui="option-review-tag"]');
+            if (oldTag) oldTag.remove();
+            if (rev.reviewTagText) {
+              const reviewTag = createCompactStatusBadge(rev.reviewTagText, rev.reviewTagTone);
+              reviewTag.dataset.testui = "option-review-tag";
+              reviewTag.classList.add("actra-pop");
+              topLeftGroup.appendChild(reviewTag);
+            }
+            updateChoiceControlIcon(
+              iconEl,
+              isMultiple,
+              rev.isChosen,
+              rev.reviewTagTone !== "neutral" ? rev.reviewTagTone : null,
+              true
+            );
+          });
+          appendSectionHeaderToShell(
+            sectionShell.wrapper,
+            getChoiceReviewMeta(liveFeedback, isMultiple),
+            true
+          );
+          appendExplanationIfPresent(body, currentMeta, raw, true);
+          return true;
+        };
+      }
     }
 
     function renderQuestionNavigation(body) {
@@ -2149,41 +2423,41 @@
       const total = state.questions.length;
       const currentIndex = state.currentIndex || 0;
 
-      if (hasS1ActionBar) {
-        const navDivider = document.createElement("div");
-        navDivider.className = "mt-5 h-px w-full bg-border-subtle dark:bg-border-strong";
-        navDivider.setAttribute("aria-hidden", "true");
-        body.appendChild(navDivider);
-      }
-      const nav = document.createElement("div");
-      nav.className = hasS1ActionBar
-        ? "mt-3.5 flex w-full flex-nowrap items-center justify-between gap-2"
-        : "mt-5 flex w-full items-center justify-between border-t border-border-subtle pt-3.5 dark:border-border-strong";
-
+      // R2: Inner vertical edge rails flush to left/right borders of the question card
       const prevBtn = document.createElement("button");
       prevBtn.type = "button";
-      prevBtn.className =
-        "flex items-center justify-center rounded-full size-9 border border-border-strong bg-surface-1 text-text-main shadow-xs transition-colors hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:hover:bg-bg-hover disabled:cursor-default disabled:border-border-subtle disabled:bg-surface-2/60 disabled:text-text-disabled disabled:shadow-none disabled:opacity-60 disabled:hover:translate-y-0";
+      prevBtn.className = "tui-side-rail tui-side-rail--prev";
+      prevBtn.dataset.testuiNav = "prev";
+      const prevAria = wt("testui_q.prev_question_aria", "Предыдущий вопрос");
+      prevBtn.setAttribute("aria-label", prevAria);
+      prevBtn.title = prevAria;
       prevBtn.disabled = currentIndex <= 0;
 
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
-      nextBtn.className =
-        "flex items-center justify-center rounded-full size-9 border border-border-strong bg-surface-1 text-text-main shadow-xs transition-colors hover:-translate-y-[1px] hover:bg-bg-hover dark:border-border-strong dark:bg-surface-1 dark:text-text-on-dark dark:hover:bg-bg-hover disabled:cursor-default disabled:border-border-subtle disabled:bg-surface-2/60 disabled:text-text-disabled disabled:shadow-none disabled:opacity-60 disabled:hover:translate-y-0";
+      nextBtn.className = "tui-side-rail tui-side-rail--next";
+      nextBtn.dataset.testuiNav = "next";
+      const nextAria = wt("testui_q.next_question_aria", "Следующий вопрос");
+      nextBtn.setAttribute("aria-label", nextAria);
+      nextBtn.title = nextAria;
       nextBtn.disabled = currentIndex >= total - 1;
 
       const prevIcon = document.createElement("span");
-      prevIcon.className = "material-symbols-outlined text-xl";
+      prevIcon.className = "material-symbols-outlined";
+      prevIcon.setAttribute("aria-hidden", "true");
       prevIcon.textContent = "chevron_left";
       prevBtn.appendChild(prevIcon);
 
       const nextIcon = document.createElement("span");
-      nextIcon.className = "material-symbols-outlined text-xl";
+      nextIcon.className = "material-symbols-outlined";
+      nextIcon.setAttribute("aria-hidden", "true");
       nextIcon.textContent = "chevron_right";
       nextBtn.appendChild(nextIcon);
 
       prevBtn.addEventListener("click", () => {
         if (state.currentIndex > 0) {
+          state._navDirection = -1;
+          state._lastTransitionReason = "navigate";
           state.currentIndex -= 1;
           state.visitedIndices = state.visitedIndices || {};
           state.visitedIndices[state.currentIndex] = true;
@@ -2200,7 +2474,10 @@
       });
 
       nextBtn.addEventListener("click", () => {
-        if (state.currentIndex < total - 1) {
+        const liveTotal = Array.isArray(state.questions) ? state.questions.length : 0;
+        if (state.currentIndex < liveTotal - 1) {
+          state._navDirection = 1;
+          state._lastTransitionReason = "navigate";
           state.currentIndex += 1;
           state.visitedIndices = state.visitedIndices || {};
           state.visitedIndices[state.currentIndex] = true;
@@ -2216,22 +2493,8 @@
         }
       });
 
-      if (hasS1ActionBar) {
-        const navControls = document.createElement("div");
-        navControls.className = "flex items-center gap-1.5 shrink-0";
-        navControls.appendChild(prevBtn);
-        navControls.appendChild(nextBtn);
-        nav.appendChild(navControls);
-
-        const actionSlot = document.createElement("div");
-        actionSlot.className = "s1-action-slot ml-auto";
-        actionSlot.setAttribute("data-s1-action-slot", "inline");
-        nav.appendChild(actionSlot);
-      } else {
-        nav.appendChild(prevBtn);
-        nav.appendChild(nextBtn);
-      }
-      body.appendChild(nav);
+      body.appendChild(prevBtn);
+      body.appendChild(nextBtn);
     }
 
     return { renderQuestionView };

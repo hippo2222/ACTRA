@@ -327,7 +327,8 @@ describe("TestUI Multiple Choice Indicators (Level 1 & Level 2)", () => {
     const renderer = TestUIQuestion.createQuestionRenderer(state, main);
     renderer.renderQuestionView();
 
-    expect(main.querySelector('[data-testui="question-counter"]')?.textContent).toBe("Вопрос 1 из 1");
+    // Question counter "Вопрос N из M" is omitted across TestUI cards
+    expect(main.querySelector('[data-testui="question-counter"]')).toBeNull();
 
     const grid = main.querySelector(".grid");
     expect(grid?.className).toContain("sm:grid-cols-3");

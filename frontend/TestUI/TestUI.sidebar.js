@@ -125,10 +125,10 @@
     if (!status) {
       if (isPendingUnanswered && isCurrent) {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-warning-light bg-warning-lighter text-warning-darker font-bold text-sm ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-primary/40 shadow-sm";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-warning bg-warning-lighter text-warning-text font-bold text-sm ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-primary/40 shadow-sm";
       } else if (isPendingUnanswered) {
         cls =
-          "relative flex items-center justify-center size-10 rounded-xl border-2 border-warning-light bg-warning-lighter text-warning-darker font-bold text-sm shadow-sm hover:-translate-y-[1px] hover:bg-warning-light transition-colors";
+          "relative flex items-center justify-center size-10 rounded-xl border-2 border-warning bg-warning-lighter text-warning-text font-bold text-sm shadow-sm hover:-translate-y-[1px] hover:bg-warning-light transition-colors";
       } else if (isAnswered && isCurrent) {
         cls =
           "relative flex items-center justify-center size-10 rounded-xl border-2 border-primary bg-primary text-primary-fg font-bold text-sm ring-2 ring-offset-2 ring-offset-surface-1 dark:ring-offset-surface-2 ring-primary/40 shadow-sm";
@@ -163,13 +163,23 @@
       }
     }
 
-    return cls;
+    return cls + " actra-color-smooth";
   }
 
   function renderSidebarItem(item, state, q, idx) {
     item.type = "button";
     item.className = getSidebarItemClass(state, idx);
     item.dataset.questionIndex = String(idx);
+    const existingSpan =
+      item.childElementCount === 1 &&
+      item.firstElementChild &&
+      item.firstElementChild.tagName === "SPAN"
+        ? item.firstElementChild
+        : null;
+    if (existingSpan) {
+      existingSpan.textContent = String(idx + 1);
+      return;
+    }
     item.textContent = "";
 
     const label = document.createElement("span");
@@ -179,10 +189,11 @@
 
   function renderSidebar(ctx) {
     const { state, listElement, onSelectQuestion } = ctx;
-
-    listElement.innerHTML = "";
+    if (!listElement) return;
+    listElement._onSelectQuestion = onSelectQuestion;
 
     if (!state.questions || state.questions.length === 0) {
+      listElement.innerHTML = "";
       const empty = document.createElement("li");
       empty.className =
         "col-span-5 rounded-xl border-2 border-dashed border-border-strong bg-surface-2 px-3 py-3 text-center text-xs text-text-muted dark:border-border-strong dark:bg-surface-2 dark:text-text-muted";
@@ -191,12 +202,26 @@
       return;
     }
 
+    const existingItems = listElement.querySelectorAll("button[data-question-index]");
+    if (
+      existingItems.length === state.questions.length &&
+      listElement.childElementCount === state.questions.length
+    ) {
+      state.questions.forEach((q, idx) => {
+        renderSidebarItem(existingItems[idx], state, q, idx);
+      });
+      return;
+    }
+
+    listElement.innerHTML = "";
+
     state.questions.forEach((q, idx) => {
       const item = document.createElement("button");
       renderSidebarItem(item, state, q, idx);
       item.addEventListener("click", () => {
-        if (typeof onSelectQuestion === "function") {
-          onSelectQuestion(idx);
+        const handler = listElement._onSelectQuestion;
+        if (typeof handler === "function") {
+          handler(idx);
         }
       });
       listElement.appendChild(item);

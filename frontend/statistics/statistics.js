@@ -170,7 +170,7 @@ const StatisticsApp = {
             info: 'bg-info text-white',
         };
         const toast = document.createElement('div');
-        toast.className = `fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] px-5 py-3 rounded-xl shadow-lg text-sm font-medium ${palette[type] || palette.info} transition-all opacity-0 translate-y-2`;
+        toast.className = `fixed bottom-6 left-1/2 -translate-x-1/2 w-max max-w-[calc(100vw-2rem)] z-[10000] px-5 py-3 rounded-xl shadow-lg text-sm font-medium ${palette[type] || palette.info} transition-all opacity-0 translate-y-2`;
         toast.textContent = message;
         document.body.appendChild(toast);
         requestAnimationFrame(() => {
@@ -313,6 +313,9 @@ const StatisticsApp = {
             return;
         }
         this.state.currentMetric = metricId;
+        if (window.UiPrefs && typeof window.UiPrefs.set === 'function') {
+            window.UiPrefs.set('statistics.metric', metricId);
+        }
         this.state.focusedDay = null;
         this.state.focusSource = null;
         this.updateMetricToggle();
@@ -548,6 +551,22 @@ const StatisticsApp = {
                     avatar_seed: cachedUser.avatarSeed || cachedUser.avatar_seed
                 };
                 this.updateUserDisplay();
+            }
+            if (window.UiPrefs && typeof window.UiPrefs.get === 'function') {
+                const savedPeriod = Number(window.UiPrefs.get('statistics.period', 7, [7, 30, 90]));
+                if ([7, 30, 90].includes(savedPeriod)) {
+                    this.state.currentPeriod = savedPeriod;
+                    document.querySelectorAll('.period-btn').forEach(btn => {
+                        const isActive = parseInt(btn.dataset.period, 10) === savedPeriod;
+                        btn.className = `period-btn segmented-control__button transition-all${isActive ? ' active is-active' : ''}`;
+                        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+                    });
+                }
+                const savedMetric = window.UiPrefs.get('statistics.metric', 'study', Object.keys(this.metricOptions));
+                if (savedMetric && this.metricOptions[savedMetric]) {
+                    this.state.currentMetric = savedMetric;
+                    this.updateMetricToggle();
+                }
             }
             this.initGlobalTooltip();
             this.bindEvents();
@@ -1027,6 +1046,9 @@ const StatisticsApp = {
         if (this.state.currentPeriod === days) return;
 
         this.state.currentPeriod = days;
+        if (window.UiPrefs && typeof window.UiPrefs.set === 'function') {
+            window.UiPrefs.set('statistics.period', days);
+        }
         this.state.focusedDay = null;
         this.state.focusSource = null;
         let hadPeriodLoadError = false;

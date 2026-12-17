@@ -5,6 +5,16 @@
    Уважает prefers-reduced-motion (см. lightB-components.css).
    ============================================================================ */
 
+:root {
+  --motion-micro: 120ms;
+  --motion-fast: 160ms;
+  --motion-base: 220ms;
+  --motion-slow: 300ms;
+  --ease-out-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-spring-soft: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
 /* =============================================================================
    KEYFRAMES — Единый набор для проекта
    ============================================================================= */
@@ -539,5 +549,87 @@ span.streak-badge-inner.streak-badge-epic {
 @media (prefers-reduced-motion: reduce) {
   .s1-feedback-enter {
     animation: none !important;
+  }
+}
+
+/* =============================================================================
+   ACTRA MOTION LAYER — Reusable micro-interactions & scoped stage transitions
+   ============================================================================= */
+.actra-color-smooth {
+  transition:
+    color var(--motion-fast) var(--ease-in-out-smooth),
+    background-color var(--motion-fast) var(--ease-in-out-smooth),
+    border-color var(--motion-fast) var(--ease-in-out-smooth),
+    box-shadow var(--motion-fast) var(--ease-in-out-smooth),
+    opacity var(--motion-fast) var(--ease-in-out-smooth);
+}
+
+.actra-reveal {
+  animation: s1FeedbackEnter var(--motion-fast) var(--ease-out-smooth) both;
+}
+
+.actra-pop {
+  animation: a-scale-in var(--motion-fast) var(--ease-spring-soft) both;
+}
+
+.actra-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-base) var(--ease-out-smooth),
+    opacity var(--motion-fast) var(--ease-out-smooth);
+}
+
+.actra-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.actra-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.actra-stage-transition {
+  transition:
+    opacity var(--motion-fast) var(--ease-out-smooth),
+    transform var(--motion-fast) var(--ease-out-smooth);
+}
+
+.actra-stage-transition.is-leaving {
+  opacity: 0.18;
+  transform: translateY(-3px);
+}
+
+.actra-stage-transition.is-entering {
+  opacity: 0.18;
+  transform: translateY(4px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(s1-task-stage),
+  ::view-transition-new(s1-task-stage) {
+    animation-duration: var(--motion-fast);
+    animation-timing-function: var(--ease-out-smooth);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actra-color-smooth,
+  .actra-collapse,
+  .actra-stage-transition {
+    transition: none !important;
+  }
+
+  .actra-reveal,
+  .actra-pop {
+    animation: none !important;
+  }
+
+  .actra-stage-transition.is-leaving,
+  .actra-stage-transition.is-entering {
+    opacity: 1 !important;
+    transform: none !important;
   }
 }

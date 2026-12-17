@@ -27,9 +27,18 @@
         pauseModalOpen: false,
         pauseInFlight: false,
         paused: false,
+        isPreview: false,
         skipBeforeUnloadPrompt: false,
         progressVerdicts: {},
         progressSegmentKey: null,
+
+        isEphemeralSession() {
+            if (this.isPreview === true) return true;
+            const task = this.currentTask;
+            if (!task || typeof task !== 'object') return false;
+            if (task.is_preview === true) return true;
+            return String(task.complex_id || '').trim() === 'task_preview';
+        },
 
         // Helpers to reset state between tasks if needed
         resetForNewTask() {

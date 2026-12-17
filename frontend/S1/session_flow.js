@@ -8,11 +8,22 @@
   "use strict";
 
   function buildSessionResultsUrl(sessionId) {
-    if (SessionRoutes && SessionRoutes.SESSION_RESULTS) {
-      return SessionRoutes.SESSION_RESULTS(sessionId);
+    const base = (SessionRoutes && SessionRoutes.SESSION_RESULTS)
+      ? SessionRoutes.SESSION_RESULTS(sessionId)
+      : `/session/${encodeURIComponent(sessionId)}/results`;
+    try {
+      if (typeof window !== "undefined" && window.location && window.location.search) {
+        const params = new URLSearchParams(window.location.search);
+        const returnTo = params.get("return_to");
+        if (returnTo && typeof returnTo === "string" && returnTo.startsWith("/")) {
+          const sep = base.includes("?") ? "&" : "?";
+          return `${base}${sep}return_to=${encodeURIComponent(returnTo)}`;
+        }
+      }
+    } catch (_) {
+      // best-effort
     }
-    // Fallback if routes not loaded (should not happen if set up correctly)
-    return `/session/${encodeURIComponent(sessionId)}/results`;
+    return base;
   }
 
   function shouldRedirectToFinalResults(nextStatus, nextResponse) {

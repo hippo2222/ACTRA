@@ -475,7 +475,9 @@ class ImageLabelingEditor extends BaseEditor {
     updateTaskTitleDisplay() {
         const titleSpan = document.querySelector('#task-title-display');
         if (titleSpan) {
-            titleSpan.textContent = this.getTaskDisplayName();
+            const displayName = this.getTaskDisplayName();
+            titleSpan.textContent = displayName;
+            titleSpan.title = String(displayName || '').trim();
         }
     }
 

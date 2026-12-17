@@ -177,6 +177,18 @@ class EditorDashboard {
 
         // Apply initial state from URL or saved state after catalog loads
         const routeState = window.__EDITOR_ROUTE_STATE__ || {};
+        const validSorts = ['date', 'alphabet', 'type'];
+        const resolvedSort = (typeof window !== 'undefined' && window.UiPrefs && typeof window.UiPrefs.resolveChoice === 'function')
+            ? window.UiPrefs.resolveChoice({
+                urlValue: routeState.sort,
+                key: 'editor.sort',
+                allowed: validSorts,
+                fallback: 'date',
+            })
+            : (validSorts.includes(routeState.sort) ? routeState.sort : 'date');
+        this.currentSort = resolvedSort;
+        this.updateSortLabel();
+        this.updateSortMenuChecks();
         if (routeState.microcards_manual === '1') {
             this.pendingMicrocardsManual = true;
         }
@@ -1733,38 +1745,38 @@ class EditorDashboard {
         if (!actionBar) {
             actionBar = document.createElement('div');
             actionBar.id = 'selection-action-bar';
-            actionBar.className = 'fixed bottom-6 left-1/2 transform -translate-x-1/2 bg-surface-1 rounded-xl shadow-2xl border border-border-subtle p-2 flex items-center gap-3 z-50 transition-all duration-300 translate-y-[200%]';
+            actionBar.className = 'fixed bottom-6 left-1/2 transform -translate-x-1/2 w-max max-w-[calc(100vw-2rem)] overflow-x-auto bg-surface-1 rounded-xl shadow-2xl border border-border-subtle p-2 flex items-center gap-3 z-50 transition-all duration-300 translate-y-[200%]';
             actionBar.innerHTML = `
-                <div class="px-3 font-semibold text-text-secondary border-r border-border-subtle cursor-pointer hover:text-primary transition-colors flex items-center gap-1" id="selection-counter" title="${wt('db.k_selection_view_title', 'Показать выбранные задания')}">0 ${wt('db.k061', 'выбрано')}</div>
-                <button data-role="selection-select-all" onclick="dashboard.selectAllVisibleTasks()" class="flex items-center gap-2 px-3 py-2 bg-surface-2 text-text-secondary rounded-lg hover:bg-bg-hover transition-colors font-medium text-sm">
-                    <span class="material-symbols-outlined text-[18px]">select_all</span>
+                <div class="px-3 font-semibold text-text-secondary border-r border-border-subtle cursor-pointer hover:text-primary transition-colors flex items-center gap-1 whitespace-nowrap shrink-0" id="selection-counter" title="${wt('db.k_selection_view_title', 'Показать выбранные задания')}">0 ${wt('db.k061', 'выбрано')}</div>
+                <button data-role="selection-select-all" onclick="dashboard.selectAllVisibleTasks()" class="flex items-center gap-2 px-3 py-2 bg-surface-2 text-text-secondary rounded-lg hover:bg-bg-hover transition-colors font-medium text-sm whitespace-nowrap shrink-0">
+                    <span class="material-symbols-outlined text-[18px] shrink-0">select_all</span>
                     ${wt('db.k062', 'Все')}
                 </button>
-                <div class="w-px h-6 bg-border-subtle"></div>
-                <button data-role="selection-play" onclick="dashboard.playSelectedTasks()" class="btn--primary flex items-center gap-2 px-3.5 py-2 bg-primary text-primary-contrast rounded-lg hover:bg-primary-dark transition-colors font-medium text-sm shadow-sm">
-                    <span class="material-symbols-outlined text-[18px]">play_circle</span>
+                <div class="w-px h-6 bg-border-subtle shrink-0"></div>
+                <button data-role="selection-play" onclick="dashboard.playSelectedTasks()" class="btn--primary flex items-center gap-2 px-3.5 py-2 bg-primary text-primary-contrast rounded-lg hover:bg-primary-dark transition-colors font-medium text-sm shadow-sm whitespace-nowrap shrink-0">
+                    <span class="material-symbols-outlined text-[18px] shrink-0">play_circle</span>
                     ${wt('db.k_selection_play', 'Пройти выбранные')}
                 </button>
-                <button data-role="selection-create-complex" onclick="dashboard.createComplexFromSelectedTasks()" class="flex items-center gap-2 px-3.5 py-2 bg-surface-2 text-text-main border border-border-subtle rounded-lg hover:bg-bg-hover transition-colors font-medium text-sm">
-                    <span class="material-symbols-outlined text-[18px]">library_add</span>
+                <button data-role="selection-create-complex" onclick="dashboard.createComplexFromSelectedTasks()" class="flex items-center gap-2 px-3.5 py-2 bg-surface-2 text-text-main border border-border-subtle rounded-lg hover:bg-bg-hover transition-colors font-medium text-sm whitespace-nowrap shrink-0">
+                    <span class="material-symbols-outlined text-[18px] shrink-0">library_add</span>
                     ${wt('db.k_selection_create_complex', 'Создать комплекс')}
                 </button>
-                <div class="w-px h-6 bg-border-subtle"></div>
-                <button data-role="selection-duplicate" onclick="dashboard.duplicateSelectedTasks()" class="flex items-center gap-2 px-3 py-2 bg-surface-2 text-text-main border border-border-subtle rounded-lg hover:bg-bg-hover transition-colors font-medium text-sm">
-                    <span class="material-symbols-outlined text-[18px]">content_copy</span>
+                <div class="w-px h-6 bg-border-subtle shrink-0"></div>
+                <button data-role="selection-duplicate" onclick="dashboard.duplicateSelectedTasks()" class="flex items-center gap-2 px-3 py-2 bg-surface-2 text-text-main border border-border-subtle rounded-lg hover:bg-bg-hover transition-colors font-medium text-sm whitespace-nowrap shrink-0">
+                    <span class="material-symbols-outlined text-[18px] shrink-0">content_copy</span>
                     ${wt('db.k_duplicate', 'Дублировать')}
                 </button>
-                <button data-role="selection-export" onclick="dashboard.exportSelectedTasks()" class="flex items-center gap-2 px-3 py-2 bg-surface-2 text-text-main border border-border-subtle rounded-lg hover:bg-bg-hover transition-colors font-medium text-sm">
-                    <span class="material-symbols-outlined text-[18px]">archive</span>
+                <button data-role="selection-export" onclick="dashboard.exportSelectedTasks()" class="flex items-center gap-2 px-3 py-2 bg-surface-2 text-text-main border border-border-subtle rounded-lg hover:bg-bg-hover transition-colors font-medium text-sm whitespace-nowrap shrink-0">
+                    <span class="material-symbols-outlined text-[18px] shrink-0">archive</span>
                     ${wt('db.k063', 'Экспорт')}
                 </button>
-                <button data-role="selection-delete" onclick="dashboard.deleteSelectedTasks()" class="flex items-center gap-2 px-3 py-2 bg-error-lighter text-error-dark border border-error-light rounded-lg hover:bg-error-light transition-colors font-medium text-sm">
-                    <span class="material-symbols-outlined text-[18px]">delete</span>
+                <button data-role="selection-delete" onclick="dashboard.deleteSelectedTasks()" class="flex items-center gap-2 px-3 py-2 bg-error-lighter text-error-dark border border-error-light rounded-lg hover:bg-error-light transition-colors font-medium text-sm whitespace-nowrap shrink-0">
+                    <span class="material-symbols-outlined text-[18px] shrink-0">delete</span>
                     ${wt('db.k064', 'Удалить')}
                 </button>
-                <div class="w-px h-6 bg-border-subtle"></div>
-                <button data-role="selection-cancel" onclick="dashboard.cancelSelection()" class="p-2 text-text-disabled hover:text-text-muted hover:bg-bg-hover rounded-lg" title="${wt('db.k065', 'Отмена')}">
-                    <span class="material-symbols-outlined text-[18px]">close</span>
+                <div class="w-px h-6 bg-border-subtle shrink-0"></div>
+                <button data-role="selection-cancel" onclick="dashboard.cancelSelection()" class="p-2 text-text-disabled hover:text-text-muted hover:bg-bg-hover rounded-lg shrink-0" title="${wt('db.k065', 'Отмена')}">
+                    <span class="material-symbols-outlined text-[18px] shrink-0">close</span>
                 </button>
             `;
             document.body.appendChild(actionBar);
@@ -1869,9 +1881,13 @@ class EditorDashboard {
                         return;
                     }
                     this.currentSort = option;
+                    if (typeof window !== 'undefined' && window.UiPrefs && typeof window.UiPrefs.set === 'function') {
+                        window.UiPrefs.set('editor.sort', option);
+                    }
                     this.updateSortLabel();
                     this.updateSortMenuChecks();
                     this.closeSortMenu();
+                    this.updateUrlState();
                     this.refreshCurrentView();
                 });
             });
@@ -8512,18 +8528,23 @@ class EditorDashboard {
         if (!grid) return;
 
         const cards = Array.from(grid.querySelectorAll('article.task-card'));
-        let addedCount = 0;
+        const visibleIds = cards.map(card => card.dataset.taskId).filter(Boolean);
+        if (!visibleIds.length) return;
+
+        const allVisibleSelected = visibleIds.every(taskId => this.selectedTasks.has(taskId));
 
         cards.forEach(card => {
             const taskId = card.dataset.taskId;
-            if (taskId && !this.selectedTasks.has(taskId)) {
+            if (!taskId) return;
+            const checkbox = card.querySelector('input[type="checkbox"]');
+            if (allVisibleSelected) {
+                this.selectedTasks.delete(taskId);
+                if (checkbox) checkbox.checked = false;
+                card.classList.remove('bg-bg-hover', 'border-primary', 'ring-2', 'ring-primary-light');
+                card.classList.add('bg-surface-2', 'border-border-subtle', 'hover:border-primary-light');
+            } else if (!this.selectedTasks.has(taskId)) {
                 this.selectedTasks.add(taskId);
-                addedCount++;
-
-                // Update UI state
-                const checkbox = card.querySelector('input[type="checkbox"]');
                 if (checkbox) checkbox.checked = true;
-
                 card.classList.add('bg-bg-hover', 'border-primary', 'ring-2', 'ring-primary-light');
                 card.classList.remove('bg-surface-2', 'border-border-subtle', 'hover:border-primary-light');
             }

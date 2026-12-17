@@ -1897,8 +1897,8 @@
         const inlineEl = _createEl(
           "div",
           isSimInline
-            ? "oa-inline-evaluated-text px-3.5 py-2 text-sm leading-5 text-text-main dark:text-text-on-dark whitespace-pre-wrap"
-            : "oa-inline-evaluated-text px-4 py-3 text-sm leading-6 text-text-main dark:text-text-on-dark whitespace-pre-wrap",
+            ? "oa-inline-evaluated-text s1-feedback-enter px-3.5 py-2 text-sm leading-5 text-text-main dark:text-text-on-dark whitespace-pre-wrap"
+            : "oa-inline-evaluated-text s1-feedback-enter px-4 py-3 text-sm leading-6 text-text-main dark:text-text-on-dark whitespace-pre-wrap",
           ""
         );
         _buildHighlightedAnswerNodes(inlineEl, textarea.value, found, tolMatches);
@@ -1953,8 +1953,8 @@
     const box = _createEl(
       "div",
       isCompactSimMulti
-        ? "oa-inline-footer text-sm leading-5 space-y-1.5 text-text-main dark:text-text-on-dark"
-        : "oa-inline-footer text-sm leading-5 space-y-2.5 text-text-main dark:text-text-on-dark",
+        ? "oa-inline-footer s1-feedback-enter text-sm leading-5 space-y-1.5 text-text-main dark:text-text-on-dark"
+        : "oa-inline-footer s1-feedback-enter text-sm leading-5 space-y-2.5 text-text-main dark:text-text-on-dark",
       ""
     );
 

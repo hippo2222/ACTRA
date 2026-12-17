@@ -146,7 +146,24 @@ function wt(key, fallback) {
             return VALID_COMPLEX_SORT_KEYS.has(sortKey) ? sortKey : 'name-asc';
           }
 
-          let activeComplexSort = 'name-asc';
+          function readInitialComplexSort() {
+            let urlSort = null;
+            try {
+              const params = new URLSearchParams(window.location.search || '');
+              urlSort = params.get('sort');
+            } catch (_) {}
+            if (typeof window !== 'undefined' && window.UiPrefs && typeof window.UiPrefs.resolveChoice === 'function') {
+              return normalizeComplexSortKey(window.UiPrefs.resolveChoice({
+                urlValue: urlSort,
+                key: 'complexes.sort',
+                allowed: VALID_COMPLEX_SORT_KEYS,
+                fallback: 'name-asc',
+              }));
+            }
+            return normalizeComplexSortKey(urlSort);
+          }
+
+          let activeComplexSort = readInitialComplexSort();
           try {
             sessionStorage.removeItem('cx-sort');
           } catch(_) {}
@@ -1749,6 +1766,9 @@ function wt(key, fallback) {
 
           function setComplexSort(sortKey) {
             activeComplexSort = normalizeComplexSortKey(sortKey);
+            if (typeof window !== 'undefined' && window.UiPrefs && typeof window.UiPrefs.set === 'function') {
+              window.UiPrefs.set('complexes.sort', activeComplexSort);
+            }
             updateSortUi();
             if (allComplexItems.length) {
               rerenderComplexList(allComplexItems);
@@ -2721,6 +2741,15 @@ function wt(key, fallback) {
                   </div>`;
               }).join("");
 
+              const savedDetailTasksSort = (typeof window !== 'undefined' && window.UiPrefs && typeof window.UiPrefs.get === 'function')
+                ? window.UiPrefs.get('complexes.detailTasksSort', 'order', ['order', 'type', 'weak', 'part'])
+                : 'order';
+              const effectiveDetailTasksSort =
+                (savedDetailTasksSort === 'weak' && weakRefSet.size === 0) ||
+                (savedDetailTasksSort === 'part' && totalParts <= 1)
+                  ? 'order'
+                  : savedDetailTasksSort;
+
               tasksPaneHtml = `
                 <div class="ltm-tasks-toolbar">
                   <div class="ltm-tasks-filters" role="group" aria-label="${escapeHtml(wt('complexes.ltm_tasks_filter_aria', 'Фильтр по типу заданий'))}">
@@ -2729,10 +2758,10 @@ function wt(key, fallback) {
                   <label class="ltm-tasks-sort-wrap">
                     <span class="material-symbols-outlined" aria-hidden="true">sort</span>
                     <select class="ltm-tasks-sort-select" data-tasks-sort aria-label="${escapeHtml(wt('complexes.ltm_tasks_sort_aria', 'Сортировка заданий'))}">
-                      <option value="order" selected>${escapeHtml(wt('complexes.ltm_sort_order', 'По порядку'))}</option>
-                      <option value="type">${escapeHtml(wt('complexes.ltm_sort_type', 'По типу задания'))}</option>
-                      ${weakRefSet.size > 0 ? `<option value="weak">${escapeHtml(wt('complexes.ltm_sort_weak', 'Сначала слабые'))}</option>` : ""}
-                      ${totalParts > 1 ? `<option value="part">${escapeHtml(wt('complexes.ltm_sort_part', 'По частям'))}</option>` : ""}
+                      <option value="order"${effectiveDetailTasksSort === 'order' ? ' selected' : ''}>${escapeHtml(wt('complexes.ltm_sort_order', 'По порядку'))}</option>
+                      <option value="type"${effectiveDetailTasksSort === 'type' ? ' selected' : ''}>${escapeHtml(wt('complexes.ltm_sort_type', 'По типу задания'))}</option>
+                      ${weakRefSet.size > 0 ? `<option value="weak"${effectiveDetailTasksSort === 'weak' ? ' selected' : ''}>${escapeHtml(wt('complexes.ltm_sort_weak', 'Сначала слабые'))}</option>` : ""}
+                      ${totalParts > 1 ? `<option value="part"${effectiveDetailTasksSort === 'part' ? ' selected' : ''}>${escapeHtml(wt('complexes.ltm_sort_part', 'По частям'))}</option>` : ""}
                     </select>
                   </label>
                 </div>
@@ -3860,8 +3889,13 @@ function wt(key, fallback) {
                     && !["deleted_source", "revoked"].includes(card?.getAttribute("data-complex-linked-access-state") || "")
                   );
                 });
+            const allSelected = targetIds.length > 0 && targetIds.every((complexId) => selectedComplexes.has(complexId));
             targetIds.forEach((complexId) => {
-              selectedComplexes.add(complexId);
+              if (allSelected) {
+                selectedComplexes.delete(complexId);
+              } else {
+                selectedComplexes.add(complexId);
+              }
             });
             updateAllComplexCardSelectionStates();
             syncComplexSelectionUi();
@@ -5261,8 +5295,15 @@ function wt(key, fallback) {
               panel.addEventListener("change", (ev) => {
                 const sel = ev.target.closest("select[data-tasks-sort]");
                 if (!sel || !panel.contains(sel)) return;
+                if (typeof window !== 'undefined' && window.UiPrefs && typeof window.UiPrefs.set === 'function') {
+                  window.UiPrefs.set('complexes.detailTasksSort', sel.value);
+                }
                 applyDetailTasksView();
               });
+
+              if (panel.querySelector("select[data-tasks-sort]")?.value && panel.querySelector("select[data-tasks-sort]").value !== "order") {
+                applyDetailTasksView();
+              }
             });
 
             // LTM-2B Task Preview Modal buttons

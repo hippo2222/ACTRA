@@ -175,6 +175,15 @@
                             </div>
                             <div class="flex items-center gap-2 text-xs text-text-secondary xl:ml-auto justify-end"
                                 data-onboarding-target="click-view-actions">
+                                <span class="inline-flex" data-toolbar-tooltip data-i18n-title="pa.tooltip_toggle_contours" title="Переключить отображение созданных контуров (100% / 20% / скрыть)">
+                                    <button id="toggle-contour-visibility-btn" type="button"
+                                        class="inline-flex h-11 items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border-subtle bg-surface-1 text-text-secondary hover:bg-bg-hover transition text-xs font-semibold shadow-sm whitespace-nowrap"
+                                        aria-pressed="true" data-contour-mode="full"
+                                        title="Переключить отображение созданных контуров" data-i18n-title="pa.toggle_contours_title">
+                                        <span class="material-symbols-outlined text-[16px]">layers</span>
+                                        <span id="contour-visibility-mode-text" class="tracking-tight" data-i18n="ce.contours_full">Контуры</span>
+                                    </button>
+                                </span>
                                 <span class="inline-flex" data-toolbar-tooltip data-i18n-title="pa.tooltip_toggle_labels" title="Переключить отображение подписей у контуров">
                                     <button id="toggle-label-visibility-btn"
                                         class="inline-flex h-11 items-center gap-1 px-3 py-1.5 rounded-xl border border-border-subtle bg-surface-1 text-text-secondary hover:bg-bg-hover transition text-xs font-semibold shadow-sm"

@@ -198,21 +198,21 @@
             </div>
           </div>
           <div id="complex-selection-action-bar"
-            class="cx-selection-bar card-elevated fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 items-center gap-3 p-2 shadow-2xl">
-            <div id="complex-selection-counter" class="border-r border-border-subtle px-3 font-semibold text-text-secondary" data-i18n="complexes.selection_counter">0 выбрано</div>
+            class="cx-selection-bar card-elevated fixed bottom-6 left-1/2 z-50 hidden w-max max-w-[calc(100vw-2rem)] overflow-x-auto -translate-x-1/2 items-center gap-3 p-2 shadow-2xl">
+            <div id="complex-selection-counter" class="border-r border-border-subtle px-3 font-semibold text-text-secondary whitespace-nowrap shrink-0" data-i18n="complexes.selection_counter">0 выбрано</div>
             <button id="complex-select-all"
-              class="btn-secondary inline-flex items-center gap-2 font-medium">
-              <span class="material-symbols-outlined">select_all</span>
+              class="btn-secondary inline-flex items-center gap-2 font-medium whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined shrink-0">select_all</span>
               <span data-i18n="complexes.select_all_btn">Все</span>
             </button>
             <button id="complex-export-selected"
-              class="btn-primary inline-flex items-center gap-2 font-medium disabled:cursor-not-allowed disabled:opacity-50">
-              <span class="material-symbols-outlined">archive</span>
+              class="btn-primary inline-flex items-center gap-2 font-medium whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-50">
+              <span class="material-symbols-outlined shrink-0">archive</span>
               <span data-i18n="complexes.export_selected_btn">Экспорт</span>
             </button>
             <button id="complex-selection-cancel"
-              class="icon-button-muted" title="Отмена выбора" data-i18n-title="complexes.cancel_selection_title">
-              <span class="material-symbols-outlined">close</span>
+              class="icon-button-muted shrink-0" title="Отмена выбора" data-i18n-title="complexes.cancel_selection_title">
+              <span class="material-symbols-outlined shrink-0">close</span>
             </button>
           </div>
           <div class="px-4">
@@ -426,6 +426,7 @@
 <script src="../assets/ConnectionMonitor.js"></script>
 <script src="/assets/onboarding_tours.js?v=complexes-onboarding-11"></script>
 <script src="/assets/OnboardingTour.js?v=complexes-onboarding-11"></script>
+  <script src="/assets/UiPrefs.js"></script>
   <script src="/complexes/task-preview-modal.js"></script>
   <script src="/complexes/complexes.js"></script>
 </body>

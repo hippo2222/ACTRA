@@ -430,7 +430,11 @@
       }
 
       if (mainBtnLabel) mainBtnLabel.textContent = wt('s3.btn_return_main', "Вернуться на главную");
-      if (complexesBtnLabel) complexesBtnLabel.textContent = wt('s3.btn_to_other_complexes', "К другим комплексам");
+      if (complexesBtnLabel) {
+        complexesBtnLabel.textContent = state.isPreviewSession
+          ? wt('s3.btn_back_to_editor', "Вернуться в редактор")
+          : wt('s3.btn_to_other_complexes', "К другим комплексам");
+      }
     }
 
     /* ─── UTILS ──────────────────────────────────────────────── */
@@ -1826,6 +1830,10 @@
     function renderSessionResultsModern(data) {
       const summary = normalizeFinalSummary(data);
       if (!summary) return;
+      state.isPreviewSession = Boolean(
+        data?.is_preview === true ||
+        String(data?.complex_id || summary.complexId || "").trim() === "task_preview"
+      );
       state.latestSummary = summary;
       state.problemReviewGroups = null;
       state.problemReviewPromise = null;
@@ -2437,6 +2445,16 @@
       });
 
       document.getElementById("to-complexes-btn")?.addEventListener("click", () => {
+        if (state.isPreviewSession) {
+          let previewReturn = "/editor/";
+          try {
+            const p = new URLSearchParams(window.location.search || "");
+            const returnTo = p.get("return_to");
+            if (returnTo && returnTo.startsWith("/")) previewReturn = returnTo;
+          } catch (_) {}
+          window.navigateWithTransition(previewReturn);
+          return;
+        }
         window.navigateWithTransition("/complexes");
       });
 

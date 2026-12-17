@@ -402,6 +402,9 @@
    --color-warning-dark: #B45309;
    --color-warning-darker: #78350F;
    --color-warning-text: #78350F;
+   --color-warning-btn-bg: #B45309;
+   --color-warning-btn-bg-hover: #92400E;
+   --color-warning-btn-fg: #FFFFFF;
 
    /* ========== INFO STATE (Indigo) ========== */
    --color-info: #4F46E5;
@@ -527,6 +530,9 @@
    --color-warning-dark: #7C4407;
    --color-warning-darker: #78350F;
    --color-warning-text: #78350F;
+   --color-warning-btn-bg: #C2410C;
+   --color-warning-btn-bg-hover: #9A3412;
+   --color-warning-btn-fg: #FFFFFF;
 
    --color-info: #3B82F6;
    --color-info-light: #DBEAFE;
@@ -660,6 +666,9 @@
    --color-warning-dark: #451a03;
    --color-warning-darker: #3E2723;
    --color-warning-text: #3E2723;
+   --color-warning-btn-bg: #B45309;
+   --color-warning-btn-bg-hover: #92400E;
+   --color-warning-btn-fg: #FFFFFF;
 
    /* INFO: Muted Blue/Slate */
    --color-info: #36424A;
@@ -790,6 +799,9 @@
    --color-warning-dark: #7C4407;
    --color-warning-darker: #3E2723;
    --color-warning-text: #3E2723;
+   --color-warning-btn-bg: #B45309;
+   --color-warning-btn-bg-hover: #92400E;
+   --color-warning-btn-fg: #FFFFFF;
 
    --color-info: #0284c7;
    --color-info-light: #DBEAFE;
@@ -981,6 +993,9 @@ html.dark,
    --color-warning-dark: #AA8C2C;
    --color-warning-darker: #806921;
    --color-warning-text: #141204;
+   --color-warning-btn-bg: #F59E0B;
+   --color-warning-btn-bg-hover: #FBBF24;
+   --color-warning-btn-fg: #1A1810;
 
    /* INFO: Muted Slate/Teal */
    --color-info: #6A8D92;
@@ -1148,6 +1163,9 @@ html.dark,
    --color-warning-dark: #292408;
    --color-warning-darker: #26210b;
    --color-warning-text: #ffe66d;
+   --color-warning-btn-bg: #ffe66d;
+   --color-warning-btn-bg-hover: #fff099;
+   --color-warning-btn-fg: #120d31;
 
    --color-info: #a29bfe;
    --color-info-light: #7E7CB2;
@@ -1218,4 +1236,14 @@ html.dark,
    --badge-info-bg: var(--color-info-dark);
    --badge-info-text: var(--color-info-text);
    --badge-info-ring: var(--color-info-text);
+}
+
+/* Contrast-safe solid warning button across all light/neutral/dark themes */
+.actra-btn-warning {
+   background-color: var(--color-warning-btn-bg, #B45309);
+   color: var(--color-warning-btn-fg, #FFFFFF);
+}
+.actra-btn-warning:hover {
+   background-color: var(--color-warning-btn-bg-hover, #92400E);
+   color: var(--color-warning-btn-fg, #FFFFFF);
 }

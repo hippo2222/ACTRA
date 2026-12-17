@@ -4340,8 +4340,9 @@
     state.resultInspectorUpdater = null;
     if (state.sideColumnEl) {
       state.sideColumnEl.style.overflow = "hidden";
-      state.sideColumnEl.classList.remove("lg:overflow-y-auto");
+      state.sideColumnEl.classList.remove("lg:overflow-y-auto", "pb-4");
       state.sideColumnEl.classList.add("lg:overflow-hidden", "flex", "flex-col");
+      if (typeof state._updateSideColumnScrollFades === "function") state._updateSideColumnScrollFades();
       state.sideColumnEl.querySelectorAll('[data-clickui="explanation"], [data-clickui="summary-result"]').forEach((el) => el.remove());
       const summaryInputCard = state.sideColumnEl.querySelector('[data-clickui="summary-input-card"]');
       if (summaryInputCard) {
@@ -4355,12 +4356,21 @@
         state.userActionsListEl.classList.remove("hidden");
       }
     }
+    state._reviewDecodeToken = (state._reviewDecodeToken || 0) + 1;
+    if (state._reviewDecodeTimeout) {
+      clearTimeout(state._reviewDecodeTimeout);
+      state._reviewDecodeTimeout = null;
+    }
     if (state.reviewComparisonEl && state.reviewComparisonEl.parentNode) {
       state.reviewComparisonEl.parentNode.removeChild(state.reviewComparisonEl);
     }
     state.reviewComparisonEl = null;
     if (state.reviewHost) {
       state.reviewHost.classList.add("hidden");
+      state.reviewHost.style.position = "";
+      state.reviewHost.style.inset = "";
+      state.reviewHost.style.pointerEvents = "";
+      state.reviewHost.style.zIndex = "";
     }
   }
 
@@ -4782,12 +4792,39 @@
     });
   }
 
+  function _computePolygonArea(points) {
+    if (!Array.isArray(points) || points.length < 3) return 0;
+    let sum = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p1 = points[i];
+      const p2 = points[(i + 1) % points.length];
+      const x1 = Array.isArray(p1) ? Number(p1[0]) : Number(p1 && p1.x);
+      const y1 = Array.isArray(p1) ? Number(p1[1]) : Number(p1 && p1.y);
+      const x2 = Array.isArray(p2) ? Number(p2[0]) : Number(p2 && p2.x);
+      const y2 = Array.isArray(p2) ? Number(p2[1]) : Number(p2 && p2.y);
+      if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) continue;
+      sum += x1 * y2 - x2 * y1;
+    }
+    return Math.abs(sum) / 2;
+  }
+
+  function _orderTargetsByAreaDesc(targets) {
+    if (!Array.isArray(targets)) return [];
+    return targets
+      .map((target, idx) => {
+        const shape = _getTargetShape(target);
+        const area = shape === "polygon" ? _computePolygonArea(target && target.points) : 0;
+        return { target, idx, area };
+      })
+      .sort((a, b) => (b.area !== a.area ? b.area - a.area : a.idx - b.idx));
+  }
+
   function _renderReferenceReviewSvg(svg, naturalW, naturalH, role) {
     if (!svg) return;
     _ensureSpotlightOverlay(svg, role || "ref");
     const targets = _getTargets(state.taskDto);
     const displayIndexes = _buildTargetDisplayIndexes(state.taskDto, targets);
-    targets.forEach((target, idx) => {
+    _orderTargetsByAreaDesc(targets).forEach(({ target, idx }) => {
       const shape = _getTargetShape(target);
       const isBad = state.badRefTargets instanceof Set && state.badRefTargets.has(idx);
       const labelSt = _getLabelStatusForTarget(idx);
@@ -5301,8 +5338,9 @@
 
     // Configure sideColumn for pinned-header layout (scroll happens inside targetsPanel list)
     sideColumn.style.overflow = "hidden";
-    sideColumn.classList.remove("lg:overflow-y-auto");
+    sideColumn.classList.remove("lg:overflow-y-auto", "pb-4");
     sideColumn.classList.add("lg:overflow-hidden", "flex", "flex-col");
+    if (typeof state._updateSideColumnScrollFades === "function") state._updateSideColumnScrollFades();
 
     // Find or create targetsPanel (flex-1 min-h-0 ensures it shrinks cleanly inside sideColumn without bottom clipping)
     let targetsPanel = sideColumn.querySelector('[data-clickui="targets-panel"]');
@@ -5420,10 +5458,10 @@
     );
     filterWrap.setAttribute("data-clickui", "registry-filter-controls");
 
-    // Unified Paradigm P5 (Error-First): default to "errors" tab whenever errors exist
+    // Default to "all" tab after check so user sees complete target context right away
     let activeFilter = (state.registryFilter === "all" || state.registryFilter === "errors")
       ? state.registryFilter
-      : (totalErrors > 0 ? "errors" : "all");
+      : "all";
 
     const btnAll = _createEl(
       "button",
@@ -6168,13 +6206,11 @@
     _clearReviewComparison();
     if (!state.reviewHost) return;
 
-    // 1. Hide attempt canvas and toolbar controls to focus entirely on results
-    if (state.wrapperRow) {
-      state.wrapperRow.classList.add("hidden");
-    }
-    if (state.controlsEl) {
-      state.controlsEl.classList.add("hidden");
-    }
+    const decodeSessionId = (state._reviewDecodeToken = (state._reviewDecodeToken || 0) + 1);
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const imageUrl = _resolveImageUrl(state.taskDto);
     const canvasSize = _getReviewCanvasSize();
@@ -6190,7 +6226,9 @@
     section.setAttribute("data-clickui", "review-comparison");
     section.setAttribute("data-clickui-result-workspace", "true");
     section.style.opacity = "0";
-    section.style.transition = "opacity 140ms ease-out";
+    section.style.transition = reduceMotion
+      ? "none"
+      : "opacity var(--motion-fast, 160ms) var(--ease-out-smooth, ease-out)";
 
     const details = (result && result.details) || {};
     const success = result && result.success === true;
@@ -6619,7 +6657,12 @@
         naturalW: reviewW,
         naturalH: reviewH,
         renderSvg: (svg) => {
-          _renderReferenceReviewSvg(svg, reviewW, reviewH, "modal-ref");
+          if (refLayerMode !== "off") {
+            const refG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            if (refLayerMode === "dim") refG.style.opacity = "0.2";
+            _renderReferenceReviewSvg(refG, reviewW, reviewH, "modal-ref");
+            svg.appendChild(refG);
+          }
           if (showRefLabelsLayer && hasNamedRefTargets) {
             const labelsG = document.createElementNS("http://www.w3.org/2000/svg", "g");
             _renderRefLabelsReviewSvg(labelsG, reviewW, reviewH, 1);
@@ -6766,7 +6809,7 @@
     const mirrorState = { zoom: 1, panX: 0, panY: 0 };
     let currentLayoutMode = "single"; // "single" (large overlay default) | "side_by_side"
     let showUserLayer = state.showUserMarks !== false;
-    let showRefLayer = state.showRef !== false;
+    let refLayerMode = state.showRef === false ? "off" : "full"; // "full" (100%) | "dim" (20%) | "off" (0%)
     let showRefLabelsLayer = false; // OFF by default on post-check canvas
     let lastLabelLayoutZoom = null;
 
@@ -6919,8 +6962,11 @@
     }
 
     function syncReviewLayersUI(refit = false) {
+      const showRefLayer = refLayerMode !== "off";
+      const refOpacity = refLayerMode === "dim" ? "0.2" : "1";
       state.showUserMarks = showUserLayer;
       state.showRef = showRefLayer;
+      state.refLayerMode = refLayerMode;
       state.showReviewRefLabels = showRefLabelsLayer;
 
       toggleUserBtn.className = showUserLayer ? toggleActiveClass : toggleMutedClass;
@@ -6930,12 +6976,16 @@
         ? "material-symbols-outlined text-[15px] leading-none text-primary"
         : "material-symbols-outlined text-[15px] leading-none text-text-muted";
 
-      toggleRefBtn.className = showRefLayer ? toggleActiveClass : toggleMutedClass;
-      toggleRefBtn.setAttribute("aria-pressed", showRefLayer ? "true" : "false");
-      toggleRefIcon.textContent = showRefLayer ? "visibility" : "visibility_off";
-      toggleRefIcon.className = showRefLayer
-        ? "material-symbols-outlined text-[15px] leading-none text-primary"
-        : "material-symbols-outlined text-[15px] leading-none text-text-muted";
+      const refBaseTitle = wt("clickui.tab_reference", "Эталон");
+      toggleRefBtn.className = refLayerMode === "off" ? toggleMutedClass : toggleActiveClass;
+      toggleRefBtn.setAttribute("data-ref-mode", refLayerMode);
+      toggleRefBtn.setAttribute("aria-pressed", refLayerMode === "full" ? "true" : refLayerMode === "dim" ? "mixed" : "false");
+      toggleRefIcon.textContent = refLayerMode === "full" ? "visibility" : refLayerMode === "dim" ? "opacity" : "visibility_off";
+      toggleRefIcon.className = refLayerMode === "off"
+        ? "material-symbols-outlined text-[15px] leading-none text-text-muted"
+        : "material-symbols-outlined text-[15px] leading-none text-primary";
+      toggleRefLabel.textContent = refLayerMode === "dim" ? `${refBaseTitle} 20%` : refBaseTitle;
+      toggleRefBtn.title = refLayerMode === "dim" ? `${refBaseTitle} (20%)` : refBaseTitle;
 
       toggleLabelsBtn.className = showRefLabelsLayer ? toggleActiveClass : toggleMutedClass;
       if (!hasNamedRefTargets) toggleLabelsBtn.classList.add("hidden");
@@ -6954,8 +7004,10 @@
 
       svgTabUser.style.display = showUserLayer ? "block" : "none";
       svgTabRef.style.display = showRefLayer ? "block" : "none";
+      svgTabRef.style.opacity = refOpacity;
       svgUser.style.display = showUserLayer ? "block" : "none";
       svgRef.style.display = showRefLayer ? "block" : "none";
+      svgRef.style.opacity = refOpacity;
 
       // Suppress redundant green matched L2 user labelTags on layered canvas when reference target labels are shown
       svgTabUser.querySelectorAll('.clickui-marker-label[data-tone="correct"]').forEach((el) => {
@@ -6992,7 +7044,8 @@
       syncReviewLayersUI(false);
     });
     toggleRefBtn.addEventListener("click", () => {
-      showRefLayer = !showRefLayer;
+      const order = ["full", "dim", "off"];
+      refLayerMode = order[(order.indexOf(refLayerMode) + 1) % order.length];
       syncReviewLayersUI(false);
     });
     toggleLabelsBtn.addEventListener("click", () => {
@@ -7032,18 +7085,22 @@
     });
 
     tabZoomBtn.addEventListener("click", () => {
+      const hasRef = refLayerMode !== "off";
       let title = wt("clickui.tab_overlay", "Наложение");
-      if (showUserLayer && !showRefLayer) {
+      if (showUserLayer && !hasRef) {
         title = wt("clickui.your_answer", "Ваш ответ");
-      } else if (!showUserLayer && showRefLayer) {
+      } else if (!showUserLayer && hasRef) {
         title = wt("clickui.reference", "Эталон");
       }
       _openAdditionalModal(imageUrl, title, {
         naturalW: reviewW,
         naturalH: reviewH,
         renderSvg: (svg) => {
-          if (showRefLayer) {
-            _renderReferenceReviewSvg(svg, reviewW, reviewH, "modal-ref");
+          if (hasRef) {
+            const refG = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            if (refLayerMode === "dim") refG.style.opacity = "0.2";
+            _renderReferenceReviewSvg(refG, reviewW, reviewH, "modal-ref");
+            svg.appendChild(refG);
           }
           if (showUserLayer) {
             _renderUserReviewSvg(svg, reviewW, reviewH, "tab-user");
@@ -7263,7 +7320,7 @@
       const sumOk = Boolean(summaryResult.success);
       const sumCard = _createEl(
         "div",
-        "shrink-0 rounded-2xl border border-border-subtle bg-surface-1 p-3.5 shadow-sm dark:border-border-strong",
+        "s1-feedback-enter shrink-0 rounded-2xl border border-border-subtle bg-surface-1 p-3.5 shadow-sm dark:border-border-strong",
         ""
       );
       sumCard.style.borderLeft = sumOk
@@ -7310,7 +7367,7 @@
 
       state.sideColumnEl.style.overflow = "auto";
       state.sideColumnEl.classList.remove("lg:overflow-hidden");
-      state.sideColumnEl.classList.add("lg:overflow-y-auto");
+      state.sideColumnEl.classList.add("lg:overflow-y-auto", "pb-4");
       const targetsPanel = state.sideColumnEl.querySelector('[data-clickui="targets-panel"]');
       if (targetsPanel) {
         targetsPanel.classList.add("shrink-0");
@@ -7334,8 +7391,8 @@
       const expCard = _createEl(
         "div",
         hasSidebar
-          ? "shrink-0 max-h-48 overflow-y-auto rounded-2xl border border-border-subtle bg-surface-1 p-3.5 shadow-sm dark:border-border-strong"
-          : "shrink-0 max-h-48 overflow-y-auto rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-3.5",
+          ? "s1-feedback-enter shrink-0 max-h-48 overflow-y-auto rounded-2xl border border-border-subtle bg-surface-1 p-3.5 shadow-sm dark:border-border-strong"
+          : "s1-feedback-enter shrink-0 max-h-48 overflow-y-auto rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-3.5",
         ""
       );
       expCard.setAttribute("data-clickui", "explanation");
@@ -7351,7 +7408,7 @@
         // Allow sideColumn to scroll cleanly when explanation card is present so targetsPanel never clips text on 1280x720
         state.sideColumnEl.style.overflow = "auto";
         state.sideColumnEl.classList.remove("lg:overflow-hidden");
-        state.sideColumnEl.classList.add("lg:overflow-y-auto");
+        state.sideColumnEl.classList.add("lg:overflow-y-auto", "pb-4");
         const anchorPanel =
           state.sideColumnEl.querySelector('[data-clickui="summary-result"]') ||
           state.sideColumnEl.querySelector('[data-clickui="targets-panel"]');
@@ -7367,6 +7424,34 @@
       }
     }
 
+    let reviewSwapped = false;
+    function finalizeReviewSwap() {
+      if (reviewSwapped) return;
+      if (state._reviewDecodeToken !== decodeSessionId) return;
+      reviewSwapped = true;
+      if (state._reviewDecodeTimeout) {
+        clearTimeout(state._reviewDecodeTimeout);
+        state._reviewDecodeTimeout = null;
+      }
+      if (state.reviewHost) {
+        state.reviewHost.style.position = "";
+        state.reviewHost.style.inset = "";
+        state.reviewHost.style.pointerEvents = "";
+        state.reviewHost.style.zIndex = "";
+      }
+      if (state.wrapperRow) {
+        state.wrapperRow.classList.add("hidden");
+      }
+      if (state.controlsEl) {
+        state.controlsEl.classList.add("hidden");
+      }
+      section.style.opacity = "1";
+      fitView();
+      if (typeof state._updateSideColumnMaxHeight === "function") {
+        state._updateSideColumnMaxHeight();
+      }
+    }
+
     const imgsToDecode = [
       typeof imgUser !== "undefined" ? imgUser : null,
       typeof imgRef !== "undefined" ? imgRef : null,
@@ -7374,15 +7459,25 @@
     ].filter((img) => img && typeof img.decode === "function");
 
     if (imgsToDecode.length > 0) {
-      Promise.all(imgsToDecode.map((img) => img.decode().catch(() => {}))).then(() => {
-        section.style.opacity = "1";
-        fitView();
-        if (typeof state._updateSideColumnMaxHeight === "function") {
-          state._updateSideColumnMaxHeight();
-        }
-      });
+      // Keep attempt canvas & controls visible while result images decode off-flow; cap wait at 250ms
+      if (state.reviewHost) {
+        state.reviewHost.style.position = "absolute";
+        state.reviewHost.style.inset = "0";
+        state.reviewHost.style.pointerEvents = "none";
+        state.reviewHost.style.zIndex = "10";
+      }
+      state._reviewDecodeTimeout = setTimeout(finalizeReviewSwap, 250);
+      Promise.all(
+        imgsToDecode.map((img) => {
+          try {
+            return Promise.resolve(img.decode()).catch(() => {});
+          } catch (_) {
+            return Promise.resolve();
+          }
+        })
+      ).then(finalizeReviewSwap);
     } else {
-      section.style.opacity = "1";
+      finalizeReviewSwap();
     }
     if (typeof state._updateSideColumnMaxHeight === "function") {
       requestAnimationFrame(() => state._updateSideColumnMaxHeight());
@@ -7512,7 +7607,7 @@
       return maxX <= 1.5 && maxY <= 1.5;
     }
 
-    targets.forEach((t, idx) => {
+    _orderTargetsByAreaDesc(targets).forEach(({ target: t, idx }) => {
       if (!t || typeof t !== "object") return;
       const shape = (t && (t.shape || t.type)) || null;
       let shapeLower = String(shape || "").toLowerCase();
@@ -8102,7 +8197,6 @@
       dot.textContent = String(idx + 1);
       dot.style.left = `${c.x}px`;
       dot.style.top = `${c.y}px`;
-      dot.title = wt("clickui.click_coord_title", "Клик {n}: ({x}, {y})").replace("{n}", idx + 1).replace("{x}", Math.round(c.x)).replace("{y}", Math.round(c.y));
       dot.style.backgroundColor = color;
       dot.style.borderColor = textOnDark;
       dot.style.color = textOnDark;
@@ -9180,20 +9274,73 @@
     );
     const mainColumn = _createEl(
       "div",
-      "clickui-main-column flex min-h-[68vh] flex-1 min-w-0 flex-col gap-3",
+      "clickui-main-column relative flex min-h-[68vh] flex-1 min-w-0 flex-col gap-3",
       ""
     );
+    const sideColumnShell = _createEl(
+      "div",
+      "relative flex w-full shrink-0 flex-col lg:w-[348px] lg:min-w-[340px] lg:max-w-[348px] xl:w-[348px] xl:min-w-[340px] xl:max-w-[348px] lg:sticky lg:top-3 lg:self-start",
+      ""
+    );
+    sideColumnShell.setAttribute("data-clickui", "side-column-shell");
+    if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+      sideColumnShell.style.width = "376px";
+      sideColumnShell.style.minWidth = "356px";
+      sideColumnShell.style.maxWidth = "388px";
+    }
     const sideColumn = _createEl(
       "div",
-      "flex w-full shrink-0 flex-col gap-3 lg:w-[348px] lg:min-w-[340px] lg:max-w-[348px] xl:w-[348px] xl:min-w-[340px] xl:max-w-[348px] lg:sticky lg:top-3 lg:self-start lg:h-auto lg:overflow-hidden",
+      "clickui-registry-scroll flex w-full flex-col gap-3 lg:h-auto lg:overflow-hidden",
       ""
     );
-    if (typeof window !== "undefined" && window.innerWidth >= 1024) {
-      sideColumn.style.width = "376px";
-      sideColumn.style.minWidth = "356px";
-      sideColumn.style.maxWidth = "388px";
-    }
+    sideColumn.style.scrollPaddingBlock = "48px";
     sideColumn.setAttribute("data-clickui", "side-column");
+    const sideFadeTop = _createEl("div", "pointer-events-none absolute left-0 top-0 z-20", "");
+    sideFadeTop.setAttribute("data-clickui", "side-scroll-fade-top");
+    sideFadeTop.setAttribute("aria-hidden", "true");
+    sideFadeTop.setAttribute("data-visible", "false");
+    sideFadeTop.style.right = "6px";
+    sideFadeTop.style.height = "42px";
+    sideFadeTop.style.opacity = "0";
+    sideFadeTop.style.transition = "opacity 150ms ease";
+    sideFadeTop.style.background =
+      "linear-gradient(to bottom, var(--color-bg-main, #f4f3fa) 0%, color-mix(in srgb, var(--color-bg-main, #f4f3fa) 84%, transparent) 44%, transparent 100%)";
+
+    const sideFadeBottom = _createEl("div", "pointer-events-none absolute left-0 bottom-0 z-20", "");
+    sideFadeBottom.setAttribute("data-clickui", "side-scroll-fade-bottom");
+    sideFadeBottom.setAttribute("aria-hidden", "true");
+    sideFadeBottom.setAttribute("data-visible", "false");
+    sideFadeBottom.style.right = "6px";
+    sideFadeBottom.style.height = "42px";
+    sideFadeBottom.style.opacity = "0";
+    sideFadeBottom.style.transition = "opacity 150ms ease";
+    sideFadeBottom.style.background =
+      "linear-gradient(to top, var(--color-bg-main, #f4f3fa) 0%, color-mix(in srgb, var(--color-bg-main, #f4f3fa) 84%, transparent) 44%, transparent 100%)";
+
+    sideColumnShell.appendChild(sideFadeTop);
+    sideColumnShell.appendChild(sideColumn);
+    sideColumnShell.appendChild(sideFadeBottom);
+
+    function _updateSideColumnScrollFades() {
+      if (!sideColumn) return;
+      const isScrollable = sideColumn.style.overflow !== "hidden";
+      const canScrollUp = isScrollable && sideColumn.scrollTop > 4;
+      const canScrollDown =
+        isScrollable && sideColumn.scrollHeight - sideColumn.scrollTop - sideColumn.clientHeight > 4;
+      sideFadeTop.style.opacity = canScrollUp ? "1" : "0";
+      sideFadeTop.setAttribute("data-visible", canScrollUp ? "true" : "false");
+      sideFadeBottom.style.opacity = canScrollDown ? "1" : "0";
+      sideFadeBottom.setAttribute("data-visible", canScrollDown ? "true" : "false");
+    }
+    state._updateSideColumnScrollFades = _updateSideColumnScrollFades;
+    sideColumn.addEventListener("scroll", _updateSideColumnScrollFades, { passive: true });
+    if (typeof ResizeObserver === "function") {
+      try {
+        const sideRo = new ResizeObserver(_updateSideColumnScrollFades);
+        sideRo.observe(sideColumn);
+      } catch (_) {}
+    }
+
     state.sideColumnEl = sideColumn;
     state.summaryAnswer = "";
     state.summaryInputEl = null;
@@ -9592,7 +9739,7 @@
           sideColumn.appendChild(summaryCard);
           sideColumn.style.overflow = "auto";
           sideColumn.classList.remove("lg:overflow-hidden");
-          sideColumn.classList.add("lg:overflow-y-auto");
+          sideColumn.classList.add("lg:overflow-y-auto", "pb-4");
           sideHasContent = true;
         }
     }
@@ -9603,6 +9750,7 @@
       if (runtimeAdditionalCard) {
         runtimeAdditionalCard.classList.add("w-full", "shrink-0");
         if (!summaryCard) {
+          sideColumnShell.classList.remove("lg:sticky", "lg:top-3", "lg:self-start", "lg:self-stretch");
           sideColumn.classList.remove(
             "lg:sticky",
             "lg:top-3",
@@ -9612,7 +9760,8 @@
             "lg:max-h-[calc(100vh-216px)]",
             "lg:overflow-y-auto",
             "lg:overflow-hidden",
-            "lg:pr-1"
+            "lg:pr-1",
+            "pb-4"
           );
         }
       }
@@ -9927,9 +10076,10 @@
           sideColumn.style.height = "";
           return;
         }
-        if (!sideColumn.classList.contains("lg:sticky")) {
+        if (!sideColumnShell.classList.contains("lg:sticky")) {
           sideColumn.style.maxHeight = "";
           sideColumn.style.height = "";
+          _updateSideColumnScrollFades();
           return;
         }
         // Clear inline constraints first so measurements reflect natural layout.
@@ -9956,10 +10106,14 @@
         // forcing fixed height or clipping against a shorter mainColumn.
         sideColumn.style.maxHeight = `${boundedHeight}px`;
         sideColumn.style.height = "";
+        _updateSideColumnScrollFades();
         if (typeof state._updateTargetsScrollFades === "function") {
           requestAnimationFrame(() => {
             if (typeof state._updateTargetsScrollFades === "function") state._updateTargetsScrollFades();
+            _updateSideColumnScrollFades();
           });
+        } else {
+          requestAnimationFrame(_updateSideColumnScrollFades);
         }
       } catch (e) {
         // ignore
@@ -10193,7 +10347,7 @@
 
     layout.appendChild(mainColumn);
     if (sideHasContent) {
-      layout.appendChild(sideColumn);
+      layout.appendChild(sideColumnShell);
     }
     root.appendChild(layout);
 

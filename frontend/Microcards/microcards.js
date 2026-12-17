@@ -338,6 +338,7 @@
         currentCard: null, // the card on screen — survives queue re-syncs mid-presentation
         currentForm: 1,    // how the current card is checked: 1 self-grade / 2 typed
         sessionStats: { unique_total: 0, mastered: 0, first_try_correct: 0, correct: 0, errors: 0, pending_retry: 0 },
+        sessionAnsweredInSitting: 0,
 
         // Browse mode (free flipping, no grading)
         browseIndex: 0,
@@ -590,6 +591,7 @@
     // it still feeds the combo, but only earns the flat reduced reward.
     // `form` = how the card was checked (1 self-grade / 2 typed input).
     function registerAnswer(isCorrect, isRetry = false, form = 1) {
+        state.sessionAnsweredInSitting = (state.sessionAnsweredInSitting || 0) + 1;
         const threshold = state.threshold || 5;
         if (isCorrect) {
             const wasNearMiss = state.isNearMiss;
@@ -1030,8 +1032,13 @@
         }
     }
 
-    function setSort(key) {
+    function setSort(key, options = {}) {
+        const persist = options.persist !== false;
+        const animate = options.animate !== false;
         state.sortKey = SORT_KEYS.includes(key) ? key : 'name-asc';
+        if (persist && typeof window !== 'undefined' && window.UiPrefs && typeof window.UiPrefs.set === 'function') {
+            window.UiPrefs.set('microcards.sort', state.sortKey);
+        }
         let activeBtn = null;
         document.querySelectorAll('#mcSort .mc-sort-btn[data-sort]').forEach(btn => {
             const active = btn.getAttribute('data-sort') === state.sortKey;
@@ -1041,9 +1048,11 @@
             if (active) activeBtn = btn;
         });
         if (activeBtn) {
-            moveTabPill('mcSort', activeBtn, true);
+            moveTabPill('mcSort', activeBtn, animate);
         }
-        renderLibrary();
+        if (options.render !== false) {
+            renderLibrary();
+        }
     }
 
     // Animate the three library stat counters once (on data load, not on search).
@@ -2391,6 +2400,7 @@
 
     async function _startSession(body) {
         // Reset gamification for the new sitting
+        state.sessionAnsweredInSitting = 0;
         state.combo = 0;
         state.maxCombo = 0;
         state.sessionSw = 0;
@@ -2895,6 +2905,11 @@
             switchView('details');
             return;
         }
+        // No cards answered in this sitting yet -> nothing to lose, exit without confirmation dialog.
+        if ((state.sessionAnsweredInSitting || 0) === 0) {
+            abandonLearningSession({ silent: true });
+            return;
+        }
         // The exit dialog speaks the mode's language: a run rolls back to its
         // last checkpoint, a review is simply not saved.
         const isRun = state.sessionMode === 'run';
@@ -2938,14 +2953,16 @@
     // «Выйти без сохранения»: a run rolls back to its last pause checkpoint
     // (only the current sitting is lost); a never-paused run or a review is
     // simply discarded. The server decides which case applies.
-    async function abandonLearningSession() {
+    async function abandonLearningSession({ silent = false } = {}) {
         if (!state.session) return;
         try {
             const res = await apiCall(`/api/v2/microcards/session/${state.session.id}/abandon`, { method: 'POST' });
-            if (res.restored) {
-                showToast(t('microcards.run_rolled_back', 'Прогон откатился к последней паузе'), 'info');
-            } else {
-                showToast(t('microcards.session_discarded', 'Подход не сохранён'), 'info');
+            if (!silent) {
+                if (res.restored) {
+                    showToast(t('microcards.run_rolled_back', 'Прогон откатился к последней паузе'), 'info');
+                } else {
+                    showToast(t('microcards.session_discarded', 'Подход не сохранён'), 'info');
+                }
             }
         } catch (err) {
             console.error('Failed to abandon session:', err);
@@ -3857,12 +3874,23 @@
         // ?filter=archived lands on the Premium-archive view (from the main-page banner).
         let deepLinkDeck = null;
         let filterParam = null;
+        let sortParam = null;
         try {
             const params = new URLSearchParams(window.location.search);
             deepLinkDeck = params.get('deck');
             filterParam = params.get('filter');
+            sortParam = params.get('sort');
         } catch (e) {}
         if (filterParam === 'archived') state.activeFilter = 'archived';
+        const initialSort = (typeof window !== 'undefined' && window.UiPrefs && typeof window.UiPrefs.resolveChoice === 'function')
+            ? window.UiPrefs.resolveChoice({
+                urlValue: sortParam,
+                key: 'microcards.sort',
+                allowed: SORT_KEYS,
+                fallback: 'name-asc',
+            })
+            : (SORT_KEYS.includes(sortParam) ? sortParam : 'name-asc');
+        setSort(initialSort, { persist: false, animate: false, render: false });
         if (deepLinkDeck) {
             openDeckDetails(deepLinkDeck);
         } else {

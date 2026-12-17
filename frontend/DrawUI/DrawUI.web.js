@@ -2856,7 +2856,7 @@
         const oldExp = state.reviewHost.querySelector('[data-drawui="explanation"]');
         if (oldExp) oldExp.remove();
         if (expText) {
-          const expCard = _createEl("div", "mt-3 rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-4", "");
+          const expCard = _createEl("div", "mt-3 rounded-xl bg-surface-2/60 dark:bg-surface-2/40 p-4 s1-feedback-enter", "");
           expCard.setAttribute("data-drawui", "explanation");
           const expHead = _createEl("div", "flex items-center gap-2 mb-1 text-xs font-semibold text-text-secondary dark:text-text-muted", "");
           expHead.appendChild(_createEl("span", "material-symbols-outlined text-[18px] text-primary", "lightbulb"));

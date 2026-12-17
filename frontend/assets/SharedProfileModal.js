@@ -64,7 +64,7 @@
             info: 'bg-info text-white',
         };
         const toast = document.createElement('div');
-        toast.className = `fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] px-5 py-3 rounded-xl shadow-lg text-sm font-medium ${palette[type] || palette.info} transition-all opacity-0 translate-y-2`;
+        toast.className = `fixed bottom-6 left-1/2 -translate-x-1/2 w-max max-w-[calc(100vw-2rem)] z-[10000] px-5 py-3 rounded-xl shadow-lg text-sm font-medium ${palette[type] || palette.info} transition-all opacity-0 translate-y-2`;
         toast.textContent = message;
         document.body.appendChild(toast);
         requestAnimationFrame(() => {
@@ -869,6 +869,13 @@
             if (!response.ok || !data?.ok) {
                 throw new Error(data?.error || 'auth_logout_failed');
             }
+
+            if (window.UiPrefs && typeof window.UiPrefs.clear === 'function') {
+                window.UiPrefs.clear();
+            } else {
+                try { window.localStorage?.removeItem('actra_ui_prefs_v1'); } catch (_) {}
+            }
+            try { window.sessionStorage?.removeItem('editorDashboardLastView'); } catch (_) {}
 
             closeProfileMenu();
             navigateTo('/');

@@ -4020,6 +4020,10 @@ class SessionAPI:
         return {
             "session_id": session_id,
             "complex_id": getattr(session, "complex_id", None),
+            "is_preview": bool(
+                getattr(session, "is_preview", False)
+                or str(getattr(session, "complex_id", "") or "").strip() == "task_preview"
+            ),
             "task_ref": current_task_ref,
             "module_id": module_id,
             "topic_id": topic_id,

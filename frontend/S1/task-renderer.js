@@ -1215,7 +1215,7 @@
             const scheduled = !pendingUserJudgement && !!(detailsObj && detailsObj.smart_retry && detailsObj.smart_retry.scheduled === true);
             const cueText = retryCue.querySelector(".retry-cue-text");
             if (scheduled) {
-                retryCue.className = "pointer-events-auto flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted";
+                retryCue.className = "pointer-events-auto s1-feedback-enter flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted";
                 if (cueText) {
                     cueText.textContent = wt("s1.smart_retry_scheduled_cue", "Вернёмся к этому заданию позже в этой сессии");
                 }
@@ -1812,14 +1812,15 @@
         const stage = document.getElementById("s1-task-stage");
         const toolbar = document.querySelector(".s1-toolbar");
         if (!stage) return;
+        const enterCls = stage._initialEntered ? "" : " s1-page-enter";
         let widthClass = "max-w-6xl";
-        let paddingClass = "pt-2 pb-8 px-1 @container s1-page-enter w-full";
+        let paddingClass = `pt-2 pb-8 px-1 @container${enterCls} w-full`;
         if (task) {
             const effType = pickEffectiveTaskType(task);
             const effSubtype = getTaskSubtype(task);
             if ((effType === "click" && effSubtype === "error_detection") || effType === "open_answer") {
                 widthClass = "max-w-4xl";
-                paddingClass = "pt-2 pb-8 px-1 @container s1-page-enter w-full";
+                paddingClass = `pt-2 pb-8 px-1 @container${enterCls} w-full`;
             } else if (effType === "sequence_assembly") {
                 const td = (task.task_data && typeof task.task_data === "object") ? task.task_data : {};
                 const content = (td.content && typeof td.content === "object") ? td.content : td;
@@ -1829,18 +1830,23 @@
                 const isHierarchyTask = seqDisplayMode === "hierarchy" || Boolean(content.hierarchy || content.nodes);
                 if (!isHierarchyTask && seqDifficulty === 1 && seqLevels.length <= 1) {
                     widthClass = "max-w-5xl";
-                    paddingClass = "pt-2 pb-8 px-1 @container s1-page-enter w-full";
+                    paddingClass = `pt-2 pb-8 px-1 @container${enterCls} w-full`;
                 } else if (!isHierarchyTask && seqLevels.length > 1) {
                     widthClass = "max-w-6xl";
-                    paddingClass = "pt-2 pb-8 px-1 @container s1-page-enter w-full";
+                    paddingClass = `pt-2 pb-8 px-1 @container${enterCls} w-full`;
                 }
             }
         }
         stage.className = `${paddingClass} ${widthClass} mx-auto`;
+        stage._initialEntered = true;
         syncShellWidthClass(toolbar, widthClass);
     }
 
     function renderTask(task) {
+        const preSwapContent = typeof document !== "undefined" ? document.getElementById("task-content") : null;
+        const hadPreviousTask = Boolean(preSwapContent && preSwapContent.childElementCount > 0);
+        const prevContentHeight = hadPreviousTask ? (preSwapContent.offsetHeight || 0) : 0;
+
         // Reclaim docked action bar before previous UI cleanup or taskContent wipe
         reclaimActionBar();
 
@@ -2312,9 +2318,13 @@
 
         const taskContent = document.getElementById("task-content");
         if (taskContent) {
+            if (prevContentHeight > 0) {
+                taskContent.style.minHeight = `${prevContentHeight}px`;
+            }
             UIHelpers.setCanGoNext(false);
             taskContent.innerHTML = "";
             taskContent.classList.remove("opacity-50", "pointer-events-none"); // Ensure interactable
+            taskContent.style.opacity = "";
 
             const taskType = pickEffectiveTaskType(task);
             const subtype = getTaskSubtype(task);
@@ -2344,6 +2354,10 @@
             }
 
             let handled = false;
+            if (typeof window !== "undefined") {
+                window.__S1_TASK_MOUNTING = true;
+            }
+            try {
             if (taskType === "click" && subtype === "error_detection" && typeof MistakesUI !== "undefined") {
                 handled = true;
                 if (checkBtn) {
@@ -2403,6 +2417,11 @@
                 handled = true;
                 OpenAnswerUI.render(taskContent, task);
             }
+            } finally {
+                if (typeof window !== "undefined") {
+                    window.__S1_TASK_MOUNTING = false;
+                }
+            }
 
             // Error telemetry - log and display when no UI component found
             if (!handled) {
@@ -2453,8 +2472,21 @@
         syncActionBarHost();
         syncActionBarVisibilitySafe();
 
-        // UX-17: Compositor-only Web Animations API entrance (skips under reduced motion or JSDOM)
-        if (task && taskContent && typeof taskContent.animate === "function") {
+        if (taskContent && prevContentHeight > 0) {
+            const releaseMinHeight = () => {
+                if (taskContent) taskContent.style.minHeight = "";
+            };
+            if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+                window.requestAnimationFrame(releaseMinHeight);
+            } else {
+                releaseMinHeight();
+            }
+        }
+
+        // UX-17: Compositor-only Web Animations API entrance (skips under ViewTransition, reduced motion, initial boot, or JSDOM)
+        const stageEl = typeof document !== "undefined" ? document.getElementById("s1-task-stage") : null;
+        const inViewTransition = Boolean(stageEl && stageEl._inViewTransition);
+        if (task && taskContent && hadPreviousTask && !inViewTransition && typeof taskContent.animate === "function") {
             try {
                 const reduceMotion =
                     typeof window !== "undefined" &&
@@ -2464,13 +2496,14 @@
                     if (taskContent._entranceAnim && typeof taskContent._entranceAnim.cancel === "function") {
                         taskContent._entranceAnim.cancel();
                     }
+                    // Start from 0.82 instead of 0 to avoid blinding blank-background flash between tasks
                     taskContent._entranceAnim = taskContent.animate(
                         [
-                            { opacity: 0, transform: "translateY(6px)" },
+                            { opacity: 0.82, transform: "translateY(4px)" },
                             { opacity: 1, transform: "translateY(0)" }
                         ],
                         {
-                            duration: 180,
+                            duration: 150,
                             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
                             fill: "none"
                         }

@@ -625,6 +625,20 @@
       background: var(--color-bg-secondary);
     }
 
+    .catalog-group-checkbox {
+      width: 1rem;
+      height: 1rem;
+      flex-shrink: 0;
+      cursor: pointer;
+      accent-color: var(--color-primary);
+      border-radius: 0.25rem;
+    }
+
+    .catalog-group-checkbox:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
     .topic-expand {
       color: var(--color-text-muted);
       transition: transform 0.2s;
@@ -3402,8 +3416,11 @@
               </div>
 
               <!-- Management Buttons -->
-              <div class="flex gap-2">
-
+              <div class="flex items-center gap-2">
+                <button id="select-all-in-complex" type="button" class="btn-secondary flex items-center gap-1.5" disabled>
+                  <span class="material-symbols-outlined text-[16px]" data-select-all-icon>select_all</span>
+                  <span class="hidden sm:inline" data-select-all-label data-i18n="create.select_all_btn">Выбрать все</span>
+                </button>
                 <button id="remove-selected" class="btn-secondary btn-danger flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-[16px]">delete_outline</span>
                   <span class="hidden sm:inline" data-i18n="create.delete_btn">Удалить</span>
@@ -3494,6 +3511,8 @@
 
                 <span class="px-2 py-0.5 rounded text-xs font-medium" id="catalog-selected" data-count="0" data-i18n="create.selected_prefix_initial">Выбрано:
                   0</span>
+
+                <button id="clear-catalog-selection" type="button" class="text-xs font-semibold text-primary hover:underline cursor-pointer" hidden data-i18n="create.clear_selection_btn">Сбросить</button>
 
               </div>
 
@@ -6393,6 +6412,40 @@
 
       }
 
+      updateSelectAllInComplexUi();
+
+    }
+
+    function updateSelectAllInComplexUi() {
+      const btn = document.getElementById('select-all-in-complex');
+      if (!btn) return;
+      const total = Array.isArray(state.selectedTasks) ? state.selectedTasks.length : 0;
+      const selectedCount = document.querySelectorAll('[data-selected-task-ref][data-selected="1"]').length;
+      const allSelected = total > 0 && selectedCount >= total;
+      btn.disabled = total === 0;
+      btn.setAttribute('aria-pressed', allSelected ? 'true' : 'false');
+      const iconEl = btn.querySelector('[data-select-all-icon]');
+      const labelEl = btn.querySelector('[data-select-all-label]');
+      if (iconEl) iconEl.textContent = allSelected ? 'deselect' : 'select_all';
+      if (labelEl) {
+        labelEl.textContent = allSelected
+          ? wt('create.deselect_all_btn', 'Снять все')
+          : wt('create.select_all_btn', 'Выбрать все');
+      }
+    }
+
+    function toggleSelectAllInComplex() {
+      const cards = Array.from(document.querySelectorAll('[data-selected-task-ref]'));
+      if (!cards.length) return;
+      const allSelected = cards.every((el) => el.getAttribute('data-selected') === '1');
+      const nextSelected = !allSelected;
+      cards.forEach((el) => {
+        el.setAttribute('data-selected', nextSelected ? '1' : '0');
+        el.classList.toggle('selected', nextSelected);
+        const cb = el.querySelector('.custom-checkbox');
+        if (cb) cb.setAttribute('aria-checked', nextSelected ? 'true' : 'false');
+      });
+      syncHiddenSelectedListSelectionFromCards();
     }
 
     function syncCardsSelectionFromHiddenSelectedList() {
@@ -6690,6 +6743,8 @@
 
         cards.innerHTML = '';
 
+        updateSelectAllInComplexUi();
+
         renderBuilderQualityPreview();
 
         return;
@@ -6914,6 +6969,8 @@
         cards.appendChild(card);
 
       }
+
+      updateSelectAllInComplexUi();
 
       renderBuilderQualityPreview();
 
@@ -7281,6 +7338,47 @@
         }
       }
 
+      const clearSelBtn = document.getElementById('clear-catalog-selection');
+      if (clearSelBtn) {
+        clearSelBtn.hidden = selected.size === 0;
+      }
+
+      // Sync tri-state topic & module checkboxes
+      const selectedInComplexNow = new Set((state.selectedTasks || []).map((t) => t.ref));
+      document.querySelectorAll('[data-topic-select-all], [data-module-select-all]').forEach((cb) => {
+        const refs = Array.isArray(cb._groupRefs) ? cb._groupRefs : [];
+        const isModule = cb.hasAttribute('data-module-select-all');
+        const avail = refs.filter((r) => !selectedInComplexNow.has(r));
+        const selCount = avail.filter((r) => selected.has(r)).length;
+        if (avail.length === 0) {
+          cb.disabled = true;
+          cb.checked = refs.length > 0;
+          cb.indeterminate = false;
+          cb.title = wt('create.all_tasks_in_complex', 'Все задания уже в комплексе');
+        } else if (selCount === avail.length) {
+          cb.disabled = false;
+          cb.checked = true;
+          cb.indeterminate = false;
+          cb.title = isModule
+            ? wt('create.deselect_module_tasks', 'Снять выделение модуля')
+            : wt('create.deselect_topic_tasks', 'Снять выделение темы');
+        } else if (selCount > 0) {
+          cb.disabled = false;
+          cb.checked = false;
+          cb.indeterminate = true;
+          cb.title = isModule
+            ? wt('create.select_module_tasks', 'Выбрать все задания модуля')
+            : wt('create.select_topic_tasks', 'Выбрать все задания темы');
+        } else {
+          cb.disabled = false;
+          cb.checked = false;
+          cb.indeterminate = false;
+          cb.title = isModule
+            ? wt('create.select_module_tasks', 'Выбрать все задания модуля')
+            : wt('create.select_topic_tasks', 'Выбрать все задания темы');
+        }
+      });
+
       const addBtn = document.getElementById('add-from-catalog');
       const addCounter = document.getElementById('add-counter');
       if (addBtn) {
@@ -7375,9 +7473,16 @@
 
         const iconName = 'folder';
         const safeModuleName = escapeHtml(m.name);
+        const modKey = String(m.id || '');
+        const moduleRefs = (m.topicsArr || []).flatMap((t) =>
+          (t.tasks || []).map((task) => `${m.id}/${t.id}/${task.task_id}`)
+        );
 
         modHeader.innerHTML = `
           <div class="module-info">
+            <input type="checkbox" class="catalog-group-checkbox" data-module-select-all="${escapeHtml(modKey)}"
+              aria-label="${escapeHtml(wt('create.select_module_tasks', 'Выбрать все задания модуля'))}: ${safeModuleName}"
+              title="${escapeHtml(wt('create.select_module_tasks', 'Выбрать все задания модуля'))}" />
             <span class="material-symbols-outlined module-icon">${iconName}</span>
             <div>
               <h3 class="module-name">${safeModuleName}</h3>
@@ -7389,6 +7494,16 @@
           </button>
         `;
 
+        const modCheckbox = modHeader.querySelector('[data-module-select-all]');
+        if (modCheckbox) {
+          modCheckbox._groupRefs = moduleRefs;
+          modCheckbox.addEventListener('click', (e) => e.stopPropagation());
+          modCheckbox.addEventListener('change', (e) => {
+            e.stopPropagation();
+            setCatalogSelectionForRefs(moduleRefs, modCheckbox.checked);
+          });
+        }
+
         // Module content
         const modContent = document.createElement('div');
         modContent.className = 'module-card-content'; // Start collapsed
@@ -7398,7 +7513,6 @@
         modContentInner.className = 'module-card-content-inner';
 
         // Toggle functionality
-        const modKey = String(m.id || '');
         const searchInput = document.getElementById('catalog-search');
         const hasSearchQuery = Boolean(searchInput && searchInput.value && searchInput.value.trim());
         let isExpanded = Boolean(
@@ -7437,13 +7551,30 @@
 
           const taskCountInTopic = t.tasks?.length || 0;
           const safeTopicName = escapeHtml(t.name);
+          const topicKey = `${m.id}/${t.id}`;
+          const topicRefs = (t.tasks || []).map((task) => `${m.id}/${t.id}/${task.task_id}`);
           topicHeader.innerHTML = `
-            <span class="topic-name">${safeTopicName}</span>
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <input type="checkbox" class="catalog-group-checkbox" data-topic-select-all="${escapeHtml(topicKey)}"
+                aria-label="${escapeHtml(wt('create.select_topic_tasks', 'Выбрать все задания темы'))}: ${safeTopicName}"
+                title="${escapeHtml(wt('create.select_topic_tasks', 'Выбрать все задания темы'))}" />
+              <span class="topic-name truncate">${safeTopicName}</span>
+            </div>
             <div class="flex shrink-0 items-center gap-2">
               <span class="topic-count">${taskCountInTopic} ${taskCountInTopic === 1 ? wt('create.task_count_1', 'задание') : taskCountInTopic < 5 ? wt('create.task_count_2_4', 'задания') : wt('create.task_count_5plus', 'заданий')}</span>
               <span class="material-symbols-outlined topic-expand" data-topic-chevron>expand_more</span>
             </div>
           `;
+
+          const topicCheckbox = topicHeader.querySelector('[data-topic-select-all]');
+          if (topicCheckbox) {
+            topicCheckbox._groupRefs = topicRefs;
+            topicCheckbox.addEventListener('click', (e) => e.stopPropagation());
+            topicCheckbox.addEventListener('change', (e) => {
+              e.stopPropagation();
+              setCatalogSelectionForRefs(topicRefs, topicCheckbox.checked);
+            });
+          }
 
           // Tasks chips container wrapper for collapse
           const tasksWrapper = document.createElement('div');
@@ -7520,7 +7651,6 @@
           tasksWrapper.appendChild(tasksInner);
 
           // Topic collapse/expand functionality
-          const topicKey = `${m.id}/${t.id}`;
           let topicExpanded = Boolean(
             hasSearchQuery ||
             (state.expandedTopics && (state.expandedTopics.has(topicKey) || state.expandedTopics.has(t.id))) ||
@@ -8459,8 +8589,18 @@
           .map(([ref]) => ref)
       );
 
+      const allBound = tasks.length > 0 && tasks.every((t) => boundTaskRefs.has(t.ref));
+      const someBound = !allBound && tasks.some((t) => boundTaskRefs.has(t.ref));
+
       content.innerHTML = `
         <div class="space-y-1">
+          ${tasks.length > 1 ? `
+            <label class="flex items-center gap-2 p-1.5 mb-1 rounded-lg bg-surface-2/70 hover:bg-surface-2 border border-border-subtle cursor-pointer text-xs transition-colors select-none">
+              <input type="checkbox" id="theory-picker-select-all" ${allBound ? "checked" : ""}
+                class="rounded text-primary focus:ring-primary-light h-3.5 w-3.5 cursor-pointer flex-shrink-0" />
+              <span class="flex-1 text-text-main font-semibold">${escapeTheoryHtml(wt("create.select_all_btn", "Выбрать все"))} (${boundTaskRefs.size}/${tasks.length})</span>
+            </label>
+          ` : ""}
           ${tasks.map((t) => {
             const isChecked = boundTaskRefs.has(t.ref);
             return `
@@ -8474,11 +8614,34 @@
         </div>
       `;
 
+      const pickerSelectAll = content.querySelector("#theory-picker-select-all");
+      if (pickerSelectAll) {
+        pickerSelectAll.indeterminate = someBound;
+        pickerSelectAll.addEventListener("change", () => {
+          const shouldBind = pickerSelectAll.checked;
+          tasks.forEach((t) => {
+            const currentlyBound = boundTaskRefs.has(t.ref);
+            if (shouldBind !== currentlyBound) {
+              toggleTaskInTheoryBlock(blockId, t.ref, false);
+            }
+          });
+          renderTheoryBlockTaskPickerContent(blockId);
+          const updatedAnchor = document.querySelector(`.add-task-link-btn[data-block-id="${blockId}"]`);
+          const p = document.getElementById("theory-block-task-picker");
+          if (updatedAnchor && p) {
+            p._currentAnchor = updatedAnchor;
+            updatedAnchor.classList.add("is-active");
+            positionTheoryBlockTaskPicker(updatedAnchor);
+          }
+        });
+      }
+
       content.querySelectorAll("input[data-picker-task-ref]").forEach((chk) => {
         chk.addEventListener("change", () => {
           const taskRef = chk.getAttribute("data-picker-task-ref");
           if (taskRef) {
             toggleTaskInTheoryBlock(blockId, taskRef, false);
+            renderTheoryBlockTaskPickerContent(blockId);
             const updatedAnchor = document.querySelector(`.add-task-link-btn[data-block-id="${blockId}"]`);
             const p = document.getElementById("theory-block-task-picker");
             if (updatedAnchor && p) {
@@ -11243,6 +11406,10 @@
 
       });
 
+      document.getElementById('select-all-in-complex')?.addEventListener('click', () => { toggleSelectAllInComplex(); });
+
+      document.getElementById('clear-catalog-selection')?.addEventListener('click', () => { clearCatalogSelection(); });
+
       document.getElementById('remove-selected')?.addEventListener('click', (e) => { onRemoveSelectedTasks(e); });
 
       document.getElementById('ctx-chain')?.addEventListener('click', markDirty);
@@ -12716,7 +12883,7 @@
           <span data-i18n="create.unsaved_modal_stay">Остаться</span>
         </button>
         <button id="modal-leave"
-          class="px-4 py-2.5 rounded-lg text-sm font-semibold text-primary-fg bg-warning hover:bg-warning-dark transition-colors shadow-md shadow-warning-light">
+          class="px-4 py-2.5 rounded-lg text-sm font-semibold actra-btn-warning transition-colors shadow-md">
           <span data-i18n="create.unsaved_modal_leave">Покинуть страницу</span>
         </button>
       </div>

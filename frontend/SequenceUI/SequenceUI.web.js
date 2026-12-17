@@ -1227,11 +1227,16 @@ const SequenceUI = (function () {
       ];
       const text = candidates.find((c) => typeof c === "string" && c.trim());
       if (text) {
+        const wasHidden = explanationBox.classList.contains("hidden");
         explanationBody.textContent = text.trim();
         explanationBox.classList.remove("hidden");
+        if (wasHidden) {
+          explanationBox.classList.add("s1-feedback-enter");
+        }
       } else {
         explanationBody.textContent = "";
         explanationBox.classList.add("hidden");
+        explanationBox.classList.remove("s1-feedback-enter");
       }
     }
 
@@ -6482,17 +6487,71 @@ const SequenceUI = (function () {
           }
         }
 
+        const prevRootHeight = root ? (root.offsetHeight || 0) : 0;
+        const comparisonWasHidden = comparisonToolbar ? comparisonToolbar.classList.contains("hidden") : false;
+        if (root && prevRootHeight > 0) {
+          root.style.minHeight = `${prevRootHeight}px`;
+        }
+
         syncExplanationBox(result);
         renderAll();
+
+        if (comparisonWasHidden && comparisonToolbar && !comparisonToolbar.classList.contains("hidden")) {
+          comparisonToolbar.classList.add("s1-feedback-enter");
+        }
+
         if (isHierarchy) {
-          requestAnimationFrame(() => {
+          const syncHierarchyFitNow = () => {
             if (!hierarchyState.userZoomed) {
               hierarchyState.fitted = false;
               fitHierarchyCanvas();
             } else {
               layoutHierarchyCanvas();
             }
-          });
+          };
+          const parts = getHierarchyCanvasParts();
+          if (parts && parts.viewport && parts.viewport.clientWidth > 0) {
+            syncHierarchyFitNow();
+          } else {
+            syncHierarchyFitNow();
+            requestAnimationFrame(syncHierarchyFitNow);
+          }
+        }
+
+        if (root && prevRootHeight > 0) {
+          const releaseRootMinHeight = () => {
+            if (root) root.style.minHeight = "";
+          };
+          if (typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(releaseRootMinHeight);
+          } else {
+            releaseRootMinHeight();
+          }
+        }
+
+        const stageEl = typeof document !== "undefined" ? document.getElementById("s1-task-stage") : null;
+        const skipSettleAnim = Boolean(
+          (typeof window !== "undefined" && window.__S1_TASK_MOUNTING) ||
+          (stageEl && stageEl._inViewTransition)
+        );
+        if (root && !skipSettleAnim && typeof root.animate === "function") {
+          try {
+            const reduceMotion =
+              typeof window !== "undefined" &&
+              typeof window.matchMedia === "function" &&
+              window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            if (!reduceMotion) {
+              if (root._checkSettleAnim && typeof root._checkSettleAnim.cancel === "function") {
+                root._checkSettleAnim.cancel();
+              }
+              root._checkSettleAnim = root.animate(
+                [{ opacity: 0.86 }, { opacity: 1 }],
+                { duration: 140, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "none" }
+              );
+            }
+          } catch (_) {
+            // ignore WAAPI failures
+          }
         }
       },
       cleanup() {

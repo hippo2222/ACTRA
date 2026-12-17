@@ -861,7 +861,7 @@
         const rootTheme = document.documentElement.getAttribute('data-theme');
         let localTheme = null;
         try {
-            localTheme = localStorage.getItem('theme');
+            localTheme = localStorage.getItem('app-theme') || localStorage.getItem('theme');
         } catch (_) {
             localTheme = null;
         }

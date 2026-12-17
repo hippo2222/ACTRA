@@ -332,18 +332,18 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     const btnErrors = container.querySelector('[data-clickui-filter="errors"]');
     const rows = Array.from(container.querySelectorAll('[data-clickui="target-row"]'));
 
-    // Error-First (P5): when errors exist, Errors filter is active by default
-    expect(rows[0]?.classList.contains("hidden")).toBe(true);
-    expect(rows[1]?.classList.contains("hidden")).toBe(false);
-
-    // Click "Все" -> both rows visible
-    btnAll?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    // Default tab after check is "Все" -> both rows visible initially
     expect(rows[0]?.classList.contains("hidden")).toBe(false);
     expect(rows[1]?.classList.contains("hidden")).toBe(false);
 
     // Click "Ошибки" -> Target 0 (success) hidden, Target 1 (error) visible
     btnErrors?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     expect(rows[0]?.classList.contains("hidden")).toBe(true);
+    expect(rows[1]?.classList.contains("hidden")).toBe(false);
+
+    // Click "Все" -> both rows visible again
+    btnAll?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(rows[0]?.classList.contains("hidden")).toBe(false);
     expect(rows[1]?.classList.contains("hidden")).toBe(false);
   });
 
@@ -724,11 +724,27 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     expect(tabSvgs[1].style.display).toBe("none");
     expect(tabSvgs[0].style.display).toBe("block");
 
-    // Hide reference -> completely clean image
+    // Cycle reference: 1st click -> 20% opacity (dim) so background image stays clearly visible
     toggleRefBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(toggleRefBtn?.getAttribute("data-ref-mode")).toBe("dim");
+    expect(toggleRefBtn?.getAttribute("aria-pressed")).toBe("mixed");
+    expect(toggleRefBtn?.textContent).toContain("20%");
+    expect(tabSvgs[0].style.display).toBe("block");
+    expect(tabSvgs[0].style.opacity).toBe("0.2");
+
+    // 2nd click -> hide reference completely (clean image)
+    toggleRefBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(toggleRefBtn?.getAttribute("data-ref-mode")).toBe("off");
     expect(toggleRefBtn?.getAttribute("aria-pressed")).toBe("false");
     expect(tabSvgs[0].style.display).toBe("none");
     expect(tabSvgs[1].style.display).toBe("none");
+
+    // 3rd click -> back to full 100% opacity
+    toggleRefBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(toggleRefBtn?.getAttribute("data-ref-mode")).toBe("full");
+    expect(toggleRefBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(tabSvgs[0].style.display).toBe("block");
+    expect(tabSvgs[0].style.opacity).toBe("1");
 
     // Toggle split view (2 снимка)
     sideBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
@@ -1157,7 +1173,10 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     const y1 = Number(labelNodes[1].getAttribute("data-cy"));
     expect(Math.hypot(x1 - x0, y1 - y0)).toBeGreaterThan(10);
 
-    // Independent from "Эталон": hiding reference contours keeps labels visible
+    // Independent from "Эталон": cycling reference contours (full -> dim 20% -> off) keeps labels visible
+    toggleRefBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(svgTabRef.style.opacity).toBe("0.2");
+    expect(svgTabLabels.style.display).toBe("block");
     toggleRefBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     expect(svgTabRef.style.display).toBe("none");
     expect(svgTabLabels.style.display).toBe("block");
@@ -1229,6 +1248,97 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("mounts 42px top/bottom scroll fade scrims on outer side-column when explanation causes outer scroll", () => {
+    const task = createL1ClickTaskFixture();
+    const container = document.getElementById("app");
+    dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    dom.window.ClickUI.applyCheckFeedback({
+      success: false,
+      explanation: "Подробное пояснение по анатомии гортани, которое уводит боковую панель за пределы высоты экрана.",
+      details: {
+        found_targets: [],
+        click_results: [
+          { target_index: 0, click_success: false },
+          { target_index: 1, click_success: false },
+        ],
+      },
+    });
+
+    const sideShell = container.querySelector('[data-clickui="side-column-shell"]');
+    const sideColumn = container.querySelector('[data-clickui="side-column"]');
+    const sideFadeTop = container.querySelector('[data-clickui="side-scroll-fade-top"]');
+    const sideFadeBottom = container.querySelector('[data-clickui="side-scroll-fade-bottom"]');
+
+    expect(sideShell).toBeTruthy();
+    expect(sideColumn?.classList.contains("clickui-registry-scroll")).toBe(true);
+    expect(sideColumn?.style.overflow).toBe("auto");
+    expect(sideFadeTop?.style.height).toBe("42px");
+    expect(sideFadeBottom?.style.height).toBe("42px");
+
+    // Simulate outer sideColumn overflowing vertically (e.g. "Пояснение" card clipped at bottom)
+    Object.defineProperty(sideColumn, "scrollHeight", { configurable: true, value: 820 });
+    Object.defineProperty(sideColumn, "clientHeight", { configurable: true, value: 520 });
+    Object.defineProperty(sideColumn, "scrollTop", { configurable: true, writable: true, value: 0 });
+
+    sideColumn.dispatchEvent(new dom.window.Event("scroll"));
+    expect(sideFadeTop.getAttribute("data-visible")).toBe("false");
+    expect(sideFadeBottom.getAttribute("data-visible")).toBe("true");
+    expect(sideFadeBottom.style.opacity).toBe("1");
+
+    // Scroll down midway -> both top and bottom scrims become visible
+    sideColumn.scrollTop = 120;
+    sideColumn.dispatchEvent(new dom.window.Event("scroll"));
+    expect(sideFadeTop.getAttribute("data-visible")).toBe("true");
+    expect(sideFadeBottom.getAttribute("data-visible")).toBe("true");
+
+    // Scroll to bottom -> top scrim visible, bottom scrim hidden
+    sideColumn.scrollTop = 300;
+    sideColumn.dispatchEvent(new dom.window.Event("scroll"));
+    expect(sideFadeTop.getAttribute("data-visible")).toBe("true");
+    expect(sideFadeBottom.getAttribute("data-visible")).toBe("false");
+  });
+
+  it("renders larger reference polygons underneath smaller nested polygons for reliable hover", () => {
+    const task = {
+      task_id: "click-nested-zorder",
+      task_type: "click",
+      difficulty: 1,
+      task_data: {
+        task_type: "click",
+        _difficulty_level: 1,
+        content: { prompt: "Найдите структуры", image_url: "", mode: "click" },
+      },
+      answer_key: {
+        targets: [
+          // Target 0: small nested square (40x40 = 1600)
+          { label: "Очаг", shape: "polygon", points: [[80, 80], [120, 80], [120, 120], [80, 120]] },
+          // Target 1: large outer square (200x200 = 40000) authored AFTER target 0
+          { label: "Печень", shape: "polygon", points: [[0, 0], [200, 0], [200, 200], [0, 200]] },
+        ],
+      },
+    };
+    const container = document.getElementById("app");
+    dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    dom.window.ClickUI.applyCheckFeedback({
+      success: true,
+      details: {
+        found_targets: [0, 1],
+        click_results: [
+          { target_index: 0, click_success: true, matched_click_idx: 0 },
+          { target_index: 1, click_success: true, matched_click_idx: 1 },
+        ],
+      },
+    });
+
+    const refSvg = container.querySelector('[data-clickui="viewport-tab"] svg');
+    const renderedTargets = Array.from(refSvg.querySelectorAll("[data-target-index]"))
+      .map((el) => el.getAttribute("data-target-index"))
+      .filter((v, i, arr) => arr.indexOf(v) === i);
+
+    // Target 1 (larger outer polygon) must come BEFORE Target 0 (smaller nested polygon) in DOM order
+    expect(renderedTargets).toEqual(["1", "0"]);
   });
 });
 

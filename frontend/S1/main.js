@@ -58,10 +58,13 @@
         handleSubmitAnswer,
         handleUserJudgementChoice,
         handleNextTask,
+        handleBackToListClick,
         handleCancelSession,
         handlePauseConfirm,
         handleResumeConfirm,
         handleDiscardSession,
+        syncPreviewExitUI,
+        getExitTargetUrl,
         initTestSubmitGuard,
         initKeyboardControls,
         initUiStateAutosave,
@@ -686,7 +689,11 @@
             if (status === 410) {
                 showStatus(wt('s1.session_completed', 'Сессия завершена'), 'success');
                 setTimeout(() => {
-                    navigateWithoutPrompt(SessionRoutes.SESSION_RESULTS(sessionId));
+                    const resultsUrl =
+                        typeof SessionFlow !== 'undefined' && typeof SessionFlow.buildSessionResultsUrl === 'function'
+                            ? SessionFlow.buildSessionResultsUrl(sessionId)
+                            : SessionRoutes.SESSION_RESULTS(sessionId);
+                    navigateWithoutPrompt(resultsUrl);
                 }, 1000);
                 renderTask(null);
                 syncCheckButtonState();
@@ -725,6 +732,15 @@
             }
 
             setPaused(!!response.paused);
+            state.isPreview = Boolean(
+                response.task && (
+                    response.task.is_preview === true ||
+                    String(response.task.complex_id || '').trim() === 'task_preview'
+                )
+            );
+            if (typeof syncPreviewExitUI === 'function') {
+                syncPreviewExitUI();
+            }
             if (response.paused) {
                 showResumeModal();
             } else {
@@ -834,7 +850,7 @@
 
         const backBtn = document.getElementById('back-to-complexes-btn');
         if (backBtn) {
-            backBtn.addEventListener('click', openPauseModal);
+            backBtn.addEventListener('click', typeof handleBackToListClick === 'function' ? handleBackToListClick : openPauseModal);
         }
         const pauseContinue = document.getElementById('pause-confirm-continue');
         if (pauseContinue) {
@@ -855,11 +871,14 @@
         const resumeExit = document.getElementById('resume-exit-btn');
         if (resumeExit) {
             resumeExit.addEventListener('click', () => {
+                const targetUrl = typeof getExitTargetUrl === 'function'
+                    ? getExitTargetUrl()
+                    : (SessionRoutes.COMPLEXES || '/complexes');
                 if (typeof navigateWithoutPrompt === 'function') {
-                    navigateWithoutPrompt(SessionRoutes.COMPLEXES || '/complexes');
+                    navigateWithoutPrompt(targetUrl);
                     return;
                 }
-                window.navigateWithTransition(SessionRoutes.COMPLEXES || '/complexes');
+                window.navigateWithTransition(targetUrl);
             });
         }
         const resumeContinue = document.getElementById('resume-continue-btn');

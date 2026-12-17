@@ -4,6 +4,7 @@
 <head>
     <link rel="icon" href="../assets/actra_white.ico" type="image/x-icon" />
     <script src="../../assets/ThemeManager.js"></script>
+    <script src="/assets/UiPrefs.js"></script>
     <link href="/assets/PageBoot.css" rel="stylesheet" />
     <script src="/assets/PageBoot.js"></script>
     <meta charset="utf-8" />
@@ -41,7 +42,12 @@
             };
 
             // Restore sidebar width immediately to avoid jump
-            const savedWidth = localStorage.getItem('editorSidebarWidth');
+            let savedWidth = null;
+            try {
+                savedWidth = localStorage.getItem('editorSidebarWidth');
+            } catch (_) {
+                savedWidth = null;
+            }
             if (savedWidth) {
                 document.documentElement.style.setProperty('--sidebar-width', savedWidth + 'px');
             } else {

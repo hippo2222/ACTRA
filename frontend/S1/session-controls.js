@@ -48,7 +48,8 @@
         setCanGoNext,
         setLoading,
         showTaskSkeleton,
-        setButtonBusy
+        setButtonBusy,
+        openPauseModal
     } = UIHelpers;
 
     const {
@@ -528,11 +529,24 @@
         checkBtn.disabled = false;
         checkBtn.classList.remove("cursor-not-allowed");
 
+        const isMultiQuestionTest = !!(
+            progress &&
+            Number.isFinite(progress.totalQuestions) &&
+            progress.totalQuestions > 1
+        );
+
         if (!blocked) {
             checkBtn.removeAttribute("aria-disabled");
             checkBtn.removeAttribute("data-test-incomplete");
             checkBtn.removeAttribute("title");
             checkBtn.classList.remove("opacity-60");
+            if (!isPendingIncompleteTestSubmitActive()) {
+                setCheckButtonLabel(
+                    isMultiQuestionTest
+                        ? wt('s1.check_test_btn', 'Проверить тест')
+                        : wt('s1.check_btn', 'Проверить')
+                );
+            }
             return;
         }
 
@@ -550,6 +564,15 @@
             checkBtn.classList.remove("opacity-60");
         }
         checkBtn.setAttribute("data-test-incomplete", "true");
+        if (!isPendingIncompleteTestSubmitActive()) {
+            if (isMultiQuestionTest && Number.isFinite(progress.answeredCount)) {
+                setCheckButtonLabel(
+                    `${wt('s1.check_test_btn', 'Проверить тест')} (${progress.answeredCount}/${progress.totalQuestions})`
+                );
+            } else {
+                setCheckButtonLabel(wt('s1.check_btn', 'Проверить'));
+            }
+        }
         if (progress && Number.isFinite(progress.answeredCount) && Number.isFinite(progress.totalQuestions) && progress.totalQuestions > 0) {
             checkBtn.title = isPendingIncompleteTestSubmitActive()
                 ? wt('s1.check_btn_incomplete_with_count', 'Есть вопросы без ответа. Повторное нажатие проверит как есть ({answered}/{total})').replace('{answered}', progress.answeredCount).replace('{total}', progress.totalQuestions)
@@ -750,9 +773,11 @@
                     SessionState.sessionId
                 )}/iteration/${encodeURIComponent(iteration)}`);
             } else {
-                navigateWithoutPrompt(`/session/${encodeURIComponent(
-                    SessionState.sessionId
-                )}/results`);
+                const resultsUrl =
+                    SessionFlow && typeof SessionFlow.buildSessionResultsUrl === "function"
+                        ? SessionFlow.buildSessionResultsUrl(SessionState.sessionId)
+                        : `/session/${encodeURIComponent(SessionState.sessionId)}/results`;
+                navigateWithoutPrompt(resultsUrl);
             }
 
             return true;
@@ -1556,8 +1581,16 @@
             }
 
             showStatus("");
-            renderTask(nextTask);
-            refreshCheckButtonState();
+            const stageEl = typeof document !== "undefined" ? document.getElementById("s1-task-stage") : null;
+            if (UIHelpers && typeof UIHelpers.runViewTransition === "function") {
+                await UIHelpers.runViewTransition(() => {
+                    renderTask(nextTask);
+                    refreshCheckButtonState();
+                }, { stageEl });
+            } else {
+                renderTask(nextTask);
+                refreshCheckButtonState();
+            }
 
         } catch (err) {
             console.error(err);
@@ -1572,6 +1605,44 @@
         }
     }
 
+    function isEphemeralPreviewSession() {
+        if (!SessionState) return false;
+        if (typeof SessionState.isEphemeralSession === "function") {
+            return SessionState.isEphemeralSession();
+        }
+        if (SessionState.isPreview === true) return true;
+        const task = SessionState.currentTask;
+        return Boolean(
+            task &&
+            (task.is_preview === true || String(task.complex_id || "").trim() === "task_preview")
+        );
+    }
+
+    function syncPreviewExitUI() {
+        if (typeof document === "undefined") return;
+        const finishBtn = document.getElementById("finish-complex-btn");
+        if (!finishBtn) return;
+        if (isEphemeralPreviewSession()) {
+            finishBtn.classList.add("hidden");
+        } else {
+            finishBtn.classList.remove("hidden");
+        }
+    }
+
+    function handleBackToListClick() {
+        if (isEphemeralPreviewSession()) {
+            handleDiscardSession();
+            return;
+        }
+        if (!SessionState || !SessionState.sessionId) {
+            navigateWithoutPrompt(getExitTargetUrl());
+            return;
+        }
+        if (typeof openPauseModal === "function") {
+            openPauseModal();
+        }
+    }
+
     // -------------------------------------------------------------------
     // Cancel Session
     // -------------------------------------------------------------------
@@ -1582,14 +1653,16 @@
         }
         clearPendingUiStateAutosave();
 
-        const confirmed = await NotificationUI.confirm({
-            title: wt('s1.confirm_cancel_title', 'Прервать комплекс?'),
-            message: wt('s1.confirm_cancel_message', 'Вы уверены, что хотите прервать выполнение комплекса и вернуться в меню?'),
-            confirmText: wt('s1.confirm_cancel_confirm', 'Прервать'),
-            cancelText: wt('s1.confirm_cancel_cancel', 'Продолжить'),
-            variant: 'error'
-        });
-        if (!confirmed) return;
+        if (!isEphemeralPreviewSession()) {
+            const confirmed = await NotificationUI.confirm({
+                title: wt('s1.confirm_cancel_title', 'Прервать комплекс?'),
+                message: wt('s1.confirm_cancel_message', 'Вы уверены, что хотите прервать выполнение комплекса и вернуться в меню?'),
+                confirmText: wt('s1.confirm_cancel_confirm', 'Прервать'),
+                cancelText: wt('s1.confirm_cancel_cancel', 'Продолжить'),
+                variant: 'error'
+            });
+            if (!confirmed) return;
+        }
 
         const finishBtn = document.getElementById("finish-complex-btn");
         if (finishBtn) finishBtn.setAttribute("disabled", "true");
@@ -1809,11 +1882,55 @@
         return requested;
     }
 
+    function tryCancelPreviewSessionOnUnload() {
+        if (!SessionState || !SessionState.sessionId) return false;
+        const cancelUrl =
+            SessionRoutes &&
+            SessionRoutes.API &&
+            typeof SessionRoutes.API.CANCEL === "function"
+                ? SessionRoutes.API.CANCEL(SessionState.sessionId)
+                : null;
+        if (!cancelUrl) return false;
+
+        let requested = false;
+        try {
+            if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+                requested = navigator.sendBeacon(cancelUrl) === true;
+            }
+        } catch (err) {
+            requested = false;
+        }
+        if (!requested) {
+            try {
+                if (typeof fetch === "function") {
+                    fetch(cancelUrl, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        keepalive: true
+                    }).catch(() => { });
+                    requested = true;
+                }
+            } catch (err) {
+                requested = false;
+            }
+        }
+        return requested;
+    }
+
     function initBeforeUnloadGuard() {
         if (typeof window === "undefined") return;
         window.addEventListener("beforeunload", (e) => {
             if (!SessionState.sessionId || !SessionState.currentTask) return;
             if (SessionState.skipBeforeUnloadPrompt) return;
+
+            if (isEphemeralPreviewSession()) {
+                try {
+                    tryCancelPreviewSessionOnUnload();
+                } catch (err) {
+                    // best-effort
+                }
+                return;
+            }
 
             let payload = null;
             let viewState = null;
@@ -2009,10 +2126,14 @@
         handleUserJudgementChoice,
         handleDrawLabelJudgementChoice,
         handleNextTask,
+        handleBackToListClick,
         handleCancelSession,
         handlePauseConfirm,
         handleResumeConfirm,
         handleDiscardSession,
+        isEphemeralPreviewSession,
+        syncPreviewExitUI,
+        getExitTargetUrl,
         initTestSubmitGuard,
         initKeyboardControls,
         initUiStateAutosave,

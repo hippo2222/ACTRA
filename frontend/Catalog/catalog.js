@@ -3273,6 +3273,9 @@
       return;
     }
     state.sortBy = next;
+    if (global.UiPrefs && typeof global.UiPrefs.set === 'function') {
+      global.UiPrefs.set('catalog.sort', next);
+    }
     setFilteredCatalogItems(state.filteredItems);
     if (!state.filteredItems.some((item) => asString(item.item_id) === state.selectedItemId)) {
       state.selectedItemId = state.filteredItems[0] ? asString(state.filteredItems[0].item_id) : '';
@@ -3373,7 +3376,16 @@
       if (['all', 'complex', 'theory', 'flashcard_deck', 'saved'].includes(initialContentType)) {
         state.contentType = initialContentType;
       }
-      state.sortBy = normalizeCatalogSort(params.get('sort'));
+      const urlSort = params.get('sort');
+      const resolvedCatalogSort = (global.UiPrefs && typeof global.UiPrefs.resolveChoice === 'function')
+        ? global.UiPrefs.resolveChoice({
+            urlValue: urlSort,
+            key: 'catalog.sort',
+            allowed: ['date', 'alphabet', 'type', 'volume'],
+            fallback: 'date',
+          })
+        : urlSort;
+      state.sortBy = normalizeCatalogSort(resolvedCatalogSort);
       global.document.querySelectorAll('[data-filter]').forEach((node) => {
         node.classList.toggle('is-active', asString(node.getAttribute('data-filter')) === state.contentType);
       });

@@ -1937,9 +1937,7 @@ class TestEditor extends BaseEditor {
             const node = document.querySelector(selector);
             if (node) {
                 node.textContent = taskName;
-                if (selector === '#task-name-caption') {
-                    node.title = taskName;
-                }
+                node.title = taskName;
             }
         });
 

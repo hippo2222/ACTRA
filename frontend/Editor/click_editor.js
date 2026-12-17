@@ -16,6 +16,7 @@ const CLICK_EDITOR_HELPERS =
     null;
 
 const LABEL_DISPLAY_MODES = ["compact", "off"];
+const CONTOUR_DISPLAY_MODES = ["full", "dim", "off"];
 
 function getCurrentLang() {
     try {
@@ -130,6 +131,7 @@ class ClickEditor extends BaseEditor {
         this.labelMeasureCtx = null;
         this.helpers = CLICK_EDITOR_HELPERS;
         this.labelDisplayMode = this.loadLabelDisplayMode();
+        this.contourDisplayMode = this.loadContourDisplayMode();
         this.showHiddenAnnotations = true;
         this.promptToggleBtn = null;
         this.promptAreaWrapper = null;
@@ -2156,6 +2158,7 @@ class ClickEditor extends BaseEditor {
                 onSuccess: (name) => {
                     if (this.headerTitle) {
                         this.headerTitle.textContent = `${wt('ce.k040', 'Редактирование задания: ')}${name}`;
+                        this.headerTitle.title = String(name || '').trim();
                     }
                 }
             });
@@ -2185,6 +2188,8 @@ class ClickEditor extends BaseEditor {
         this.overlayWrapper = document.querySelector("#canvas-layer");
         this.labelToggleBtn = document.querySelector("#toggle-label-visibility-btn");
         this.labelToggleText = document.querySelector("#label-visibility-mode-text");
+        this.contourToggleBtn = document.querySelector("#toggle-contour-visibility-btn");
+        this.contourToggleText = document.querySelector("#contour-visibility-mode-text");
         this.toolToggleButtons = Array.from(document.querySelectorAll(".tool-toggle"));
         this.freehandBtn = document.querySelector("#freehand-tool-btn");
 
@@ -4369,6 +4374,7 @@ class ClickEditor extends BaseEditor {
                 this.task.metadata?.id ||
                 wt("ce.k039", "Задание");
             this.headerTitle.textContent = `${wt('ce.k040', 'Редактирование задания: ')}${humanName}`;
+            this.headerTitle.title = String(humanName || '').trim();
         }
 
         if (this.promptArea) {
@@ -4465,6 +4471,7 @@ class ClickEditor extends BaseEditor {
         this.renderAdditionalInfo();
         this.updateSaveStatus(this.hasUnsavedChanges);
         this.updateLabelVisibilityUI();
+        this.updateContourVisibilityUI();
         
         // Ensure correct pane is visible based on currentMode set by setupModeSwitch
         // This is async but won't block rendering
@@ -4513,6 +4520,12 @@ class ClickEditor extends BaseEditor {
         if (this.labelToggleBtn) {
             this.labelToggleBtn.addEventListener("click", () => {
                 this.cycleLabelDisplayMode();
+            });
+        }
+
+        if (this.contourToggleBtn) {
+            this.contourToggleBtn.addEventListener("click", () => {
+                this.cycleContourDisplayMode();
             });
         }
 
@@ -5013,6 +5026,7 @@ class ClickEditor extends BaseEditor {
         this.labelDisplayMode = LABEL_DISPLAY_MODES[nextIndex];
         this.saveLabelDisplayMode(this.labelDisplayMode);
         this.updateLabelVisibilityUI();
+        this.updateContourVisibilityUI();
         this.renderAnnotations();
     }
 
@@ -5036,6 +5050,68 @@ class ClickEditor extends BaseEditor {
                 icon.textContent = iconMap[mode] || "visibility";
             }
             this.labelToggleBtn.setAttribute("data-label-mode", mode);
+        }
+    }
+
+    loadContourDisplayMode() {
+        try {
+            const stored = localStorage.getItem("click_editor_contour_mode");
+            if (CONTOUR_DISPLAY_MODES.includes(stored)) {
+                return stored;
+            }
+        } catch (error) {
+            console.warn("Failed to load contour display mode:", error);
+        }
+        return CONTOUR_DISPLAY_MODES[0];
+    }
+
+    saveContourDisplayMode(mode) {
+        try {
+            localStorage.setItem("click_editor_contour_mode", mode);
+        } catch (error) {
+            console.warn("Failed to save contour display mode:", error);
+        }
+    }
+
+    cycleContourDisplayMode() {
+        const currentIndex = CONTOUR_DISPLAY_MODES.indexOf(this.contourDisplayMode);
+        const nextIndex = (currentIndex + 1) % CONTOUR_DISPLAY_MODES.length;
+        this.contourDisplayMode = CONTOUR_DISPLAY_MODES[nextIndex];
+        this.saveContourDisplayMode(this.contourDisplayMode);
+        this.updateContourVisibilityUI();
+        this.renderAnnotations();
+    }
+
+    updateContourVisibilityUI() {
+        const mode = CONTOUR_DISPLAY_MODES.includes(this.contourDisplayMode)
+            ? this.contourDisplayMode
+            : CONTOUR_DISPLAY_MODES[0];
+        const modeTitleMap = {
+            full: wt("ce.contours_full", "Контуры"),
+            dim: wt("ce.contours_dim", "Контуры 20%"),
+            off: wt("ce.contours_off", "Контуры: выкл")
+        };
+        const iconMap = {
+            full: "layers",
+            dim: "opacity",
+            off: "layers_clear"
+        };
+        if (this.contourToggleText) {
+            this.contourToggleText.textContent = modeTitleMap[mode] || wt("ce.contours_full", "Контуры");
+        }
+        if (this.contourToggleBtn) {
+            const icon = this.contourToggleBtn.querySelector(".material-symbols-outlined");
+            if (icon) {
+                icon.textContent = iconMap[mode] || "layers";
+            }
+            this.contourToggleBtn.setAttribute("data-contour-mode", mode);
+            this.contourToggleBtn.setAttribute(
+                "aria-pressed",
+                mode === "full" ? "true" : mode === "dim" ? "mixed" : "false"
+            );
+            this.contourToggleBtn.classList.toggle("border-primary", mode !== "off");
+            this.contourToggleBtn.classList.toggle("text-primary", mode === "dim");
+            this.contourToggleBtn.classList.toggle("opacity-75", mode === "off");
         }
     }
 
@@ -5830,7 +5906,37 @@ class ClickEditor extends BaseEditor {
             }
         };
 
-        this.annotations.forEach((annotation, index) => {
+        const computeArea = (ann) => {
+            if (!ann || ann.type === "freehand" || !Array.isArray(ann.points) || ann.points.length < 3) return 0;
+            let sum = 0;
+            const pts = ann.points;
+            for (let i = 0; i < pts.length; i++) {
+                const p1 = pts[i];
+                const p2 = pts[(i + 1) % pts.length];
+                const x1 = Array.isArray(p1) ? Number(p1[0]) : Number(p1 && p1.x);
+                const y1 = Array.isArray(p1) ? Number(p1[1]) : Number(p1 && p1.y);
+                const x2 = Array.isArray(p2) ? Number(p2[0]) : Number(p2 && p2.x);
+                const y2 = Array.isArray(p2) ? Number(p2[1]) : Number(p2 && p2.y);
+                if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) continue;
+                sum += x1 * y2 - x2 * y1;
+            }
+            return Math.abs(sum) / 2;
+        };
+
+        // Render larger polygons underneath smaller nested polygons (selected contour stays on top)
+        const orderedAnnotations = this.annotations
+            .map((annotation, index) => ({
+                annotation,
+                index,
+                isSelected: index === this.selectedAnnotationIndex,
+                area: computeArea(annotation),
+            }))
+            .sort((a, b) => {
+                if (a.isSelected !== b.isSelected) return a.isSelected ? 1 : -1;
+                return b.area !== a.area ? b.area - a.area : a.index - b.index;
+            });
+
+        orderedAnnotations.forEach(({ annotation, index }) => {
             if (!annotation || (annotation.hidden && !this.showHiddenAnnotations)) {
                 return;
             }
@@ -6026,6 +6132,21 @@ class ClickEditor extends BaseEditor {
                 });
                 layers.draft.appendChild(previewLine);
             }
+        }
+
+        const contourMode = CONTOUR_DISPLAY_MODES.includes(this.contourDisplayMode)
+            ? this.contourDisplayMode
+            : "full";
+        if (contourMode === "off") {
+            layers.shapes.style.display = "none";
+            layers.shapes.style.pointerEvents = "none";
+            layers.handles.style.display = "none";
+            layers.handles.style.pointerEvents = "none";
+            layers.labels.style.display = "none";
+            layers.labels.style.pointerEvents = "none";
+        } else if (contourMode === "dim") {
+            layers.shapes.style.opacity = "0.2";
+            layers.handles.style.opacity = "0.2";
         }
 
         this.overlay.appendChild(layers.draft);
@@ -7735,6 +7856,7 @@ class ClickEditor extends BaseEditor {
 
     handleLocaleChanged() {
         this.updateLabelVisibilityUI();
+        this.updateContourVisibilityUI();
         this.updateDrawingControlsState();
         this.updateStatusBadge();
         this.updateErrorsPromptPreview();

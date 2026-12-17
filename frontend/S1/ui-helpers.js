@@ -328,8 +328,14 @@
             finishBtn.classList.toggle("hidden", isSingleTaskSession || (canShowNext && isLastInQueue));
         }
 
+        const wasHidden = nextBtn.classList.contains("hidden");
         nextBtn.disabled = SessionState.isLoading || !canShowNext;
         nextBtn.classList.toggle("hidden", !canShowNext);
+        if (wasHidden && canShowNext) {
+            nextBtn.classList.add("next-btn-glow");
+        } else if (!canShowNext) {
+            nextBtn.classList.remove("next-btn-glow");
+        }
         const checkBtn = document.getElementById("check-answer-btn");
         if (canShowNext) {
             nextBtn.classList.remove("bg-surface-2", "text-text-main", "border-2", "border-border-strong");
@@ -354,28 +360,100 @@
         updateNextButtonState();
     }
 
+    let slowLoadingTimer = null;
+
+    function prefersReducedMotion() {
+        return Boolean(
+            typeof window !== "undefined" &&
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        );
+    }
+
+    function canUseViewTransition() {
+        return Boolean(
+            !prefersReducedMotion() &&
+            typeof document !== "undefined" &&
+            typeof document.startViewTransition === "function" &&
+            typeof window !== "undefined" &&
+            window.CSS &&
+            typeof window.CSS.supports === "function" &&
+            window.CSS.supports("view-transition-name", "none")
+        );
+    }
+
+    async function runViewTransition(mutateFn, options) {
+        if (typeof mutateFn !== "function") return;
+        const opts = options && typeof options === "object" ? options : {};
+        const stageEl = opts.stageEl || null;
+        if (!canUseViewTransition()) {
+            mutateFn();
+            return;
+        }
+        let executed = false;
+        if (stageEl) {
+            stageEl._inViewTransition = true;
+        }
+        try {
+            const vt = document.startViewTransition(() => {
+                executed = true;
+                return mutateFn();
+            });
+            if (vt && vt.updateCallbackDone && typeof vt.updateCallbackDone.then === "function") {
+                await vt.updateCallbackDone.catch(() => {});
+            }
+            if (vt && vt.finished && typeof vt.finished.catch === "function") {
+                vt.finished.catch(() => {});
+            }
+        } catch (_err) {
+            if (!executed) {
+                mutateFn();
+            }
+        } finally {
+            if (stageEl) {
+                stageEl._inViewTransition = false;
+            }
+        }
+    }
+
     function setLoading(isLoading) {
         if (SessionState) SessionState.isLoading = !!isLoading;
 
         const checkBtn = document.getElementById("check-answer-btn");
-        const nextBtn = document.getElementById("next-task-btn");
-
         if (checkBtn) checkBtn.disabled = !!isLoading;
         updateNextButtonState();
 
-        // Spinner logic usually handled by showStatus or skeletons now?
-        // In index.html setLoading also:
-        // if (spinner) spinner.classList.remove("hidden"); etc.
-        // But we are moving to skeletons.
-        // For now, let's keep backward compatibility logic for spinner if it exists
         const spinner = document.getElementById("loading-spinner");
         const content = document.getElementById("task-content");
+        if (slowLoadingTimer) {
+            clearTimeout(slowLoadingTimer);
+            slowLoadingTimer = null;
+        }
+
         if (isLoading) {
-            if (spinner) spinner.classList.remove("hidden");
-            if (content) content.classList.add("opacity-50", "pointer-events-none");
+            if (content) {
+                content.classList.remove("opacity-50");
+                content.classList.add("pointer-events-none", "actra-color-smooth");
+                content.setAttribute("aria-busy", "true");
+            }
+            // Avoid 0ms 1.0 -> 0.5 -> 1.0 strobe on fast requests; dim gently only on slow RTT (> 450ms)
+            slowLoadingTimer = setTimeout(() => {
+                slowLoadingTimer = null;
+                if (!SessionState || !SessionState.isLoading) return;
+                const liveContent = document.getElementById("task-content");
+                if (liveContent && !prefersReducedMotion()) {
+                    liveContent.style.opacity = "0.78";
+                }
+                const liveSpinner = document.getElementById("loading-spinner");
+                if (liveSpinner) liveSpinner.classList.remove("hidden");
+            }, 450);
         } else {
             if (spinner) spinner.classList.add("hidden");
-            if (content) content.classList.remove("opacity-50", "pointer-events-none");
+            if (content) {
+                content.classList.remove("opacity-50", "pointer-events-none");
+                content.removeAttribute("aria-busy");
+                content.style.opacity = "";
+            }
         }
     }
 
@@ -430,7 +508,10 @@
         setLoading,
         updateNextButtonState,
         syncActionBarVisibility,
-        showTaskSkeleton
+        showTaskSkeleton,
+        prefersReducedMotion,
+        canUseViewTransition,
+        runViewTransition
     };
 }));
 

@@ -2814,7 +2814,7 @@ ${remaining}
             info: 'bg-info text-white',
         };
         const toast = document.createElement('div');
-        toast.className = `fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] px-5 py-3 rounded-xl shadow-lg text-sm font-medium ${colors[resolvedType] || colors.info} transition-all opacity-0 translate-y-2`;
+        toast.className = `fixed bottom-6 left-1/2 -translate-x-1/2 w-max max-w-[calc(100vw-2rem)] z-[10000] px-5 py-3 rounded-xl shadow-lg text-sm font-medium ${colors[resolvedType] || colors.info} transition-all opacity-0 translate-y-2`;
         toast.textContent = message;
         document.body.appendChild(toast);
         requestAnimationFrame(() => {
@@ -2871,7 +2871,7 @@ ${remaining}
                             ${this.escapeHtml(cancelText)}
                         </button>
                         <button type="button" data-role="modal-confirm-proceed"
-                            class="px-4 py-2 text-xs font-bold rounded-lg ${variant === 'warning' ? 'bg-warning text-white hover:bg-warning-dark' : 'bg-error text-white hover:bg-error-dark'} transition-colors cursor-pointer">
+                            class="px-4 py-2 text-xs font-bold rounded-lg ${variant === 'warning' ? 'actra-btn-warning' : 'bg-error text-white hover:bg-error-dark'} transition-colors cursor-pointer">
                             ${this.escapeHtml(confirmText)}
                         </button>
                     </div>

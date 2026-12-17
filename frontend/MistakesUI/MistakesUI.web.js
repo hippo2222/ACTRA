@@ -107,7 +107,7 @@
   function renderExplanationBox(explanationText) {
     const card = document.createElement("div");
     card.setAttribute("data-mistakesui", "explanation");
-    card.className = "mt-2 rounded-xl bg-bg-secondary dark:bg-surface-2 p-4";
+    card.className = "mt-2 rounded-xl bg-bg-secondary dark:bg-surface-2 p-4 s1-feedback-enter";
     const hdr = document.createElement("div");
     hdr.className = "flex items-center gap-2 mb-1.5 text-sm font-semibold text-text-secondary";
     const ico = document.createElement("span");
@@ -1184,7 +1184,7 @@
         : null;
 
       grid.querySelectorAll(".choice-card").forEach((card) => {
-        card.classList.add("locked");
+        card.classList.add("locked", "actra-color-smooth");
         const cardId = card.dataset.optionId;
         const cardIdx = Number(card.dataset.optionIndex);
         const opt = options[cardIdx];
@@ -1212,11 +1212,13 @@
         const yourMark = card.querySelector('[data-mistakesui="your-choice"]');
         if (yourMark) {
           yourMark.classList.toggle("hidden", !isSelected);
+          if (isSelected) yourMark.classList.add("actra-pop");
         }
 
         const btn = card.querySelector(".choice-btn");
         if (btn) {
           btn.disabled = true;
+          btn.classList.add("actra-color-smooth");
           btn.classList.remove("selected", "is-correct", "is-wrong", "is-unselected");
           if (isCorrect) {
             btn.classList.add("is-correct");

@@ -86,8 +86,9 @@ describe("TestUI sidebar states", () => {
 
     const items = Array.from(listElement.querySelectorAll("button"));
     expect(items).toHaveLength(2);
-    expect(items[1]?.className || "").toContain("border-warning-light");
+    expect(items[1]?.className || "").toContain("border-warning");
     expect(items[1]?.className || "").toContain("bg-warning-lighter");
+    expect(items[1]?.className || "").toContain("text-warning-text");
   });
 
   it("renders collapsible sidebar legend, explicit answered progress, and question counter in TestUI.web (Wave 3A)", () => {
@@ -110,9 +111,22 @@ describe("TestUI sidebar states", () => {
       },
     });
 
+    // Question counter "Вопрос N из M" is omitted (sidebar grid already shows index & total)
     const counter = root.querySelector('[data-testui="question-counter"]');
-    expect(counter).toBeTruthy();
-    expect(counter.textContent).toBe("Вопрос 1 из 2");
+    expect(counter).toBeNull();
+
+    // R2: Inner vertical side rails live directly inside the question card
+    const prevRail = root.querySelector('[data-testui-nav="prev"]');
+    const nextRail = root.querySelector('[data-testui-nav="next"]');
+    expect(prevRail?.classList.contains("tui-side-rail--prev")).toBe(true);
+    expect(prevRail?.disabled).toBe(true);
+    expect(nextRail?.classList.contains("tui-side-rail--next")).toBe(true);
+    expect(nextRail?.disabled).toBe(false);
+
+    // 2A: Action bar slot is placed inside the right sidebar card, not inside the question card
+    const sidebarSlot = root.querySelector('aside [data-s1-action-slot="sidebar"]');
+    expect(sidebarSlot).toBeTruthy();
+    expect(root.querySelector('.tui-card-with-rails [data-s1-action-slot]')).toBeNull();
 
     const progressEl = root.querySelector("#testui-sidebar-progress");
     expect(progressEl).toBeTruthy();

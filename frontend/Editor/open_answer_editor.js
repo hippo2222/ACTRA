@@ -372,6 +372,7 @@ class OpenAnswerEditor extends BaseEditor {
                 this.task.metadata?.id ||
                 wt('open_answer_editor.task_default', 'Задание');
             headerTitle.textContent = wt('open_answer_editor.edit_task_title', 'Редактирование задания: {name}').replace('{name}', humanName);
+            headerTitle.title = String(humanName || '').trim();
         }
 
         // Case text
