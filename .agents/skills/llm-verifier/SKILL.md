@@ -1,24 +1,25 @@
 ---
 name: llm-verifier
-description: Fine-grained LLM verification, Best-of-N candidate selection, criteria decomposition, and automated validation for code and architecture in ACTRA.
+description: Fine-grained LLM verification, Best-of-N candidate selection, Read-Only Deep Design, Planner-Worker-Verifier step contracts (StepReport & Fail-Twice Escalation), and automated validation for code and architecture in ACTRA.
 ---
 
-# LLM-as-a-Verifier Skill for ACTRA
+# LLM-as-a-Verifier & Orchestration Skill for ACTRA
 
-This skill embodies the **LLM-as-a-Verifier** methodology (test-time scaling, criteria decomposition, fine-grained scoring, and verification gates) tailored for development in the ACTRA project.
+This skill embodies the **LLM-as-a-Verifier** and **Planner → Scoped Worker → Verifier** methodology tailored for development in the ACTRA project.
 
 ## When to Apply
 
 Apply automatically on:
-- Designing new modules, endpoints, or database structures (Best-of-N selection).
-- Refactoring existing services, models, and UI components.
+- Multi-file or multi-layer tasks (3+ files or 2+ stack layers: Flask/PostgreSQL, frontend, i18n, tests).
+- Designing new modules, endpoints, migrations, or database structures (Read-Only Deep Design + Best-of-N selection).
+- Delegating scoped implementation steps to subagents (`invoke_subagent`, `run_workflow`).
 - Pre-submission verification (Verification Gate) before concluding any task.
 
 ---
 
 ## 1. Decomposed Verification Rubric
 
-Every candidate solution / diff is evaluated against 5 fine-grained criteria:
+Every candidate solution / diff is evaluated against 6 fine-grained criteria:
 
 | Dimension | Verification Questions & Checks |
 |---|---|
@@ -31,46 +32,57 @@ Every candidate solution / diff is evaluated against 5 fine-grained criteria:
 
 ---
 
-## 2. Best-of-N Strategy for Complex Decisions
+## 2. Best-of-N & Read-Only Deep Design Strategy
 
-When multiple valid architectural or implementation paths exist:
-1. **Candidate Generation (N=2..3):** Draft distinct alternative approaches.
-2. **Scoring:** Rate each candidate across the rubric dimensions.
-3. **Selection:** Choose the top candidate with a clear justification.
-
----
-
-## 3. Verification Gate Checklist
-
-Before delivering code or marking a task done:
-- [ ] Inspect full diff against the rubric.
-- [ ] Run syntax check / unit tests if available.
-- [ ] Ensure no temporary debug artifacts or broken imports remain.
-- [ ] Output verification confirmation (Verification Verdict: PASS).
+When multiple valid architectural paths exist or the step is marked `deep` (migrations, new editors, contract changes):
+1. **Read-Only Mode (`Do not edit files`):** Do not modify repository files until dependencies are mapped and the plan is approved.
+2. **Candidate Generation (N=2..3):** Draft distinct alternative approaches, map dependencies, and rate each candidate across the rubric dimensions.
+3. **Plan-Breaking Assumptions:** Explicitly list every assumption (e.g., legacy DB payloads, `.zip` export compatibility, editor state invariants) that, if false, would change the plan — and verify high-risk assumptions before implementation.
+4. **Staged Selection:** Choose the winning approach and break it into stages, each with an explicit acceptance check.
 
 ---
 
-## 4. Multi-Role Subagent Audit Panel for UI/UX
- 
-For UI audits, refactorings, or editor reviews, verification is conducted using the **Multi-Role Subagent Panel Protocol** (see `.agents/AGENTS.md` Section 10 & 11) grounded in the **7 Macro-Perceptual Invariants**:
-- **Invariant 1: Dead Surface Tax & Spatial-Semantic Proportionality:** Every vertical pixel in the primary workspace must earn its place through semantic information density. Single-sentence banners or passive controls must never occupy full horizontal stripes or steal height from core working scenes.
-- **Invariant 2: Active Frustum Optical Centering:** Mass and center of gravity are measured strictly within the unobstructed light frustum (viewport minus open drawers/sidebars), not the physical screen width.
-- **Invariant 3: Spatial Anchor Leash & Object Permanence:** Controls that dismiss an element to a screen boundary must keep their reopen tether/rail on that exact boundary. No cross-screen control teleportation.
-- **Invariant 4: Common Substrate (Unified Physical Sheet):** Matrix headers and rows belong to a single coordinate sheet. No amputated swimlane titles or disconnected borders.
-- **Invariant 5: Content-Driven Geometry vs Procrustean Rigidity:** Containers adapt to the dignity of their content. Text phrases and status badges must not be broken across multiple lines for the sake of arbitrary uniform box widths when ample whitespace exists.
-- **Invariant 6: Semiotic Disambiguation & Scalability Stress-Test:** Adjacent values of differing semantic natures must use distinct semiotic notations (e.g., Roman numerals for levels vs Arabic for card counts). Stress-test components for $N \ge 6..8$.
-- **Invariant 7: Organic Surface Integration vs Grafted Widgets:** Disclosures, accordions, and toggles grow out of the native surface typography, rather than appearing as tacked-on foreign pills or isolated stickers.
+## 3. Planner → Scoped Worker → Verifier Protocol
 
-Panel Roles:
-1. **Novice Teacher / Clinician (First-Time Clinical UX & Onboarding):** Semiotic disambiguation (no number-on-number confusion), spatial permanence, clean empty state (`01_default_blank`), step-by-step audit, guided tour coherence, non-technical terminology, data-loss protection (`confirmAction`).
-2. **Methodologist / Workflow Engineer (Didactics & Ergonomics):** Dead surface tax (screen height vs clinical algorithm visibility), scalability stress-test ($N \ge 6..8$), content dignity, didactic validity of evaluation modes, Z-pattern readability.
-3. **Cold-Eye Visual Critic (Design System Guardian):** Active frustum optical centering, common substrate integrity, organic control integration, 9 deadly layout sins, 13 Headless Assertions, Step-Aware Geometry Canon (Dialog vs Studio), dark theme contrast (WCAG AA).
-4. **Wildcard Zero-Rails Reviewer (Gut-Check & 7 Gestalt Lenses):** Evaluates full screens with zero technical rails strictly through the 7 Macro-Perceptual Invariants with a dynamic JTBD Passport. Uncensored human evaluation of visual harmony, spatial balance, and cognitive friction.
-5. **Execution Protocol & Per-Iteration Gate:** 5 phases:
-   - *Phase 1 (Control Tree Inventory & Scenario Design):* Before writing Playwright scripts, map all interactive controls (buttons, selects, checkboxes, tabs, chips, secondary modals `[Детали]`, accordions) and design end-to-end user flows guaranteeing 100% control and state coverage.
-   - *Phase 2 (Playwright Scenario Execution & Capture):* 1280×800 and 1280×720 viewports, automated micro-crops (`crop_footer_boundary.png`, `crop_inter_section_rhythm.png`, `crop_focus_ring.png`, `crop_step3_conflict_select.png`, `crop_step3_status_badge.png`), Silent-Clipping DOM Scanner, and programmatic click-sweep of every control.
-   - *Phase 3 (Unconstrained Role-Based Evaluation & Adversarial Quota $\ge 3$):* Independent subagents receive full screenshot suites without narrow rails/tunnel-vision directives ("look only at X"). Subagents evaluate screen teleology and freely critique UX friction, terminology, cognitive overload, layout sins, and design system alignment from their role's vantage point.
-   - *Phase 4 (Cumulative Registry):* Record all issues in `audit_findings_registry.md`.
-   - *Phase 5 (Post-Fix Verification Gate):* Re-run dual-height capture, headless assertions, and **Per-Iteration Subagent Review Gate** (subagents review screenshots + micro-crops via `view_file` and must return PASS).
+### 3.1. Step-Contract Plan (3–6 Steps) & Developer Model Hint
+- Track plan and step transitions through state tools (`update_steps`, `update_focus`), never loose prose notes.
+- Define 3–6 numbered steps. Every step specifies:
+  - `owner`: `worker` (scoped coding, tests, i18n) or `deep` (architecture, migration design, deep root-cause debugging);
+  - `allowed_files`: exact file paths or globs the step may touch (for parallel workers in a shared workspace, `allowed_files` **must be strictly disjoint**);
+  - `done_check`: exact command or check proving completion (e.g., `pytest ...`, `python scripts/audit_i18n_leaks.py --ci`, Playwright check).
+- **Developer Model Hint:** During planning, include a concise 1-line recommendation to the developer on which model in Antigravity fits the upcoming work best (*Neon* for planning, coordination, and review; *Hydrogen* for fast execution of a well-scoped plan; *Carbon* for deep architectural design, complex migrations, or subtle bugs) whenever switching offers a clear speed or quality gain.
+
+### 3.2. Scoped Worker Brief & `Fail-Twice Escalation`
+When delegating a step via `invoke_subagent` / `run_workflow`, brief the worker with strict boundaries:
+
+```text
+Do step <N> of the plan and nothing else: <step goal>.
+Allowed files to edit: <explicit file paths or globs>. Do not edit any other files.
+Done check to run: <exact command>.
+Circuit breaker: If a tool call, command, or test fails twice for the same reason, STOP immediately and report what failed instead of guessing workarounds.
+Return a structured StepReport with:
+- step
+- files_changed
+- commands_run
+- result (pass | fail)
+- notes (errors, blockers, or out-of-scope dependencies discovered)
+```
+
+### 3.3. Binary Verification Gate
+Before delivering code or accepting a worker's `StepReport`:
+- [ ] Inspect full diff against `allowed_files` and the 6 rubric dimensions.
+- [ ] Verify `done_check` / relevant unit & integration tests actually ran and passed.
+- [ ] Ensure no temporary debug artifacts, broken imports, or i18n parity leaks remain.
+- [ ] Return a binary verdict per step (`PASS` or `REVISE` with the exact fix required) and conclude final delivery with `Verification Verdict: PASS` (or explicit blockers).
+
+---
+
+## 4. UI/UX Verification & Critic Arbitration
+
+For UI changes, audits, or editor reviews:
+1. Read [`DESIGN.md`](file:///d:/Ai%20Ai/radioproject_git/DESIGN.md) and [`actra-visual-audit`](file:///d:/Ai%20Ai/radioproject_git/.agents/skills/actra-visual-audit/SKILL.md).
+2. Run objective Playwright physics checks at `1280×800` and `1280×720` (clipping, overlap, viewport overflow, opaque overlays, untruncated `title` tooltips, console errors).
+3. When blind multi-role critics are run (strictly without rails and without forced finding quotas), perform a mandatory **Critic Arbitration & Synthesis** pass before editing code: evaluate every critic finding critically, explicitly resolve contradictions between roles, reject weak/out-of-context suggestions with rationale, and produce one coherent fix plan.
+4. Always conclude visual audits with `## Не покрыто гейтом` (P5).
 
 
