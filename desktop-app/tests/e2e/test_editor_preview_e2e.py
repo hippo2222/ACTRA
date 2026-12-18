@@ -56,33 +56,18 @@ def test_editor_preview_single_task_play_pause_and_cancel_e2e(page: Page, local_
     back_btn = page.locator("#back-to-complexes-btn")
     back_btn.wait_for(state="visible", timeout=15000)
 
-    # 6. Click Back button to open pause modal
+    # 6. Click Back button: editor preview exits immediately without pause confirmation modal
     back_btn.click()
 
-    # 7. Modal opens with pause & exit button
-    pause_submit = page.locator("#pause-confirm-submit")
-    pause_submit.wait_for(state="visible", timeout=10000)
-    pause_submit.click()
-
-    # 8. Should redirect back to Editor
+    # 7. Should redirect straight back to Editor without showing #pause-confirm-submit
     page.wait_for_url("**/editor**", timeout=15000)
     assert "/editor" in page.url
 
-    # 9. Verify sticky preview banner appears on Editor dashboard
-    banner = page.locator("[data-role='preview-session-banner']")
-    banner.wait_for(state="visible", timeout=15000)
-
-    # Check banner contains resume and cancel buttons
-    resume_btn = banner.locator("[data-action='preview-resume']")
-    cancel_btn = banner.locator("[data-action='preview-cancel']")
-    expect(resume_btn).to_be_visible()
-    expect(cancel_btn).to_be_visible()
-
-    # 10. Click cancel button in banner to discard preview session
-    cancel_btn.click()
-
-    # 11. Verify banner is removed from DOM
-    banner.wait_for(state="detached", timeout=10000)
+    # 8. Preview session is discarded on exit (no lingering paused preview banner)
+    active_resp = page.request.get(f"{local_server}/api/editor/preview-session/active")
+    assert active_resp.ok
+    assert active_resp.json().get("active") is False
+    expect(page.locator("[data-role='preview-session-banner']")).to_have_count(0)
 
 
 def test_editor_preview_multi_task_selection_and_complex_handoff_e2e(page: Page, local_server: str):

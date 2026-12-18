@@ -212,6 +212,7 @@
 
   <!-- ── SCRIPTS ───────────────────────────────────────── -->
   <script src="/assets/i18n.js"></script>
+  <script src="/assets/review-click-media.js?v=20261218-1"></script>
   <script>
 
     function wt(key, fallback) {
@@ -778,7 +779,7 @@
           const optionIndex = toNumberOrNull(item.option_index ?? item.optionIndex);
           const fallbackLabel = normalizeAnswer(item.fallback_label || item.fallbackLabel);
           const imageUrl = imageRaw ? resolveReviewImageUrl(imageRaw) : "";
-          if (!textValue && !imageUrl && !item.zones) return null;
+          if (!textValue && !imageUrl && !item.zones && !item.targets) return null;
           return {
             ...item,
             type: item.type || item.kind || (imageUrl ? "choice_option" : "text"),
@@ -1103,6 +1104,102 @@
         }
       }
 
+      const existingClickItem = (review && Array.isArray(review.userItems) && review.userItems.find((it) => it && it.type === "click_comparison")) || null;
+      const existingClickRefItem = (review && Array.isArray(review.referenceItems) && review.referenceItems.find((it) => it && it.type === "click_comparison")) || null;
+      const rawTargets =
+        (existingClickItem && Array.isArray(existingClickItem.targets) && existingClickItem.targets) ||
+        (existingClickRefItem && Array.isArray(existingClickRefItem.targets) && existingClickRefItem.targets) ||
+        (taskData.answer_key && Array.isArray(taskData.answer_key.targets) && taskData.answer_key.targets) ||
+        (Array.isArray(taskData.targets) && taskData.targets) ||
+        (content && Array.isArray(content.targets) && content.targets) ||
+        (details && Array.isArray(details.targets) && details.targets) ||
+        (source && Array.isArray(source.targets) && source.targets) ||
+        [];
+      const isClickOrDrawTask = !isImageLabeling && (
+        taskType === "click" ||
+        taskType === "draw" ||
+        Boolean(existingClickItem) ||
+        (rawTargets.length > 0 && (Boolean(details.clicks) || Boolean(source.clicks) || Boolean(taskData.image_url) || Boolean(content.image_url)))
+      );
+
+      if (isClickOrDrawTask) {
+        const itemImgUrl =
+          (existingClickItem && (existingClickItem.imageUrl || existingClickItem.image_url)) ||
+          (existingClickRefItem && (existingClickRefItem.imageUrl || existingClickRefItem.image_url)) ||
+          "";
+        const imageUrlRaw =
+          itemImgUrl ||
+          (content && (content.image_asset_url || content.asset_url || content.image_asset_id || content.asset_id)) ||
+          (taskData && (taskData.image_asset_url || taskData.asset_url || taskData.image_asset_id || taskData.asset_id)) ||
+          source.image_url || source.imageUrl || source.image_path ||
+          details.image_url || details.imageUrl || details.image_path ||
+          taskData.image_url || taskData.imageUrl || taskData.image_path ||
+          (content && (content.image_url || content.imageUrl || content.image_path)) ||
+          "";
+        const imageUrl = imageUrlRaw ? resolveReviewImageUrl(imageUrlRaw) : "";
+        const userInput = (details && isObject(details.user_input)) ? details.user_input : (source && isObject(source.user_input)) ? source.user_input : {};
+        const clicks =
+          (existingClickItem && Array.isArray(existingClickItem.clicks) && existingClickItem.clicks) ||
+          (details && Array.isArray(details.clicks) && details.clicks) ||
+          (userInput && Array.isArray(userInput.clicks) && userInput.clicks) ||
+          (source && Array.isArray(source.clicks) && source.clicks) ||
+          [];
+        const polygons =
+          (existingClickItem && Array.isArray(existingClickItem.polygons) && existingClickItem.polygons) ||
+          (details && Array.isArray(details.polygons) && details.polygons) ||
+          (userInput && Array.isArray(userInput.polygons) && userInput.polygons) ||
+          (source && Array.isArray(source.polygons) && source.polygons) ||
+          [];
+        const lines =
+          (existingClickItem && Array.isArray(existingClickItem.lines) && existingClickItem.lines) ||
+          (details && Array.isArray(details.lines) && details.lines) ||
+          (userInput && Array.isArray(userInput.lines) && userInput.lines) ||
+          (source && Array.isArray(source.lines) && source.lines) ||
+          [];
+        const targetsInfo =
+          (existingClickItem && Array.isArray(existingClickItem.targets_info) && existingClickItem.targets_info) ||
+          (existingClickRefItem && Array.isArray(existingClickRefItem.targets_info) && existingClickRefItem.targets_info) ||
+          (details && Array.isArray(details.targets_info) && details.targets_info) ||
+          (source && Array.isArray(source.targets_info) && source.targets_info) ||
+          [];
+        const labelsClicks =
+          (existingClickItem && Array.isArray(existingClickItem.labels_clicks) && existingClickItem.labels_clicks) ||
+          (details && Array.isArray(details.labels_clicks) && details.labels_clicks) ||
+          (userInput && Array.isArray(userInput.labels_clicks) && userInput.labels_clicks) ||
+          [];
+
+        if (imageUrl && rawTargets.length > 0) {
+          review.userItems = [
+            {
+              type: "click_comparison",
+              imageUrl: imageUrl,
+              targets: rawTargets,
+              clicks: clicks,
+              polygons: polygons,
+              lines: lines,
+              targets_info: targetsInfo,
+              labels_clicks: labelsClicks,
+              is_user: true,
+              is_full_width: true,
+            }
+          ];
+          review.referenceItems = [
+            {
+              type: "click_comparison",
+              imageUrl: imageUrl,
+              targets: rawTargets,
+              clicks: clicks,
+              polygons: polygons,
+              lines: lines,
+              targets_info: targetsInfo,
+              labels_clicks: labelsClicks,
+              is_user: false,
+              is_full_width: true,
+            }
+          ];
+        }
+      }
+
       return {
         key: source.key || source.id || `task-${iterationNumber}-${index}`,
         taskRef: getProblemTaskKey(source),
@@ -1316,6 +1413,20 @@
     }
 
     function createProblemReviewMediaItem(item) {
+      if (
+        item &&
+        item.type === "click_comparison" &&
+        (item.imageUrl || item.image_url) &&
+        Array.isArray(item.targets) &&
+        window.ActraReviewClickMedia &&
+        typeof window.ActraReviewClickMedia.createClickComparisonReviewMediaItem === "function"
+      ) {
+        return window.ActraReviewClickMedia.createClickComparisonReviewMediaItem(item, {
+          cardClassName: "s3-review-media-card s3-review-media-card--image s3-review-media-card--full w-full max-w-full",
+          scopeSelectors: [".s3-review-answers", ".s3-review-card", ".s3-review-item"],
+          wt: wt,
+        });
+      }
       if (item && item.type === "image_labeling_comparison" && item.imageUrl && Array.isArray(item.zones)) {
         const card = document.createElement("article");
         card.className = "s3-review-media-card s3-review-media-card--image s3-review-media-card--full w-full max-w-full";
@@ -1441,7 +1552,7 @@
       answerCard.appendChild(answerLabel);
 
       const safeItems = Array.isArray(items) ? items.filter(Boolean) : [];
-      const hasFullWidthItem = safeItems.some((it) => it && (it.type === "image_labeling_comparison" || it.is_full_width));
+      const hasFullWidthItem = safeItems.some((it) => it && (it.type === "image_labeling_comparison" || it.type === "click_comparison" || it.is_full_width));
 
       if (safeItems.length) {
         const mediaGrid = document.createElement("div");

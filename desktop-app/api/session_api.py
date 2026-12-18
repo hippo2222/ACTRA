@@ -5770,7 +5770,61 @@ class SessionAPI:
                 lines.append(f"{level_name}: {' -> '.join(rendered_blocks)}")
             return lines
 
-        def _build_task_review(item: Dict[str, Any], task_data: Dict[str, Any]) -> Dict[str, Any]:
+        def _resolve_visual_task_image_url(content_dict: Dict[str, Any], td_dict: Dict[str, Any]) -> str:
+            """Resolve task image URL prioritizing hosted asset_url/asset_id before local image_path."""
+            for container in (content_dict, td_dict):
+                if not isinstance(container, dict):
+                    continue
+                img_obj = container.get("image")
+                if isinstance(img_obj, dict):
+                    direct = _first_text(
+                        img_obj.get("asset_url"),
+                        img_obj.get("image_asset_url"),
+                        img_obj.get("url"),
+                        img_obj.get("image_url"),
+                    )
+                    if direct:
+                        return direct
+                    aid = _first_text(img_obj.get("asset_id"), img_obj.get("image_asset_id"))
+                    if aid:
+                        return f"/api/assets/{quote(aid)}/content"
+                direct = _first_text(
+                    container.get("image_asset_url"),
+                    container.get("asset_url"),
+                )
+                if direct:
+                    return direct
+                aid = _first_text(
+                    container.get("image_asset_id"),
+                    container.get("asset_id"),
+                )
+                if aid:
+                    return f"/api/assets/{quote(aid)}/content"
+
+            for container in (content_dict, td_dict):
+                if not isinstance(container, dict):
+                    continue
+                img_obj = container.get("image")
+                if isinstance(img_obj, dict):
+                    fallback = _first_text(img_obj.get("path"), img_obj.get("image_path"), img_obj.get("src"))
+                    if fallback:
+                        return fallback
+                elif isinstance(img_obj, str) and img_obj.strip():
+                    return img_obj.strip()
+                fallback = _first_text(
+                    container.get("image_url"),
+                    container.get("image_path"),
+                    container.get("path"),
+                )
+                if fallback:
+                    return fallback
+            return ""
+
+        def _build_task_review(
+            item: Dict[str, Any],
+            task_data: Dict[str, Any],
+            answer_key: Optional[Dict[str, Any]] = None,
+        ) -> Dict[str, Any]:
             details = item.get("details") if isinstance(item.get("details"), dict) else {}
             content = task_data.get("content") if isinstance(task_data.get("content"), dict) else {}
             meta = task_data.get("meta") if isinstance(task_data.get("meta"), dict) else {}
@@ -6551,36 +6605,30 @@ class SessionAPI:
                     label = _first_text(annotation.get("label"), annotation.get("title")) or f"Область {idx + 1}"
                     annotation_labels.append(label)
 
-                image_raw = (
-                    content.get("image")
-                    or content.get("image_url")
-                    or content.get("image_path")
-                    or content.get("image_asset_url")
-                    or task_data.get("image_url")
-                    or task_data.get("image_path")
-                    or task_data.get("image")
-                    or task_data.get("image_asset_url")
-                )
-                image_url = ""
-                if isinstance(image_raw, dict):
-                    image_url = image_raw.get("asset_url") or image_raw.get("path") or image_raw.get("url") or ""
-                    if (image_raw.get("asset_id") or image_raw.get("image_asset_id")) and not image_url:
-                        aid = image_raw.get("asset_id") or image_raw.get("image_asset_id")
-                        image_url = f"/api/assets/{aid}/content"
-                elif isinstance(image_raw, str):
-                    image_url = image_raw
-                if not image_url and (content.get("asset_id") or task_data.get("asset_id") or content.get("image_asset_id") or task_data.get("image_asset_id")):
-                    aid = content.get("asset_id") or task_data.get("asset_id") or content.get("image_asset_id") or task_data.get("image_asset_id")
-                    image_url = f"/api/assets/{aid}/content"
+                image_url = _resolve_visual_task_image_url(content, task_data)
 
+                ak = (
+                    answer_key
+                    if isinstance(answer_key, dict)
+                    else (task_data.get("answer_key") if isinstance(task_data.get("answer_key"), dict) else {})
+                )
                 targets = (
-                    (task_data.get("answer_key") if isinstance(task_data.get("answer_key"), dict) else {}).get("targets")
+                    ak.get("targets")
+                    or (task_data.get("answer_key") if isinstance(task_data.get("answer_key"), dict) else {}).get("targets")
                     or task_data.get("targets")
                     or content.get("targets")
                     or []
                 )
                 if not isinstance(targets, list):
                     targets = []
+                if not targets and annotations:
+                    geom_annotations = [
+                        ann for ann in annotations
+                        if isinstance(ann, dict)
+                        and (ann.get("points") or ann.get("point") or ann.get("coordinates") or ann.get("x") is not None)
+                    ]
+                    if geom_annotations:
+                        targets = geom_annotations
 
                 user_input_dict = details.get("user_input") if isinstance(details.get("user_input"), dict) else {}
                 clicks = details.get("clicks") or user_input_dict.get("clicks") or []
@@ -6751,6 +6799,79 @@ class SessionAPI:
                     user_lines.append(f"Не совпало: {', '.join(missed_lines)}")
                 if not reference_lines:
                     reference_lines = annotation_labels
+
+                draw_image_url = _resolve_visual_task_image_url(content, task_data)
+                ak_draw = (
+                    answer_key
+                    if isinstance(answer_key, dict)
+                    else (task_data.get("answer_key") if isinstance(task_data.get("answer_key"), dict) else {})
+                )
+                draw_targets = (
+                    ak_draw.get("targets")
+                    or (task_data.get("answer_key") if isinstance(task_data.get("answer_key"), dict) else {}).get("targets")
+                    or task_data.get("targets")
+                    or content.get("targets")
+                    or []
+                )
+                if not isinstance(draw_targets, list):
+                    draw_targets = []
+                draw_user_input = details.get("user_input") if isinstance(details.get("user_input"), dict) else {}
+                draw_polygons = details.get("polygons") or draw_user_input.get("polygons") or details.get("user_polygons") or []
+                if not isinstance(draw_polygons, list):
+                    draw_polygons = []
+                draw_lines = details.get("lines") or draw_user_input.get("lines") or details.get("user_lines") or []
+                if not isinstance(draw_lines, list):
+                    draw_lines = []
+                draw_targets_info: List[Dict[str, Any]] = []
+                for r in polygon_results:
+                    if isinstance(r, dict) and r.get("target_index") is not None:
+                        try:
+                            t_idx = int(r["target_index"])
+                        except Exception:
+                            continue
+                        draw_targets_info.append({
+                            "index": t_idx,
+                            "found": bool(r.get("polygon_success")),
+                            "label": _draw_target_label(r, f"Контур {t_idx + 1}"),
+                        })
+                for r in line_results:
+                    if isinstance(r, dict) and r.get("target_index") is not None:
+                        try:
+                            t_idx = int(r["target_index"])
+                        except Exception:
+                            continue
+                        draw_targets_info.append({
+                            "index": t_idx,
+                            "found": bool(r.get("line_success")),
+                            "label": _draw_target_label(r, f"Линия {t_idx + 1}"),
+                        })
+
+                draw_user_items: List[Dict[str, Any]] = []
+                draw_reference_items: List[Dict[str, Any]] = []
+                if draw_image_url and draw_targets:
+                    draw_user_items.append({
+                        "type": "click_comparison",
+                        "image_url": draw_image_url,
+                        "targets": draw_targets,
+                        "clicks": [],
+                        "polygons": draw_polygons,
+                        "lines": draw_lines,
+                        "targets_info": draw_targets_info,
+                        "is_user": True,
+                        "is_full_width": True,
+                    })
+                    draw_reference_items.append({
+                        "type": "click_comparison",
+                        "image_url": draw_image_url,
+                        "targets": draw_targets,
+                        "clicks": [],
+                        "polygons": draw_polygons,
+                        "lines": draw_lines,
+                        "targets_info": draw_targets_info,
+                        "is_user": False,
+                        "is_full_width": True,
+                    })
+
                 return _make_review_payload_for_review(
                     task_title,
                     prompt_local,
@@ -6758,6 +6879,8 @@ class SessionAPI:
                     reference_lines or ["Референсные контуры не найдены."],
                     reference_label="Нужно было обвести",
                     note=explanation,
+                    user_items=draw_user_items or None,
+                    reference_items=draw_reference_items or None,
                 )
 
             return _make_review_payload_for_review(
@@ -6785,9 +6908,22 @@ class SessionAPI:
                     if len(parts) < 3:
                         continue
 
+                    existing_review = item.get("review")
+                    existing_review_missing_media = (
+                        isinstance(existing_review, dict)
+                        and not existing_review.get("user_items")
+                        and not existing_review.get("reference_items")
+                        and str(
+                            item.get("task_type")
+                            or (item.get("details") or {}).get("task_type")
+                            or ""
+                        ).strip().lower()
+                        in ("click", "draw", "")
+                    )
                     should_load_task = not (
                         item.get("task_name")
-                        and item.get("review")
+                        and existing_review
+                        and not existing_review_missing_media
                     )
                     if not should_load_task:
                         continue
@@ -6795,6 +6931,7 @@ class SessionAPI:
                     try:
                         task_data_full = self._storage_service.load_task(parts[0], parts[1], parts[-1])
                         td = task_data_full.get("task_data") if isinstance(task_data_full, dict) else None
+                        ak = task_data_full.get("answer_key") if isinstance(task_data_full, dict) else None
                         if not isinstance(td, dict):
                             continue
 
@@ -6804,9 +6941,15 @@ class SessionAPI:
                             if name and not item.get("task_name"):
                                 item["task_name"] = str(name)
 
-                        review_payload = _build_task_review(item, td)
+                        review_payload = _build_task_review(item, td, answer_key=ak)
                         for key, value in review_payload.items():
-                            if value and not item.get(key):
+                            if not value:
+                                continue
+                            if key == "review" and existing_review_missing_media and isinstance(value, dict) and (
+                                value.get("user_items") or value.get("reference_items")
+                            ):
+                                item[key] = value
+                            elif not item.get(key):
                                 item[key] = value
                     except Exception:
                         logger.exception(

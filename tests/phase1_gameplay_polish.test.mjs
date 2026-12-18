@@ -303,6 +303,7 @@ describe("Phase 1 gameplay polish regressions & contracts", () => {
     w.eval(taskRendererCode);
 
     const taskContent = w.document.getElementById("task-content");
+    taskContent.innerHTML = '<div data-prev-task="1"></div>';
     const animateSpy = vi.fn(() => ({ cancel: vi.fn() }));
     taskContent.animate = animateSpy;
     w.matchMedia = vi.fn(() => ({ matches: false }));

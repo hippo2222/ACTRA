@@ -1389,8 +1389,9 @@ def test_get_current_task_partial_retry_uses_shuffled_failed_question_after_shuf
     assert result is not None
     questions = result["task_data"]["content"]["questions"]
     assert len(questions) == 1
-    assert questions[0]["id"] == 0
-    assert questions[0]["text"] == "First original question"
+    assert questions[0]["id"] == 1
+    assert questions[0]["text"] == "Second original question"
+    assert questions[0]["_partial_retry_original_index"] == 1
 
 
 def test_get_current_task_remaps_restored_test_answers_and_feedback_for_shuffle():

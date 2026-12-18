@@ -613,12 +613,13 @@
     if (isClickTask) {
       const itemImgUrl = (existingClickItem && (existingClickItem.imageUrl || existingClickItem.image_url)) || (existingClickRefItem && (existingClickRefItem.imageUrl || existingClickRefItem.image_url)) || "";
       const imageUrlRaw =
+        itemImgUrl ||
+        (content && (content.image_asset_url || content.asset_url || content.image_asset_id || content.asset_id)) ||
+        (taskData && (taskData.image_asset_url || taskData.asset_url || taskData.image_asset_id || taskData.asset_id)) ||
         source.image_url || source.imageUrl || source.image_path ||
         details.image_url || details.imageUrl || details.image_path ||
         taskData.image_url || taskData.imageUrl || taskData.image_path ||
-        (content && (content.image_url || content.imageUrl || content.image_path || content.image_asset_url)) ||
-        (taskData && (taskData.image_asset_url || taskData.asset_id)) ||
-        itemImgUrl ||
+        (content && (content.image_url || content.imageUrl || content.image_path)) ||
         "";
       const imageUrl = imageUrlRaw ? resolveReviewImageUrl(imageUrlRaw) : "";
 
@@ -1836,6 +1837,18 @@
 
   function createReviewMediaItem(item) {
     if (item && item.type === "click_comparison" && (item.imageUrl || item.image_url) && Array.isArray(item.targets)) {
+      if (window.ActraReviewClickMedia && typeof window.ActraReviewClickMedia.createClickComparisonReviewMediaItem === "function") {
+        return window.ActraReviewClickMedia.createClickComparisonReviewMediaItem(item, {
+          cardClassName: "s2-review-media-card s2-review-media-card--image s2-review-media-card--full w-full max-w-full",
+          scopeSelectors: [".s2-review-answers", ".s2-inline-review-card"],
+          wt: wt,
+          createZoomButton: function (imgUrl, zoomTitle) {
+            return createReviewImageZoomButton(function () {
+              openSharedReviewImageLightbox(imgUrl, zoomTitle);
+            });
+          },
+        });
+      }
       return createClickComparisonReviewMediaItem(item);
     }
     if (item && item.type === "image_labeling_comparison" && item.imageUrl && Array.isArray(item.zones)) {
