@@ -3499,6 +3499,9 @@ class SessionAPI:
                             if not isinstance(q_src, dict):
                                 continue
                             q = copy.deepcopy(q_src)
+                            q["_orig_question_index"] = orig_index
+                            if q.get("id") is None:
+                                q["id"] = str(orig_index)
 
                             answers = q.get("answers") or []
                             if isinstance(answers, list) and answers:
@@ -3779,6 +3782,7 @@ class SessionAPI:
                     current_task_ref=current_task_ref,
                     task_obj=task_data_full,
                     result=restored_evaluation_result,
+                    questions_already_shuffled=True,
                 )
         except Exception:
             logger.exception(
@@ -3820,6 +3824,7 @@ class SessionAPI:
                             current_task_ref=current_task_ref,
                             task_obj=task_data_full,
                             result=restored_evaluation_result,
+                            questions_already_shuffled=True,
                         )
             except Exception:
                 logger.exception(
@@ -3828,17 +3833,23 @@ class SessionAPI:
                 )
 
         try:
-            if (
-                is_retry
-                and hasattr(session, "test_failed_subtests")
-                and session.test_failed_subtests
-            ):
-                failed_indices = session.test_failed_subtests.get(current_task_ref) or []
-                failed_positions = self._resolve_test_failed_question_positions(
-                    session=session,
-                    current_task_ref=current_task_ref,
-                    failed_indices=failed_indices,
+            if is_retry:
+                pinned_retry_indices = None
+                if queued_task is not None and getattr(queued_task, "task_ref", None) == current_task_ref:
+                    pinned_retry_indices = getattr(queued_task, "retry_question_indices", None)
+                tracked_failed_indices = (
+                    (getattr(session, "test_failed_subtests", None) or {}).get(current_task_ref)
+                    or []
                 )
+                failed_indices = tracked_failed_indices or pinned_retry_indices or []
+                if failed_indices:
+                    failed_positions = self._resolve_test_failed_question_positions(
+                        session=session,
+                        current_task_ref=current_task_ref,
+                        failed_indices=failed_indices,
+                    )
+                else:
+                    failed_positions = []
                 if failed_positions and isinstance(task_data, dict):
                     td = task_data
                     task_type = td.get("type") or td.get("task_type")
@@ -3850,9 +3861,34 @@ class SessionAPI:
                             for q in questions
                         )
                         if isinstance(questions, list) and questions and not already_filtered:
+                            has_orig_indices = (
+                                task_type == "test"
+                                and any(
+                                    isinstance(q, dict) and q.get("_orig_question_index") is not None
+                                    for q in questions
+                                )
+                            )
+                            failed_orig_set = set()
+                            if has_orig_indices:
+                                for raw_fi in failed_indices:
+                                    try:
+                                        if not isinstance(raw_fi, bool):
+                                            failed_orig_set.add(int(raw_fi))
+                                    except Exception:
+                                        continue
                             filtered = []
                             for i, q in enumerate(questions):
-                                if i in failed_positions:
+                                if has_orig_indices and isinstance(q, dict) and q.get("_orig_question_index") is not None:
+                                    try:
+                                        orig_qi = int(q.get("_orig_question_index"))
+                                    except Exception:
+                                        orig_qi = i
+                                    if orig_qi in failed_orig_set:
+                                        q_copy = dict(q)
+                                        q_copy["_partial_retry_original_index"] = orig_qi
+                                        q_copy["_orig_question_index"] = orig_qi
+                                        filtered.append(q_copy)
+                                elif i in failed_positions:
                                     if isinstance(q, dict):
                                         q_copy = dict(q)
                                         q_copy["_partial_retry_original_index"] = i
@@ -4105,21 +4141,27 @@ class SessionAPI:
             return {"error": "not_open_answer_task", "status_code": 400}
 
         # Apply partial-retry filtering identically to ComplexSessionController / get_current_task
-        if is_retry and getattr(session, "test_failed_subtests", None):
-            failed_indices = session.test_failed_subtests.get(current_task_ref) or []
-            failed_positions = self._resolve_test_failed_question_positions(
-                session=session,
-                current_task_ref=current_task_ref,
-                failed_indices=failed_indices,
+        if is_retry:
+            tracked_failed_indices = (
+                (getattr(session, "test_failed_subtests", None) or {}).get(current_task_ref)
+                or []
             )
-            if failed_positions:
-                filtered_full = self._controller._filter_test_questions_for_partial_retry(
-                    task_data_full=task_data_full,
-                    failed_indices=sorted(failed_positions),
+            pinned_retry_indices = getattr(queued_task, "retry_question_indices", None)
+            failed_indices = tracked_failed_indices or pinned_retry_indices or []
+            if failed_indices:
+                failed_positions = self._resolve_test_failed_question_positions(
+                    session=session,
+                    current_task_ref=current_task_ref,
+                    failed_indices=failed_indices,
                 )
-                if isinstance(filtered_full, dict):
-                    task_data = filtered_full.get("task_data") or task_data
-                    answer_key = filtered_full.get("answer_key") or answer_key
+                if failed_positions:
+                    filtered_full = self._controller._filter_test_questions_for_partial_retry(
+                        task_data_full=task_data_full,
+                        failed_indices=sorted(failed_positions),
+                    )
+                    if isinstance(filtered_full, dict):
+                        task_data = filtered_full.get("task_data") or task_data
+                        answer_key = filtered_full.get("answer_key") or answer_key
 
         evaluator = (
             getattr(getattr(self._controller, "task_controller", None), "evaluator_service", None)
@@ -4166,6 +4208,34 @@ class SessionAPI:
             return bool(getattr(settings, "adaptive_difficulty"))
         return None
 
+    @staticmethod
+    def _resolve_original_question_index(
+        question: Dict[str, Any],
+        fallback_idx: int,
+        question_order: Optional[List[Any]] = None,
+        *,
+        is_shuffled: bool = False,
+    ) -> int:
+        for meta_key in ("_orig_question_index", "_partial_retry_original_index"):
+            raw_val = question.get(meta_key)
+            if raw_val is not None and not isinstance(raw_val, bool):
+                try:
+                    return int(raw_val)
+                except Exception:
+                    pass
+        if (
+            is_shuffled
+            and isinstance(question_order, list)
+            and 0 <= fallback_idx < len(question_order)
+        ):
+            raw_ord = question_order[fallback_idx]
+            if raw_ord is not None and not isinstance(raw_ord, bool):
+                try:
+                    return int(raw_ord)
+                except Exception:
+                    pass
+        return fallback_idx
+
     def _normalize_test_answers_from_shuffle(
         self,
         session: Any,
@@ -4195,6 +4265,7 @@ class SessionAPI:
         answer_order_by_question = shuffle_entry.get("answer_order_by_question")
         if not isinstance(answer_order_by_question, dict) or not answer_order_by_question:
             return user_input
+        question_order = shuffle_entry.get("question_order")
 
         task_data = getattr(task_obj, "task_data", None) if task_obj is not None else None
         if not isinstance(task_data, dict):
@@ -4209,9 +4280,15 @@ class SessionAPI:
         for q_idx, question in enumerate(questions):
             if not isinstance(question, dict):
                 continue
+            orig_q_idx = self._resolve_original_question_index(
+                question, q_idx, question_order, is_shuffled=False
+            )
             qid_raw = question.get("id")
-            qid = str(qid_raw) if qid_raw is not None else str(q_idx)
-            question_index_by_id[qid] = q_idx
+            qid = str(qid_raw) if qid_raw is not None else str(orig_q_idx)
+            question_index_by_id[qid] = orig_q_idx
+            # Also allow lookup by fallback index when partial-retry question has no explicit id
+            if qid_raw is None and str(q_idx) not in question_index_by_id:
+                question_index_by_id[str(q_idx)] = orig_q_idx
 
         if not question_index_by_id:
             return user_input
@@ -4470,6 +4547,8 @@ class SessionAPI:
         current_task_ref: str,
         task_obj: Any,
         result: Any,
+        *,
+        questions_already_shuffled: bool = False,
     ) -> None:
         """Attach UI-oriented per-question feedback with option indices in shuffled order."""
         if result is None:
@@ -4499,6 +4578,7 @@ class SessionAPI:
         answer_order_by_question = shuffle_entry.get("answer_order_by_question")
         if not isinstance(answer_order_by_question, dict) or not answer_order_by_question:
             return
+        question_order = shuffle_entry.get("question_order")
 
         task_data = task_obj.get("task_data") if isinstance(task_obj, dict) else getattr(task_obj, "task_data", None)
         if not isinstance(task_data, dict):
@@ -4513,9 +4593,17 @@ class SessionAPI:
         for q_idx, question in enumerate(questions):
             if not isinstance(question, dict):
                 continue
+            orig_q_idx = self._resolve_original_question_index(
+                question,
+                q_idx,
+                question_order,
+                is_shuffled=questions_already_shuffled,
+            )
             qid_raw = question.get("id")
-            qid = str(qid_raw) if qid_raw is not None else str(q_idx)
-            question_index_by_id[qid] = q_idx
+            qid = str(qid_raw) if qid_raw is not None else str(orig_q_idx)
+            question_index_by_id[qid] = orig_q_idx
+            if qid_raw is None and str(q_idx) not in question_index_by_id:
+                question_index_by_id[str(q_idx)] = orig_q_idx
 
         if not question_index_by_id:
             return

@@ -1938,9 +1938,16 @@
     ].find((c) => typeof c === "string" && c.trim());
 
     const isMulti = !!opts.isMulti;
+    const pendingUserJudgement = Boolean(
+      !isMulti &&
+      !isSuccess &&
+      (data.requires_user_judgement === true ||
+        (overallResult && overallResult.details && overallResult.details.requires_user_judgement === true))
+    );
+    const showMissingChips = !isSuccess && missing.length > 0;
     const needsStatusRow = isMulti || !isSuccess;
     const hasFooterContent =
-      needsStatusRow || hasTolerance || isSequenceViolation || missing.length > 0 || !!refAnswer || !!explanationText;
+      needsStatusRow || (isSuccess && hasTolerance) || isSequenceViolation || showMissingChips || !!refAnswer || !!explanationText || pendingUserJudgement;
 
     if (!hasFooterContent) {
       container.classList.add("hidden");
@@ -2018,21 +2025,27 @@
       }
     }
 
-    if (hasTolerance) {
+    if (isSuccess && hasTolerance) {
       const toleranceRow = _createEl(
         "div",
         "flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300",
         ""
       );
       toleranceRow.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "info"));
-      const tolMsg = data.tolerance_explanation || wt("s1.tolerance_typo", "Ответ засчитан с учётом опечатки.");
+      const defaultTolMsg =
+        tolType === "ending"
+          ? wt("s1.tolerance_ending", "Ответ засчитан с учетом формы слова.")
+          : tolType === "both"
+            ? wt("s1.tolerance_both", "Ответ засчитан с учетом формы слова и опечатки.")
+            : wt("s1.tolerance_typo", "Ответ засчитан с учётом опечатки.");
+      const tolMsg = data.tolerance_explanation || defaultTolMsg;
       toleranceRow.appendChild(_createEl("span", "", tolMsg));
       box.appendChild(toleranceRow);
     }
 
     // For editable retry questions in multi-mode, also show matched keyword chips if textarea stays visible
     const showFoundChips = isMulti && keepEditable && found.length > 0;
-    if (showFoundChips || missing.length > 0) {
+    if (showFoundChips || showMissingChips) {
       const chipsRow = _createEl("div", "flex flex-wrap items-center gap-1.5", "");
       if (showFoundChips) {
         found.forEach((kw) => {
@@ -2045,15 +2058,17 @@
           );
         });
       }
-      missing.forEach((kw) => {
-        chipsRow.appendChild(
-          _createEl(
-            "span",
-            "oa-kw-chip-missing inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold text-rose-800 dark:text-rose-300",
-            kw
-          )
-        );
-      });
+      if (showMissingChips) {
+        missing.forEach((kw) => {
+          chipsRow.appendChild(
+            _createEl(
+              "span",
+              "oa-kw-chip-missing inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold text-rose-800 dark:text-rose-300",
+              kw
+            )
+          );
+        });
+      }
       box.appendChild(chipsRow);
     }
 
@@ -2081,6 +2096,64 @@
       refEl.appendChild(refTitle);
       refEl.appendChild(refBody);
       box.appendChild(refEl);
+    }
+
+    if (pendingUserJudgement) {
+      const judgeBox = _createEl(
+        "div",
+        "s1-feedback-enter rounded-xl border border-border-subtle bg-surface-1 px-4 py-3 space-y-2.5 dark:border-border-strong dark:bg-surface-2",
+        ""
+      );
+      judgeBox.setAttribute("data-openanswerui", "manual-judgement");
+
+      const judgePrompt = _createEl(
+        "div",
+        "text-xs font-medium text-text-secondary dark:text-text-muted leading-relaxed",
+        wt(
+          "openanswerui.manual_judgement_prompt",
+          "Сверьте ответ с эталоном. Если формулировка верна по смыслу, вы можете засчитать ответ."
+        )
+      );
+      judgeBox.appendChild(judgePrompt);
+
+      const judgeActions = _createEl("div", "flex flex-wrap items-center gap-2", "");
+      const acceptBtn = _createEl(
+        "button",
+        "inline-flex items-center justify-center gap-1.5 rounded-lg border border-success bg-success-light px-3.5 py-2 text-xs font-semibold text-success-text hover:bg-success-light/80 actra-color-smooth cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        wt("openanswerui.manual_judgement_accept", "Засчитать как верное")
+      );
+      acceptBtn.type = "button";
+      acceptBtn.setAttribute("data-openanswerui", "judgement-accept");
+
+      const rejectBtn = _createEl(
+        "button",
+        "inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface-1 px-3.5 py-2 text-xs font-semibold text-text-main hover:bg-bg-hover actra-color-smooth cursor-pointer dark:bg-surface-1 dark:text-text-on-dark disabled:opacity-50 disabled:cursor-not-allowed",
+        wt("openanswerui.manual_judgement_reject", "На закрепление")
+      );
+      rejectBtn.type = "button";
+      rejectBtn.setAttribute("data-openanswerui", "judgement-reject");
+
+      const submitJudgement = (choice) => {
+        acceptBtn.disabled = true;
+        rejectBtn.disabled = true;
+        if (
+          typeof window !== "undefined" &&
+          window.SessionControls &&
+          typeof window.SessionControls.handleUserJudgementChoice === "function"
+        ) {
+          window.SessionControls.handleUserJudgementChoice(choice);
+        } else if (typeof window !== "undefined" && typeof window.handleUserJudgementChoice === "function") {
+          window.handleUserJudgementChoice(choice);
+        }
+      };
+
+      acceptBtn.addEventListener("click", () => submitJudgement("accept"));
+      rejectBtn.addEventListener("click", () => submitJudgement("reject"));
+
+      judgeActions.appendChild(acceptBtn);
+      judgeActions.appendChild(rejectBtn);
+      judgeBox.appendChild(judgeActions);
+      box.appendChild(judgeBox);
     }
 
     if (explanationText) {

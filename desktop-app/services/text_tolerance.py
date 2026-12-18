@@ -343,6 +343,30 @@ def _single_word_matches_with_tolerance(
     if user_word == keyword_word:
         return True
 
+    is_cyrillic_target = any(
+        'а' <= c.lower() <= 'я' or c.lower() in ('ё', 'і', 'ї', 'є', 'ў')
+        for c in keyword_word
+    )
+    should_yo = bool(config.get('normalize_yo', True) and is_cyrillic_target)
+    should_y_i = bool(config.get('normalize_y_i', True) and is_cyrillic_target)
+
+    user_norm = normalize_text(
+        user_word,
+        normalize_yo=should_yo,
+        normalize_layout=False,
+        normalize_y_i=should_y_i,
+    )
+    kw_norm = normalize_text(
+        keyword_word,
+        normalize_yo=should_yo,
+        normalize_layout=False,
+        normalize_y_i=should_y_i,
+    )
+    if user_norm == kw_norm:
+        return True
+
+    # Важно: передаём в морфологию исходные слова ДО замены ы -> і,
+    # иначе pymorphy2 не распознаёт русские слова с буквой "ы" (например, "псевдомембраны").
     if check_word_with_endings(
         user_word,
         keyword_word,
@@ -353,7 +377,7 @@ def _single_word_matches_with_tolerance(
 
     if config['typo_tolerance'].get('use_levenshtein', True):
         max_typos = config['typo_tolerance'].get('max_typos_per_word', 2)
-        if check_word_with_typos(user_word, keyword_word, max_typos):
+        if check_word_with_typos(user_norm, kw_norm, max_typos):
             return True
 
     return False
@@ -425,20 +449,17 @@ def find_keyword_with_tolerance(user_text: str, keyword: str,
     word_pattern = r'\b\w+\b'
 
     def _matches(raw_user: str, raw_kw: str, use_layout: bool) -> bool:
-        user_norm = normalize_text(
-            raw_user,
-            normalize_yo=config.get('normalize_yo', True),
-            normalize_layout=use_layout,
-            normalize_y_i=config.get('normalize_y_i', True),
+        # Раскладку применяем только при необходимости; ы/і и е/ё применяются
+        # внутри _single_word_matches_with_tolerance после морфологического разбора.
+        is_cyrillic_kw = any(
+            'а' <= c.lower() <= 'я' or c.lower() in ('ё', 'і', 'ї', 'є', 'ў')
+            for c in raw_kw
         )
-        kw_norm = normalize_text(
-            raw_kw,
-            normalize_yo=config.get('normalize_yo', True),
-            normalize_layout=use_layout,
-            normalize_y_i=config.get('normalize_y_i', True),
-        )
-        user_words = re.findall(word_pattern, user_norm, re.UNICODE)
-        keyword_words = re.findall(word_pattern, kw_norm, re.UNICODE)
+        user_src = normalize_keyboard_layout(raw_user) if (use_layout and is_cyrillic_kw) else raw_user
+        kw_src = normalize_keyboard_layout(raw_kw) if (use_layout and is_cyrillic_kw) else raw_kw
+
+        user_words = re.findall(word_pattern, user_src, re.UNICODE)
+        keyword_words = re.findall(word_pattern, kw_src, re.UNICODE)
         if not user_words:
             return False
 
@@ -455,7 +476,7 @@ def find_keyword_with_tolerance(user_text: str, keyword: str,
                     return True
             return False
 
-        target_word = keyword_words[0] if keyword_words else kw_norm
+        target_word = keyword_words[0] if keyword_words else kw_src
         for user_word in user_words:
             if _single_word_matches_with_tolerance(user_word, target_word, config):
                 return True
@@ -521,7 +542,13 @@ def compare_words_with_tolerance_info(user_word: str, correct_word: str,
     }
     
     if config:
-        merged_config = default_config.copy()
+        merged_config = {
+            'typo_tolerance': dict(default_config['typo_tolerance']),
+            'ending_tolerance': dict(default_config['ending_tolerance']),
+            'normalize_yo': default_config['normalize_yo'],
+            'normalize_layout': default_config['normalize_layout'],
+            'normalize_y_i': default_config['normalize_y_i'],
+        }
         if 'typo_tolerance' in config:
             merged_config['typo_tolerance'].update(config['typo_tolerance'])
         if 'ending_tolerance' in config:
@@ -609,10 +636,10 @@ def compare_words_with_tolerance_info(user_word: str, correct_word: str,
             if user_normalized_noyo != correct_normalized_noyo:
                 typo_match = True
     
-    # Определяем тип толерантности
-    if ending_match and typo_match:
-        return {'type': 'both', 'correct_answer': correct_word, 'user_answer': user_word}
-    elif ending_match:
+    # Определяем тип толерантности:
+    # Если слово является валидной морфологической формой (совпали леммы),
+    # это форма слова ('ending'), а не опечатка, даже если Левенштейн <= 2 (например, "вдохе" vs "вдох").
+    if ending_match:
         return {'type': 'ending', 'correct_answer': correct_word, 'user_answer': user_word}
     elif typo_match:
         return {'type': 'typo', 'correct_answer': correct_word, 'user_answer': user_word}
@@ -656,7 +683,13 @@ def compare_words_with_tolerance(user_word: str, correct_word: str,
     }
     
     if config:
-        merged_config = default_config.copy()
+        merged_config = {
+            'typo_tolerance': dict(default_config['typo_tolerance']),
+            'ending_tolerance': dict(default_config['ending_tolerance']),
+            'normalize_yo': default_config['normalize_yo'],
+            'normalize_layout': default_config['normalize_layout'],
+            'normalize_y_i': default_config['normalize_y_i'],
+        }
         if 'typo_tolerance' in config:
             merged_config['typo_tolerance'].update(config['typo_tolerance'])
         if 'ending_tolerance' in config:

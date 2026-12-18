@@ -37,9 +37,9 @@
       ".tui-choice-check { width: 13px; height: 13px; stroke-width: 2.5; stroke: currentColor; fill: none; display: block; flex-shrink: 0; }" +
       "mark[data-testui=\"l2-reference-diff\"] { background-color: color-mix(in srgb, var(--color-warning-light, #fde68a) 55%, transparent); color: inherit; padding: 0; border: 0; border-radius: 2px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--color-warning-darker, #b45309); text-decoration-thickness: 2px; text-underline-offset: 3px; }" +
       ".tui-card-with-rails { position: relative; padding-left: 3.15rem !important; padding-right: 3.15rem !important; }" +
-      ".tui-side-rail { position: absolute; top: 1px; bottom: 1px; width: 40px; z-index: 4; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--color-text-muted, #64748b); cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease; }" +
-      ".tui-side-rail--prev { left: 1px; border-radius: 15px 0 0 15px; border-right: 1px solid transparent; }" +
-      ".tui-side-rail--next { right: 1px; border-radius: 0 15px 15px 0; border-left: 1px solid transparent; }" +
+      ".tui-side-rail { position: absolute; top: 0; bottom: 0; margin: 0 !important; width: 40px; z-index: 4; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--color-text-muted, #64748b); cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease; }" +
+      ".tui-side-rail--prev { left: 0; border-radius: 15px 0 0 15px; border-right: 1px solid transparent; }" +
+      ".tui-side-rail--next { right: 0; border-radius: 0 15px 15px 0; border-left: 1px solid transparent; }" +
       ".tui-side-rail:hover:not(:disabled) { background-color: color-mix(in srgb, var(--color-primary, #27187e) 7%, transparent); border-color: color-mix(in srgb, var(--color-primary, #27187e) 18%, transparent); color: var(--color-primary, #27187e); }" +
       ".tui-side-rail:focus-visible { outline: 2px solid var(--color-primary, #27187e); outline-offset: -2px; }" +
       ".tui-side-rail .material-symbols-outlined { font-size: 24px; transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }" +
@@ -2430,7 +2430,6 @@
       prevBtn.dataset.testuiNav = "prev";
       const prevAria = wt("testui_q.prev_question_aria", "Предыдущий вопрос");
       prevBtn.setAttribute("aria-label", prevAria);
-      prevBtn.title = prevAria;
       prevBtn.disabled = currentIndex <= 0;
 
       const nextBtn = document.createElement("button");
@@ -2439,7 +2438,6 @@
       nextBtn.dataset.testuiNav = "next";
       const nextAria = wt("testui_q.next_question_aria", "Следующий вопрос");
       nextBtn.setAttribute("aria-label", nextAria);
-      nextBtn.title = nextAria;
       nextBtn.disabled = currentIndex >= total - 1;
 
       const prevIcon = document.createElement("span");

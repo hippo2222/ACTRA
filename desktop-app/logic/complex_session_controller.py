@@ -225,6 +225,7 @@ class ComplexSessionController:
         is_retry: bool,
         task_data_full: Dict[str, Any],
         context_label: str,
+        queued_task: Any = None,
     ) -> Dict[str, Any]:
         """Apply TEST partial-retry filtering to both task_data and answer_key when needed."""
         if not isinstance(task_data_full, dict) or not is_retry or session is None:
@@ -232,7 +233,13 @@ class ComplexSessionController:
 
         try:
             failed_subtests = getattr(session, "test_failed_subtests", None) or {}
-            failed_indices = failed_subtests.get(task_ref) or []
+            tracked_indices = failed_subtests.get(task_ref) or []
+            pinned_indices = (
+                self._queued_task_value(queued_task, "retry_question_indices")
+                if queued_task is not None
+                else None
+            )
+            failed_indices = tracked_indices or pinned_indices or []
             if failed_indices:
                 failed_positions = self._resolve_test_failed_question_positions(
                     session,
@@ -323,6 +330,7 @@ class ComplexSessionController:
             is_retry=is_retry,
             task_data_full=task_data_full,
             context_label=context_label,
+            queued_task=queued_task,
         )
 
     @staticmethod
@@ -717,6 +725,7 @@ class ComplexSessionController:
                             is_retry=bool(queued_task.is_retry),
                             task_data_full=task_data_full,
                             context_label="_load_next_task.daily_mix",
+                            queued_task=queued_task,
                         )
                         self.task_controller._explicit_difficulty_level = queued_task.difficulty
                         self.task_controller.load_task(

@@ -695,6 +695,8 @@ const TestUI = (function () {
       const raw =
         (Array.isArray(state.rawQuestions) && state.rawQuestions[index]) || null;
       if (raw && raw.id != null) return String(raw.id);
+      if (raw && raw._orig_question_index != null) return String(raw._orig_question_index);
+      if (raw && raw._partial_retry_original_index != null) return String(raw._partial_retry_original_index);
       if (question && question.index != null) return String(question.index);
       return String(index);
     }
@@ -714,13 +716,23 @@ const TestUI = (function () {
         keys.push(normalized);
       };
 
-      push(question && question.id);
       const raw =
         (Array.isArray(state.rawQuestions) && state.rawQuestions[index]) || null;
+      const hasExplicitRawId = Boolean(raw && raw.id != null);
+
+      push(question && question.id);
       push(raw && raw.id);
-      push(question && question.index);
-      push(index);
-      push(`q_${index + 1}`);
+      push(raw && raw._orig_question_index);
+      push(raw && raw._partial_retry_original_index);
+
+      // When the question carries an explicit id (including backend-assigned original ids on shuffle),
+      // never fall back to the shuffled display index — otherwise missing feedback for id="2" at slot 0
+      // could silently bind to another question's result at key "0".
+      if (!hasExplicitRawId) {
+        push(question && question.index);
+        push(index);
+        push(`q_${index + 1}`);
+      }
 
       return keys;
     }

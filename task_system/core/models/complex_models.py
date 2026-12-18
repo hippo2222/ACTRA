@@ -90,6 +90,7 @@ class QueuedTask(BaseModel):
     display_mode: Optional[str] = None
     source_task_ref: Optional[str] = None
     test_question_index: Optional[int] = None
+    retry_question_indices: Optional[List[int]] = None
     is_warmup: bool = False
     estimated_minutes: Optional[float] = None
 

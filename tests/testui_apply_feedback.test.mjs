@@ -117,4 +117,30 @@ describe("TestUI applyCheckFeedback", () => {
     expect(items[1]?.className || "").toContain("bg-surface-2");
     expect(items[1]?.className || "").not.toContain("bg-error-light");
   });
+
+  it("does not bind shuffled explicit-id question to another question result via display index fallback", () => {
+    const window = createTestUIWindow();
+    // Questions displayed in shuffled order: id="2" at index 0, id="0" at index 1
+    renderBasicTest(window, [
+      { id: "2", _orig_question_index: 2, text: "Third", answers: [{ text: "A", correct: true }, { text: "B", correct: false }] },
+      { id: "0", _orig_question_index: 0, text: "First", answers: [{ text: "A", correct: true }, { text: "B", correct: false }] },
+    ]);
+
+    // Feedback has key "0" (for id="0" at index 1), but intentionally omits key "2"
+    window.TestUI.applyCheckFeedback({
+      success: false,
+      details: {
+        per_question_ui: {
+          "0": { status: "correct", correct_option_ids: [0], user_option_ids: [0] },
+        },
+      },
+    });
+
+    const items = Array.from(window.document.querySelectorAll("#question-panel-list button"));
+    expect(items).toHaveLength(2);
+    // Slot 0 (id="2") must NOT steal key "0"'s correct status
+    expect(items[0]?.className || "").not.toContain("bg-success-light");
+    // Slot 1 (id="0") gets key "0"'s correct status
+    expect(items[1]?.className || "").toContain("bg-success-light");
+  });
 });

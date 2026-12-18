@@ -130,6 +130,69 @@ def test_open_answer_available_tools():
     print("✅ Тест доступных инструментов пройден")
 
 
+def test_russian_y_morphology_in_open_answer():
+    """Слова с буквой 'ы' (мн. ч.) должны лемматизироваться до нормализации ы -> і."""
+    desktop_app_dir = os.path.join(project_root, 'desktop-app')
+    if desktop_app_dir not in sys.path:
+        sys.path.insert(0, desktop_app_dir)
+    from services.task_evaluator_service import TaskEvaluatorService
+    from services.text_tolerance import find_keyword_with_tolerance, compare_words_with_tolerance_info
+
+    ev = TaskEvaluatorService()
+    for user_word, kw in [
+        ('псевдомембранами', 'псевдомембраны'),
+        ('лимфоузлами', 'лимфоузлы'),
+        ('сосудами', 'сосуды'),
+        ('симптомі', 'симптомы'),
+    ]:
+        assert find_keyword_with_tolerance(user_word, kw) is True
+        res = ev.evaluate_open_answer_task(
+            {'answer': user_word},
+            {'keywords': [kw], 'reference_answer': kw},
+        )
+        assert res.success is True, f"Failed for {user_word} vs {kw}: {res.details}"
+
+    info = compare_words_with_tolerance_info('вдохе', 'вдох')
+    assert info is not None and info['type'] == 'ending'
+
+
+def test_partial_open_answer_requests_judgement_and_hides_accepted_tolerance():
+    """При частичном совпадении с эталоном: без 'Ответ засчитан...' и с requires_user_judgement=True."""
+    desktop_app_dir = os.path.join(project_root, 'desktop-app')
+    if desktop_app_dir not in sys.path:
+        sys.path.insert(0, desktop_app_dir)
+    from services.task_evaluator_service import TaskEvaluatorService
+
+    ev = TaskEvaluatorService()
+    res = ev.evaluate_open_answer_task(
+        {'answer': 'сделать повторный рентген с разогнутой шеей и на вдохе'},
+        {
+            'keywords': ['вдох', 'разгибание'],
+            'reference_answer': 'Повторить боковой снимок на вдохе с разгибанием шеи.',
+        },
+    )
+    assert res.success is False
+    assert res.details.get('tolerance_explanation') == ''
+    assert res.details.get('requires_user_judgement') is True
+    assert res.details.get('pending_user_judgement') is True
+    assert 'разгибание' in (res.details.get('missing_keywords') or [])
+
+
+def test_sequence_matters_supports_inflected_words():
+    """sequence_matters=True учитывает порядок по спанам, включая падежные формы."""
+    desktop_app_dir = os.path.join(project_root, 'desktop-app')
+    if desktop_app_dir not in sys.path:
+        sys.path.insert(0, desktop_app_dir)
+    from services.task_evaluator_service import TaskEvaluatorService
+
+    ev = TaskEvaluatorService()
+    res = ev.evaluate_open_answer_task(
+        {'answer': 'сначала псевдомембранами, затем на вдохе'},
+        {'keywords': ['псевдомембраны', 'вдох'], 'sequence_matters': True},
+    )
+    assert res.success is True
+
+
 def run_all_tests():
     """Запускает все тесты"""
     print("\n" + "="*60)

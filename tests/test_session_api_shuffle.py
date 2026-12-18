@@ -225,7 +225,8 @@ def test_partial_retry_uses_shuffled_indices() -> None:
     # Должен остаться ровно один вопрос
     assert len(questions) == 1
     # И это именно вопрос с id == 1 (тот, что был на позиции 1 после shuffle)
-    assert questions[0]["id"] == 1
+    assert questions[0]["id"] == 2
+    assert questions[0]["_partial_retry_original_index"] == 1
 
 
 def test_new_iteration_has_separate_permutation() -> None:
@@ -316,7 +317,8 @@ def test_partial_retry_uses_shuffled_indices() -> None:
     # Должен остаться ровно один вопрос
     assert len(questions) == 1
     # И это именно вопрос с id == 1 (тот, что был на позиции 1 после shuffle)
-    assert questions[0]["id"] == 1
+    assert questions[0]["id"] == 2
+    assert questions[0]["_partial_retry_original_index"] == 1
 
 
 def test_new_iteration_has_separate_permutation() -> None:

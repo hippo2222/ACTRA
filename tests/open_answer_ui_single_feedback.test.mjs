@@ -266,4 +266,59 @@ describe("OpenAnswerUI Single-Question In-Workspace Feedback", () => {
     expect(simFooter.className).not.toContain("bg-surface-1/95");
     expect(simFooter.style.backgroundColor).toContain("--color-surface-1");
   });
+
+  it("hides 'Ответ засчитан' tolerance notice when overall answer failed and renders manual judgement actions", () => {
+    const container = document.getElementById("open-answer-root");
+    const choices = [];
+    window.SessionControls = {
+      handleUserJudgementChoice: (choice) => choices.push(choice),
+    };
+
+    OpenAnswerUI.render(container, {
+      task_data: {
+        content: {
+          question: "Какой ваш первый шаг?",
+          reference_answer: "Повторить боковой снимок на вдохе с разгибанием шеи.",
+        },
+      },
+    });
+
+    const textarea = container.querySelector("textarea");
+    textarea.value = "сделать повторный рентген с разогнутой шеей и на вдохе";
+
+    OpenAnswerUI.applyCheckFeedback({
+      success: false,
+      score: 50.0,
+      details: {
+        success: false,
+        found_keywords: ["вдох"],
+        missing_keywords: ["разгибание"],
+        tolerance_matches: [{ type: "ending", user_word: "вдохе", correct_word: "вдох" }],
+        tolerance_type: "ending",
+        tolerance_explanation: "",
+        reference_answer: "Повторить боковой снимок на вдохе с разгибанием шеи.",
+        requires_user_judgement: true,
+        pending_user_judgement: true,
+      },
+    });
+
+    const feedbackContainer = container.querySelector(".oa-single-feedback-container");
+    expect(feedbackContainer).toBeTruthy();
+    expect(feedbackContainer.textContent).not.toContain("Ответ засчитан");
+
+    const judgeBox = feedbackContainer.querySelector('[data-openanswerui="manual-judgement"]');
+    expect(judgeBox).toBeTruthy();
+
+    const acceptBtn = judgeBox.querySelector('[data-openanswerui="judgement-accept"]');
+    const rejectBtn = judgeBox.querySelector('[data-openanswerui="judgement-reject"]');
+    expect(acceptBtn).toBeTruthy();
+    expect(rejectBtn).toBeTruthy();
+
+    acceptBtn.click();
+    expect(choices).toEqual(["accept"]);
+    expect(acceptBtn.disabled).toBe(true);
+    expect(rejectBtn.disabled).toBe(true);
+
+    delete window.SessionControls;
+  });
 });

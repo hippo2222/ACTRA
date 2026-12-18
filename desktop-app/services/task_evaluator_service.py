@@ -3107,7 +3107,7 @@ class TaskEvaluatorService:
 
         tolerance_summary = self._summarize_tolerance_matches(tolerance_matches)
         tolerance_type = tolerance_summary.get('tolerance_type')
-        tolerance_explanation = self._build_tolerance_explanation('Ответ', tolerance_summary)
+        tolerance_explanation = self._build_tolerance_explanation('Ответ', tolerance_summary) if success else ''
 
         if success:
             message = f"✅ Правильно! Найдены все ключевые слова ({found_count}/{total_keywords})"
@@ -5575,7 +5575,7 @@ class TaskEvaluatorService:
         keyword_tolerance_info = {}
         tolerance_matches = []
 
-        def _match_keyword_with_spans(keyword: str):
+        def _match_keyword_with_spans(keyword: str, min_start: int = 0):
             try:
                 kw_words = re.findall(r"\b\w+\b", keyword, flags=re.UNICODE)
                 if len(kw_words) > 1:
@@ -5583,6 +5583,8 @@ class TaskEvaluatorService:
                     if len(user_words_with_spans) < phrase_len:
                         return None
                     for i in range(len(user_words_with_spans) - phrase_len + 1):
+                        if user_words_with_spans[i]["start"] < min_start:
+                            continue
                         matched_tds = []
                         for j in range(phrase_len):
                             td = compare_words_with_tolerance_info(
@@ -5622,39 +5624,35 @@ class TaskEvaluatorService:
                             }
                     return None
 
+                best_match = None
+                best_rank = 99
                 for w in user_words_with_spans:
+                    if w["start"] < min_start:
+                        continue
                     td = compare_words_with_tolerance_info(w["text"], keyword, tolerance_config)
-                    if td:
-                        return {
+                    if not td:
+                        continue
+                    t = str(td.get("type") or "unknown")
+                    rank = 0 if t == "exact" else (1 if t == "ending" else 2)
+                    if rank < best_rank:
+                        best_rank = rank
+                        best_match = {
                             "keyword": keyword,
-                            "type": td.get("type", "unknown"),
+                            "type": t,
                             "user_word": w["text"],
                             "correct_word": keyword,
                             "start": w["start"],
                             "end": w["end"],
                             "normalized_kinds": td.get("normalized_kinds", []),
                         }
+                        if rank == 0:
+                            break
+                return best_match
             except Exception:
                 return None
             return None
 
         if sequence_matters and len(keywords) > 1:
-            normalized_user_answer = normalize_text(
-                user_answer_lower,
-                normalize_yo=tolerance_config.get("normalize_yo", True),
-                normalize_layout=tolerance_config.get("normalize_layout", True),
-                normalize_y_i=tolerance_config.get("normalize_y_i", True),
-            )
-            normalized_keywords = []
-            for keyword in keywords:
-                normalized_keyword = normalize_text(
-                    keyword.lower(),
-                    normalize_yo=tolerance_config.get("normalize_yo", True),
-                    normalize_layout=tolerance_config.get("normalize_layout", True),
-                    normalize_y_i=tolerance_config.get("normalize_y_i", True),
-                )
-                normalized_keywords.append(normalized_keyword)
-
             ordered_keywords = self._dedupe_keywords_preserving_order(keywords)
             keywords_lower_set = {kw.lower() for kw in ordered_keywords}
             found_lower = set()
@@ -5678,8 +5676,16 @@ class TaskEvaluatorService:
                         keyword_tolerance_info[keyword] = td
 
             if len(found_lower) == len(keywords_lower_set):
-                pattern = r"\b" + r"\b.*?\b".join(re.escape(kw) for kw in normalized_keywords) + r"\b"
-                is_correct = bool(re.search(pattern, normalized_user_answer, re.UNICODE))
+                # Проверяем требуемый порядок по реальным спанам (с поддержкой падежей и опечаток)
+                cursor_pos = 0
+                in_order = True
+                for kw in ordered_keywords:
+                    span_match = _match_keyword_with_spans(kw, min_start=cursor_pos)
+                    if not span_match:
+                        in_order = False
+                        break
+                    cursor_pos = int(span_match.get("end", cursor_pos))
+                is_correct = in_order
             else:
                 is_correct = False
         else:
@@ -5732,22 +5738,17 @@ class TaskEvaluatorService:
         has_typos = False
         if keyword_tolerance_info:
             for keyword, tolerance_detail in keyword_tolerance_info.items():
-                if tolerance_detail and tolerance_detail.get("type") in ["typo", "ending", "both"]:
+                if tolerance_detail and tolerance_detail.get("type") in ["typo", "both"]:
                     has_typos = True
                     break
-                if tolerance_detail and tolerance_detail.get("type") == "exact":
-                    kinds = tolerance_detail.get("normalized_kinds") if isinstance(tolerance_detail, dict) else None
-                    if kinds:
-                        has_typos = True
-                        break
 
-        if has_typos:
+        if is_correct and has_typos:
             typo_warning = " ⚠️ Обратите внимание на опечатки!"
             message = (message + typo_warning) if message else typo_warning
 
         tolerance_summary = self._summarize_tolerance_matches(tolerance_matches)
         tolerance_type = tolerance_summary.get("tolerance_type")
-        tolerance_explanation = self._build_tolerance_explanation("Ответ", tolerance_summary)
+        tolerance_explanation = self._build_tolerance_explanation("Ответ", tolerance_summary) if is_correct else ""
 
         ref_answer = (
             answer_spec.get("reference_answer")
@@ -5987,6 +5988,26 @@ class TaskEvaluatorService:
                     spec[k] = task_data["settings"][k]
 
         eval_res = self._evaluate_single_open_answer_text(user_input.get("answer", ""), spec)
+
+        # Самооценка при частичном совпадении в одиночном open_answer (при наличии эталона):
+        # даём пользователю подтвердить, совпадает ли его формулировка с эталоном по смыслу.
+        has_partial_match = (
+            not eval_res.get("success")
+            and len(eval_res.get("found_keywords") or []) > 0
+            and bool(str(eval_res.get("reference_answer") or "").strip())
+            and not bool(user_input.get("override_typo"))
+            and not bool(user_input.get("single_retry_copy"))
+        )
+        if has_partial_match:
+            eval_res["requires_user_judgement"] = True
+            eval_res["pending_user_judgement"] = True
+            eval_res["manual_open_answer_judgement"] = {
+                "found_count": len(eval_res.get("found_keywords") or []),
+                "total_keywords": int(eval_res.get("total_keywords") or 0),
+                "missing_keywords": list(eval_res.get("missing_keywords") or []),
+                "reference_answer": str(eval_res.get("reference_answer") or "").strip(),
+            }
+
         return EvaluationResult(
             success=eval_res["success"],
             message=eval_res["message"],

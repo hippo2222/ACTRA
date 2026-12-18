@@ -505,6 +505,42 @@ class TestD_TogetherMode:
         tfs = getattr(session, "test_failed_subtests", {}) or {}
         assert IMG11_REF not in tfs, f"Key should be deleted, got {tfs}"
 
+        deferred = [
+            t for t in (getattr(session, "deferred_retry_tasks", []) or [])
+            if t.task_ref == IMG11_REF
+        ]
+        assert len(deferred) >= 1, "Control copy should remain for spaced consolidation"
+        assert all(t.retry_question_indices == [0, 2] for t in deferred), (
+            f"Control copy must stay pinned to [0, 2] after key deletion, got "
+            f"{[t.retry_question_indices for t in deferred]}"
+        )
+
+    def test_D4_together_narrowing_updates_pending_control_copy(self, together_sim):
+        mgr, session, sid = together_sim
+        info = advance_to(mgr, sid, session, stop_ref=IMG11_REF)
+        assert info is not None
+        submit_together_test(mgr, sid, session, IMG11_REF, failed_indices=[0, 2])
+
+        deferred_before = [
+            t for t in (getattr(session, "deferred_retry_tasks", []) or [])
+            if t.task_ref == IMG11_REF
+        ]
+        assert deferred_before and all(t.retry_question_indices == [0, 2] for t in deferred_before)
+
+        retry_info = advance_to(mgr, sid, session, stop_ref=IMG11_REF)
+        assert retry_info is not None and retry_info.get("is_retry")
+        assert retry_info.get("retry_question_indices") == [0, 2]
+        submit_together_test(mgr, sid, session, IMG11_REF, failed_indices=[2])
+
+        deferred_after = [
+            t for t in (getattr(session, "deferred_retry_tasks", []) or [])
+            if t.task_ref == IMG11_REF
+        ]
+        assert deferred_after and all(t.retry_question_indices == [2] for t in deferred_after), (
+            f"Pending control copy should narrow to [2], got "
+            f"{[t.retry_question_indices for t in deferred_after]}"
+        )
+
 
 # ── Group E: max_copies budget ────────────────────────────────────────────────
 

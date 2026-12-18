@@ -1273,6 +1273,7 @@ class AdaptiveSessionManager:
             "display_mode": getattr(queued_task, "display_mode", None),
             "source_task_ref": getattr(queued_task, "source_task_ref", None),
             "test_question_index": getattr(queued_task, "test_question_index", None),
+            "retry_question_indices": getattr(queued_task, "retry_question_indices", None),
         }
     
     def submit_result(self, session_id: str, result_data: Dict[str, Any]) -> SessionTaskResult:
@@ -1411,7 +1412,7 @@ class AdaptiveSessionManager:
             )
             retry_failed_indices: List[int] = []
             retry_display_mode = str(details.get("test_display_mode") or "").strip().lower()
-            if task_type == "test" and retry_display_mode == "scattered" and isinstance(failed_subtests, list):
+            if task_type in ("test", "open_answer") and isinstance(failed_subtests, list):
                 for failed_item in failed_subtests:
                     if not isinstance(failed_item, dict):
                         continue
@@ -1421,6 +1422,15 @@ class AdaptiveSessionManager:
                         continue
                     if idx >= 0 and idx not in retry_failed_indices:
                         retry_failed_indices.append(idx)
+                if not retry_failed_indices and retry_display_mode != "scattered":
+                    tracked = (getattr(session, "test_failed_subtests", None) or {}).get(task_ref) or []
+                    for val in tracked:
+                        try:
+                            idx = int(val)
+                        except Exception:
+                            continue
+                        if idx >= 0 and idx not in retry_failed_indices:
+                            retry_failed_indices.append(idx)
             is_single_retry = bool(details.get("single_retry_copy", False)) if isinstance(details, dict) else False
             smart_retry_copies = int(
                 self._add_failed_task_to_current_queue(
@@ -1616,6 +1626,7 @@ class AdaptiveSessionManager:
                 return True
 
             session.test_failed_subtests[task_ref] = remaining
+            self._sync_pending_retry_question_indices(session, task_ref, remaining)
             # This submit is successful iff it left none of its covered questions wrong.
             return not still_wrong
 
@@ -1627,6 +1638,35 @@ class AdaptiveSessionManager:
 
         # All correct on first try — no key needed.
         return True
+
+    @staticmethod
+    def _sync_pending_retry_question_indices(
+        session: ComplexSession,
+        task_ref: str,
+        remaining_indices: List[int],
+    ) -> None:
+        """Сужает retry_question_indices у ожидающих together-копий после частичного исправления."""
+        normalized: List[int] = []
+        for value in remaining_indices or []:
+            try:
+                idx = int(value)
+            except Exception:
+                continue
+            if idx >= 0 and idx not in normalized:
+                normalized.append(idx)
+        if not normalized:
+            return
+        start_idx = max(0, int(getattr(session, "current_task_index", 0) or 0) + 1)
+        pending_slots = list((getattr(session, "queue", None) or [])[start_idx:]) + list(
+            getattr(session, "deferred_retry_tasks", None) or []
+        )
+        for slot in pending_slots:
+            if (
+                getattr(slot, "task_ref", None) == task_ref
+                and getattr(slot, "is_retry", False)
+                and getattr(slot, "test_question_index", None) is None
+            ):
+                slot.retry_question_indices = list(normalized)
 
     @staticmethod
     def _task_spacing_ref(task: QueuedTask) -> str:
@@ -1876,21 +1916,21 @@ class AdaptiveSessionManager:
             remaining_copies = max(1 if is_last_in_queue else 0, max_copies - current_copies)
 
         task_type = self._get_task_type(task_ref)
-        scattered_retry_indices: List[int] = []
-        if task_type == "test" and str(display_mode or "").strip().lower() == "scattered":
+        retry_question_indices: List[int] = []
+        if task_type in ("test", "open_answer"):
             for value in failed_question_indices or []:
                 try:
                     idx = int(value)
                 except Exception:
                     continue
-                if idx >= 0 and idx not in scattered_retry_indices:
-                    scattered_retry_indices.append(idx)
+                if idx >= 0 and idx not in retry_question_indices:
+                    retry_question_indices.append(idx)
 
         def _build_retry_tasks(level: int) -> List[QueuedTask]:
             return self._build_queued_tasks_for_complex_task(
                 complex_obj, task_ref, level,
                 is_retry=True, origin_iteration=session.iteration,
-                question_indices=scattered_retry_indices or None,
+                question_indices=retry_question_indices or None,
             )
 
         sess_mode = str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower()
@@ -2337,6 +2377,19 @@ class AdaptiveSessionManager:
                     for idx in indices
                 ]
 
+        pinned_retry_indices: Optional[List[int]] = None
+        if is_retry and task_type in ("test", "open_answer") and question_indices:
+            normalized_pinned: List[int] = []
+            for value in question_indices:
+                try:
+                    idx = int(value)
+                except Exception:
+                    continue
+                if idx >= 0 and idx not in normalized_pinned:
+                    normalized_pinned.append(idx)
+            if normalized_pinned:
+                pinned_retry_indices = normalized_pinned
+
         return [
             QueuedTask(
                 task_ref=task_ref,
@@ -2344,6 +2397,7 @@ class AdaptiveSessionManager:
                 is_retry=is_retry,
                 origin_iteration=origin_iteration,
                 display_mode="together" if task_type == "test" else None,
+                retry_question_indices=pinned_retry_indices,
             )
         ]
 
