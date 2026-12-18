@@ -321,4 +321,90 @@ describe("OpenAnswerUI Single-Question In-Workspace Feedback", () => {
 
     delete window.SessionControls;
   });
+
+  it("blocks premature submit on sequential step 1, routes Ctrl+Enter via handlePrimaryShortcut, and supports per-step self-judgement", async () => {
+    const container = document.getElementById("open-answer-root");
+    window.SessionState = { sessionId: "sess-seq-1" };
+    let stepCheckCalls = 0;
+    window.SessionAPI = {
+      checkTaskStep: async (_sid, payload) => {
+        stepCheckCalls += 1;
+        return {
+          status: 200,
+          data: {
+            ok: true,
+            result: {
+              success: false,
+              score: 0,
+              details: {
+                success: false,
+                found_keywords: [],
+                missing_keywords: ["многокистозное"],
+                reference_answer: "Крупное просветлённое многокистозное образование",
+                requires_user_judgement: true,
+                pending_user_judgement: true,
+                question_id: payload.question_id,
+              },
+            },
+          },
+        };
+      },
+    };
+
+    OpenAnswerUI.render(container, {
+      task_data: {
+        content: {
+          display_mode: "sequential",
+          questions: [
+            { id: "q_1", question: "Вопрос 1", reference_answer: "Эталон 1" },
+            { id: "q_2", question: "Вопрос 2", reference_answer: "Эталон 2" },
+          ],
+        },
+      },
+    });
+
+    const textarea1 = container.querySelector('textarea[data-qid="q_1"]');
+    expect(textarea1).toBeTruthy();
+    textarea1.value = "Крупное поликистозное образование";
+    textarea1.dispatchEvent(new Event("input", { bubbles: true }));
+
+    // On step 1 of 2, final submission MUST be blocked
+    expect(OpenAnswerUI.isAnswerValid()).toBe(false);
+
+    // Ctrl+Enter on step 1 triggers local step check (NOT full-task submit)
+    let prevented = false;
+    const consumed = OpenAnswerUI.handlePrimaryShortcut({ preventDefault: () => { prevented = true; } });
+    expect(consumed).toBe(true);
+    expect(prevented).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(stepCheckCalls).toBe(1);
+
+    // Self-judgement box appears on step 1 and hides "Следующий вопрос" until user decides
+    const judgeBox = container.querySelector('[data-openanswerui="manual-judgement"]');
+    expect(judgeBox).toBeTruthy();
+    expect(container.querySelector(".oa-next-step-btn")).toBeNull();
+    expect(OpenAnswerUI.hasPendingStepJudgement()).toBe(true);
+
+    // User accepts own answer on step 1 -> "Следующий вопрос" appears
+    judgeBox.querySelector('[data-openanswerui="judgement-accept"]').click();
+    expect(OpenAnswerUI.hasPendingStepJudgement()).toBe(false);
+    const nextStepBtn = container.querySelector(".oa-next-step-btn");
+    expect(nextStepBtn).toBeTruthy();
+
+    // Enter / Ctrl+Enter advances to step 2
+    expect(OpenAnswerUI.handlePrimaryShortcut({ preventDefault: () => {} })).toBe(true);
+    const textarea2 = container.querySelector('textarea[data-qid="q_2"]');
+    expect(textarea2).toBeTruthy();
+    textarea2.value = "Нормальное количество газа в животе";
+    textarea2.dispatchEvent(new Event("input", { bubbles: true }));
+
+    // Now on last step with all answers filled -> final submit allowed & carries question_overrides
+    expect(OpenAnswerUI.isAnswerValid()).toBe(true);
+    expect(OpenAnswerUI.handlePrimaryShortcut({ preventDefault: () => {} })).toBe(false);
+    const payload = OpenAnswerUI.getUserAnswerPayload();
+    expect(payload.question_overrides).toEqual({ q_1: "accept" });
+
+    delete window.SessionAPI;
+    delete window.SessionState;
+  });
 });

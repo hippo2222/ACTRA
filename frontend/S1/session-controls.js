@@ -689,6 +689,15 @@
                 return;
             }
         }
+        if (taskType === "open_answer") {
+            if (typeof OpenAnswerUI !== "undefined" && typeof OpenAnswerUI.isAnswerValid === "function" && !OpenAnswerUI.isAnswerValid()) {
+                if (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+                return;
+            }
+        }
         handleSubmitAnswer();
     }
 
@@ -1039,22 +1048,34 @@
             },
         };
 
+        const hasMultiOpenAnswerOverrides = Boolean(
+            currentTaskType === "open_answer" &&
+            answer &&
+            answer.question_overrides &&
+            typeof answer.question_overrides === "object" &&
+            Object.keys(answer.question_overrides).length > 0
+        );
+
         try {
             setLoading(true);
             showStatus("");
 
-            const { status, data } = await SessionAPI.submitAnswer(
-                SessionState.sessionId,
-                SessionState.currentTask.task_id,
-                answer,
-                {
+            const submitOpts = hasMultiOpenAnswerOverrides
+                ? undefined
+                : {
                     auditControl: {
                         enabled: true,
                         mode,
                         message,
                         details: auditDetails,
                     },
-                }
+                };
+
+            const { status, data } = await SessionAPI.submitAnswer(
+                SessionState.sessionId,
+                SessionState.currentTask.task_id,
+                answer,
+                submitOpts
             );
 
             if (status === 409) {
@@ -2038,8 +2059,8 @@
     function findFirstJudgementButton(choice) {
         if (typeof document === "undefined") return null;
         const selector = choice === "accept"
-            ? ".clickui-judgement-btn-accept, .drawui-judgement-btn-accept, #result-decision-accept"
-            : ".clickui-judgement-btn-reject, .drawui-judgement-btn-reject, #result-decision-reject";
+            ? ".clickui-judgement-btn-accept, .drawui-judgement-btn-accept, #result-decision-accept, [data-openanswerui=\"judgement-accept\"]"
+            : ".clickui-judgement-btn-reject, .drawui-judgement-btn-reject, #result-decision-reject, [data-openanswerui=\"judgement-reject\"]";
         const candidates = document.querySelectorAll(selector);
         for (let i = 0; i < candidates.length; i += 1) {
             const btn = candidates[i];
@@ -2066,7 +2087,12 @@
             const inEditable = isTextEditableTarget(target);
 
             // Manual self-judgement shortcuts: 1 = accept, 2 = reject
-            if (SessionState.pendingManualJudgement && !inEditable && !hasMetaOrCtrl && !ev.shiftKey) {
+            const hasStepPendingJudgement = Boolean(
+                typeof OpenAnswerUI !== "undefined" &&
+                typeof OpenAnswerUI.hasPendingStepJudgement === "function" &&
+                OpenAnswerUI.hasPendingStepJudgement()
+            );
+            if ((SessionState.pendingManualJudgement || hasStepPendingJudgement) && !inEditable && !hasMetaOrCtrl && !ev.shiftKey) {
                 if (ev.key === "1" || ev.key === "2") {
                     const choice = ev.key === "1" ? "accept" : "reject";
                     const btn = findFirstJudgementButton(choice);
@@ -2096,6 +2122,14 @@
                     return;
                 }
                 if (!SessionState.currentTaskChecked) {
+                    if (
+                        getCurrentEffectiveTaskType() === "open_answer" &&
+                        typeof OpenAnswerUI !== "undefined" &&
+                        typeof OpenAnswerUI.handlePrimaryShortcut === "function" &&
+                        OpenAnswerUI.handlePrimaryShortcut(ev)
+                    ) {
+                        return;
+                    }
                     ev.preventDefault();
                     handleCheckAnswerClick(ev);
                     return;

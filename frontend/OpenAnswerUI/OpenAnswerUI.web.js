@@ -28,6 +28,8 @@
     stepAnswers: {},
     stepResults: {},
     stepLocked: {},
+    stepOverrides: {},
+    activeStepActionBtn: null,
     retryContextSteps: [],
     originalTotalSteps: null,
   };
@@ -363,8 +365,11 @@
       if (btn) {
         if (state.isMultiQuestion && state.questions.length > 0) {
           if (state.displayMode === "sequential") {
-            const allAnswered = state.questions.every((q) => _getTextareaValue(q.id).trim().length > 0);
-            btn.disabled = state.isLocked || !allAnswered;
+            const isOnLastStep = state.currentStepIndex >= state.questions.length - 1;
+            const allAnswered = state.questions.every(
+              (q) => (state.stepAnswers[String(q.id)] || _getTextareaValue(q.id)).trim().length > 0
+            );
+            btn.disabled = state.isLocked || !isOnLastStep || !allAnswered;
           } else {
             const allValid = state.questions.every((q) => _isNonEmptyAnswer(q.id));
             btn.disabled = state.isLocked || !allValid;
@@ -918,6 +923,10 @@
     state.feedbackContainers = {};
     state.stepCards = {};
     state.stepAnswers = {};
+    state.stepResults = {};
+    state.stepLocked = {};
+    state.stepOverrides = {};
+    state.activeStepActionBtn = null;
 
     if (!container) return;
 
@@ -1546,6 +1555,7 @@
         );
 
         if (!isLastStep) {
+          state.activeStepActionBtn = null;
           if (checkBtnEl) {
             checkBtnEl.classList.add("hidden");
           }
@@ -1553,31 +1563,65 @@
           if (isStepChecked && currentStepRes) {
             textarea.readOnly = true;
             textarea.disabled = true;
-            _renderInlineShellFeedback(fbBox, currentStepRes.details || currentStepRes, currentStepRes, {
+            const stepDetails = currentStepRes.details || currentStepRes;
+            const stepNeedsJudgement = Boolean(
+              !currentStepRes.success &&
+              stepDetails &&
+              stepDetails.requires_user_judgement === true &&
+              !state.stepOverrides[currentQid]
+            );
+            _renderInlineShellFeedback(fbBox, stepDetails, currentStepRes, {
               qid: currentQid,
               shell: seqShell,
               textarea,
               keepEditable: false,
               isMulti: true,
+              onStepJudgement: (choice) => {
+                const normalized = String(choice || "").toLowerCase() === "accept" ? "accept" : "reject";
+                state.stepOverrides[currentQid] = normalized;
+                const prevDetails = (currentStepRes && currentStepRes.details) || {};
+                const nextSuccess = normalized === "accept" ? true : !!currentStepRes.success;
+                state.stepResults[currentQid] = {
+                  ...currentStepRes,
+                  success: nextSuccess,
+                  score: normalized === "accept" ? 100 : currentStepRes.score,
+                  details: {
+                    ...prevDetails,
+                    success: nextSuccess,
+                    requires_user_judgement: false,
+                    pending_user_judgement: false,
+                    user_judgement_resolved: true,
+                    user_judgement_choice: normalized,
+                  },
+                };
+                renderSequentialStep();
+                _syncCheckButtonState();
+              },
             });
 
-            const advanceBtn = _createEl(
-              "button",
-              "oa-next-step-btn ml-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-              ""
-            );
-            advanceBtn.type = "button";
-            const goNextLabel = wt("openanswerui.go_next_step_btn", "Следующий вопрос");
-            advanceBtn.setAttribute("aria-label", goNextLabel);
-            advanceBtn.appendChild(_createEl("span", "", goNextLabel));
-            advanceBtn.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "arrow_forward"));
-            advanceBtn.addEventListener("click", () => {
-              state.currentStepIndex = currentIdx + 1;
-              renderSequentialStep();
-              _syncCheckButtonState();
-            });
-            actionsRow.appendChild(advanceBtn);
+            if (!stepNeedsJudgement) {
+              const advanceBtn = _createEl(
+                "button",
+                "oa-next-step-btn ml-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+                ""
+              );
+              advanceBtn.type = "button";
+              const goNextLabel = wt("openanswerui.go_next_step_btn", "Следующий вопрос");
+              advanceBtn.setAttribute("aria-label", goNextLabel);
+              advanceBtn.appendChild(_createEl("span", "", goNextLabel));
+              advanceBtn.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "arrow_forward"));
+              advanceBtn.addEventListener("click", () => {
+                state.currentStepIndex = currentIdx + 1;
+                renderSequentialStep();
+                _syncCheckButtonState();
+              });
+              state.activeStepActionBtn = advanceBtn;
+              actionsRow.appendChild(advanceBtn);
+            }
           } else {
+            if (seqHintCaption) {
+              actionsRow.appendChild(seqHintCaption);
+            }
             const stepBtn = _createEl(
               "button",
               "oa-next-step-btn ml-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed",
@@ -1595,6 +1639,7 @@
             }
 
             stepBtn.disabled = textarea.value.trim().length === 0;
+            state.activeStepActionBtn = stepBtn;
 
             textarea.addEventListener("input", () => {
               stepBtn.disabled = textarea.value.trim().length === 0;
@@ -1646,6 +1691,7 @@
             actionsRow.appendChild(stepBtn);
           }
         } else {
+          state.activeStepActionBtn = null;
           if (checkBtnEl && !state.isLocked) {
             checkBtnEl.classList.remove("hidden");
           }
@@ -1808,10 +1854,14 @@
         answers[qid] = _getTextareaValue(qid) || state.stepAnswers[qid] || "";
       });
       const firstQid = String(state.questions[0].id);
-      return {
+      const payload = {
         answers,
         answer: answers[firstQid] || "",
       };
+      if (state.stepOverrides && Object.keys(state.stepOverrides).length > 0) {
+        payload.question_overrides = { ...state.stepOverrides };
+      }
+      return payload;
     }
     return { answer: _getTextareaValue() };
   };
@@ -1938,12 +1988,19 @@
     ].find((c) => typeof c === "string" && c.trim());
 
     const isMulti = !!opts.isMulti;
-    const pendingUserJudgement = Boolean(
+    const hasStepPending = Boolean(
+      !isSuccess &&
+      data.requires_user_judgement === true &&
+      !(qid && state.stepOverrides && state.stepOverrides[qid])
+    );
+    const hasSinglePending = Boolean(
       !isMulti &&
       !isSuccess &&
-      (data.requires_user_judgement === true ||
-        (overallResult && overallResult.details && overallResult.details.requires_user_judgement === true))
+      overallResult &&
+      overallResult.details &&
+      overallResult.details.requires_user_judgement === true
     );
+    const pendingUserJudgement = hasStepPending || hasSinglePending;
     const showMissingChips = !isSuccess && missing.length > 0;
     const needsStatusRow = isMulti || !isSuccess;
     const hasFooterContent =
@@ -2136,14 +2193,30 @@
       const submitJudgement = (choice) => {
         acceptBtn.disabled = true;
         rejectBtn.disabled = true;
+        if (typeof opts.onStepJudgement === "function") {
+          opts.onStepJudgement(choice);
+          return;
+        }
+        const normalizedChoice = String(choice || "").toLowerCase() === "accept" ? "accept" : "reject";
+        if (isMulti && qid) {
+          state.stepOverrides[qid] = normalizedChoice;
+          judgeBox.remove();
+          const remainingPending =
+            state.root && typeof state.root.querySelectorAll === "function"
+              ? state.root.querySelectorAll('[data-openanswerui="manual-judgement"]').length
+              : 0;
+          if (remainingPending > 0) {
+            return;
+          }
+        }
         if (
           typeof window !== "undefined" &&
           window.SessionControls &&
           typeof window.SessionControls.handleUserJudgementChoice === "function"
         ) {
-          window.SessionControls.handleUserJudgementChoice(choice);
+          window.SessionControls.handleUserJudgementChoice(normalizedChoice);
         } else if (typeof window !== "undefined" && typeof window.handleUserJudgementChoice === "function") {
-          window.handleUserJudgementChoice(choice);
+          window.handleUserJudgementChoice(normalizedChoice);
         }
       };
 
@@ -2215,6 +2288,12 @@
         });
       });
 
+      if (isSequential) {
+        state.activeStepActionBtn = null;
+        if (state.root && typeof state.root.querySelectorAll === "function") {
+          state.root.querySelectorAll(".oa-next-step-btn").forEach((el) => el.remove());
+        }
+      }
       if (isSequential || !anyFailed || result.success) {
         _setInputLocked(true);
       }
@@ -2244,14 +2323,48 @@
   OpenAnswerUI.isAnswerValid = function isAnswerValid() {
     if (state.isMultiQuestion && state.questions.length > 0) {
       if (state.displayMode === "sequential") {
-        const currentQ = state.questions[state.currentStepIndex];
-        if (!currentQ) return true;
-        const ans = _getTextareaValue(currentQ.id) || state.stepAnswers[currentQ.id] || "";
-        return ans.trim().length > 0;
+        if (state.currentStepIndex < state.questions.length - 1) {
+          return false;
+        }
+        return state.questions.every((q) => {
+          const qid = String(q.id);
+          const ans = _getTextareaValue(qid) || state.stepAnswers[qid] || "";
+          return ans.trim().length > 0;
+        });
       }
       return state.questions.every((q) => _isNonEmptyAnswer(q.id));
     }
     return _isNonEmptyAnswer();
+  };
+
+  OpenAnswerUI.handlePrimaryShortcut = function handlePrimaryShortcut(ev) {
+    if (!state.isMultiQuestion || state.displayMode !== "sequential" || !state.questions.length) {
+      return false;
+    }
+    const isLastStep = state.currentStepIndex >= state.questions.length - 1;
+    if (isLastStep) {
+      return false;
+    }
+    // On intermediate sequential steps (1..N-1), NEVER fall through to full-task submit.
+    if (ev && typeof ev.preventDefault === "function") {
+      ev.preventDefault();
+    }
+    if (state.root && state.root.querySelector('[data-openanswerui="manual-judgement"]')) {
+      return true;
+    }
+    const btn = state.activeStepActionBtn;
+    if (btn && btn.isConnected && !btn.disabled && typeof btn.click === "function") {
+      btn.click();
+    }
+    return true;
+  };
+
+  OpenAnswerUI.hasPendingStepJudgement = function hasPendingStepJudgement() {
+    return Boolean(
+      state.root &&
+      typeof state.root.querySelector === "function" &&
+      state.root.querySelector('[data-openanswerui="manual-judgement"]')
+    );
   };
 
   OpenAnswerUI.restoreInput = function restoreInput(draft) {
@@ -2322,6 +2435,10 @@
     state.singleFeedbackContainer = null;
     state.stepCards = {};
     state.stepAnswers = {};
+    state.stepResults = {};
+    state.stepLocked = {};
+    state.stepOverrides = {};
+    state.activeStepActionBtn = null;
     state.stepResults = {};
     state.stepLocked = {};
     state.retryContextSteps = [];

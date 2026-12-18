@@ -5782,6 +5782,69 @@ class TaskEvaluatorService:
 
         return details
 
+    _OPEN_ANSWER_GARBAGE_PHRASES = frozenset({
+        "не знаю", "незнаю", "хз", "idk", "i dont know", "i don't know",
+        "dont know", "don't know", "нет ответа", "не помню", "пропуск",
+        "пропустить", "skip", "pass", "none", "нет", "ничего", "н/д", "n/a",
+    })
+
+    @classmethod
+    def _is_eligible_for_open_answer_self_judgement(
+        cls,
+        eval_res: Dict[str, Any],
+        user_answer: Any,
+    ) -> bool:
+        """Определяет, стоит ли предложить пользователю самооценку при сверке с эталоном."""
+        if not isinstance(eval_res, dict) or eval_res.get("success"):
+            return False
+        ref_text = str(eval_res.get("reference_answer") or "").strip()
+        if not ref_text:
+            return False
+
+        raw = str(user_answer or "").strip()
+        cleaned = re.sub(r"\s+", " ", raw).strip()
+        if len(cleaned) < 3:
+            return False
+        letters = [ch.lower() for ch in cleaned if ch.isalpha()]
+        if len(letters) < 2 or len(set(letters)) < 2:
+            return False
+        lowered_norm = re.sub(r"[^\w\s'/]", "", cleaned.lower()).strip()
+        if lowered_norm in cls._OPEN_ANSWER_GARBAGE_PHRASES:
+            return False
+
+        # 1) Частичное совпадение ключевых слов — всегда допускаем самооценку
+        if len(eval_res.get("found_keywords") or []) > 0:
+            return True
+
+        # 2) Оценка близости по количеству символов к сумме ключевых слов (или эталону)
+        keywords = eval_res.get("keywords") or []
+        kw_chars = sum(len(str(k).strip()) for k in keywords if str(k).strip())
+        if kw_chars > 0:
+            min_chars = max(3, int(round(kw_chars * 0.5)))
+        else:
+            min_chars = max(3, int(round(len(ref_text) * 0.4)))
+        return len(cleaned) >= min_chars
+
+    @classmethod
+    def _attach_open_answer_self_judgement(
+        cls,
+        eval_res: Dict[str, Any],
+        user_answer: Any,
+        *,
+        already_decided: bool = False,
+    ) -> bool:
+        if already_decided or not cls._is_eligible_for_open_answer_self_judgement(eval_res, user_answer):
+            return False
+        eval_res["requires_user_judgement"] = True
+        eval_res["pending_user_judgement"] = True
+        eval_res["manual_open_answer_judgement"] = {
+            "found_count": len(eval_res.get("found_keywords") or []),
+            "total_keywords": int(eval_res.get("total_keywords") or 0),
+            "missing_keywords": list(eval_res.get("missing_keywords") or []),
+            "reference_answer": str(eval_res.get("reference_answer") or "").strip(),
+        }
+        return True
+
     def evaluate_open_answer_task(self, user_input: Dict[str, Any],
                                   answer_key: Dict[str, Any],
                                   task_data: Optional[Dict[str, Any]] = None) -> EvaluationResult:
@@ -5823,13 +5886,19 @@ class TaskEvaluatorService:
                     pass
 
             if target_q is not None:
-                res = self._evaluate_single_open_answer_text(user_input.get("answer", ""), target_q)
+                step_answer = user_input.get("answer", "")
+                res = self._evaluate_single_open_answer_text(step_answer, target_q)
                 step_details = {
                     **res,
                     "question_id": target_q.get("id") or f"q_{target_idx + 1}",
                     "question_index": target_idx,
                     "is_sequential_step": True,
                 }
+                self._attach_open_answer_self_judgement(
+                    step_details,
+                    step_answer,
+                    already_decided=bool(user_input.get("override_typo") or user_input.get("single_retry_copy")),
+                )
                 return EvaluationResult(
                     success=res["success"],
                     message=res["message"],
@@ -5885,6 +5954,10 @@ class TaskEvaluatorService:
                 }
 
             preserved = user_input.get("preserved_results") or {}
+            raw_q_overrides = user_input.get("question_overrides")
+            question_overrides = raw_q_overrides if isinstance(raw_q_overrides, dict) else {}
+            top_override_accept = bool(user_input.get("override_typo"))
+            top_override_reject = bool(user_input.get("single_retry_copy"))
             per_question_results = {}
 
             for idx, q in enumerate(active_questions):
@@ -5899,7 +5972,25 @@ class TaskEvaluatorService:
                 if (user_ans is None or user_ans == "") and qid in preserved and preserved[qid].get("success"):
                     per_question_results[qid] = preserved[qid]
                 else:
-                    per_question_results[qid] = self._evaluate_single_open_answer_text(user_ans or "", q)
+                    q_res = self._evaluate_single_open_answer_text(user_ans or "", q)
+                    q_override = str(question_overrides.get(qid) or "").strip().lower()
+                    if not q_override and top_override_accept and self._is_eligible_for_open_answer_self_judgement(q_res, user_ans or ""):
+                        q_override = "accept"
+                    elif not q_override and top_override_reject:
+                        q_override = "reject"
+
+                    if q_override == "accept" and not q_res.get("success"):
+                        q_res["success"] = True
+                        q_res["score"] = 100.0
+                        q_res["user_judgement_resolved"] = True
+                        q_res["user_judgement_choice"] = "accept"
+                    elif q_override == "reject":
+                        q_res["user_judgement_resolved"] = True
+                        q_res["user_judgement_choice"] = "reject"
+                    else:
+                        self._attach_open_answer_self_judgement(q_res, user_ans or "", already_decided=False)
+
+                    per_question_results[qid] = q_res
 
             total_q = len(active_questions)
             passed_q = sum(1 for r in per_question_results.values() if r.get("success"))
@@ -5968,6 +6059,15 @@ class TaskEvaluatorService:
             if first_res.get("reference_answer"):
                 details_payload["reference_answer"] = first_res["reference_answer"]
 
+            pending_judgement_qids = [
+                qid for qid, q_res in per_question_results.items()
+                if isinstance(q_res, dict) and q_res.get("requires_user_judgement") is True
+            ]
+            if pending_judgement_qids and not top_override_accept and not top_override_reject:
+                details_payload["requires_user_judgement"] = True
+                details_payload["pending_user_judgement"] = True
+                details_payload["pending_judgement_question_ids"] = pending_judgement_qids
+
             return EvaluationResult(
                 success=all_correct,
                 message=message,
@@ -5989,24 +6089,12 @@ class TaskEvaluatorService:
 
         eval_res = self._evaluate_single_open_answer_text(user_input.get("answer", ""), spec)
 
-        # Самооценка при частичном совпадении в одиночном open_answer (при наличии эталона):
-        # даём пользователю подтвердить, совпадает ли его формулировка с эталоном по смыслу.
-        has_partial_match = (
-            not eval_res.get("success")
-            and len(eval_res.get("found_keywords") or []) > 0
-            and bool(str(eval_res.get("reference_answer") or "").strip())
-            and not bool(user_input.get("override_typo"))
-            and not bool(user_input.get("single_retry_copy"))
+        # Самооценка при сверке с эталоном (частичное совпадение или сопоставимая длина, с фильтром от мусора)
+        self._attach_open_answer_self_judgement(
+            eval_res,
+            user_input.get("answer", ""),
+            already_decided=bool(user_input.get("override_typo") or user_input.get("single_retry_copy")),
         )
-        if has_partial_match:
-            eval_res["requires_user_judgement"] = True
-            eval_res["pending_user_judgement"] = True
-            eval_res["manual_open_answer_judgement"] = {
-                "found_count": len(eval_res.get("found_keywords") or []),
-                "total_keywords": int(eval_res.get("total_keywords") or 0),
-                "missing_keywords": list(eval_res.get("missing_keywords") or []),
-                "reference_answer": str(eval_res.get("reference_answer") or "").strip(),
-            }
 
         return EvaluationResult(
             success=eval_res["success"],

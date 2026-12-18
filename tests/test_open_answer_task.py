@@ -193,6 +193,97 @@ def test_sequence_matters_supports_inflected_words():
     assert res.success is True
 
 
+def test_open_answer_length_heuristic_and_garbage_filter():
+    """Близкий по длине синоним без совпадения ключей предлагает самооценку; мусор и обрубки — нет."""
+    desktop_app_dir = os.path.join(project_root, 'desktop-app')
+    if desktop_app_dir not in sys.path:
+        sys.path.insert(0, desktop_app_dir)
+    from services.task_evaluator_service import TaskEvaluatorService
+
+    ev = TaskEvaluatorService()
+    ak = {
+        'keywords': ['просветлённое', 'многокистозное'],
+        'reference_answer': 'Крупное просветлённое многокистозное образование',
+    }
+
+    # Синоним сопоставимой длины (0 совпавших ключей) -> предлагаем самооценку
+    res_syn = ev.evaluate_open_answer_task({'answer': 'Крупное поликистозное образование'}, ak)
+    assert res_syn.success is False
+    assert res_syn.details.get('requires_user_judgement') is True
+
+    # Мусор / отказ / слишком короткий ответ -> без самооценки
+    for garbage in ('не знаю', 'хз', 'аааааааааа', 'да', 'газ', ''):
+        res_bad = ev.evaluate_open_answer_task({'answer': garbage}, ak)
+        assert res_bad.success is False
+        assert not res_bad.details.get('requires_user_judgement'), f'Expected no judgement for {garbage!r}'
+
+
+def test_sequential_step_and_multi_question_overrides():
+    """Пошаговая проверка возвращает requires_user_judgement, а question_overrides учитываются в батче."""
+    desktop_app_dir = os.path.join(project_root, 'desktop-app')
+    if desktop_app_dir not in sys.path:
+        sys.path.insert(0, desktop_app_dir)
+    from services.task_evaluator_service import TaskEvaluatorService
+
+    ev = TaskEvaluatorService()
+    ak = {
+        'display_mode': 'sequential',
+        'questions': [
+            {
+                'id': 'q_1',
+                'question': 'Опишите образование',
+                'keywords': ['просветлённое', 'многокистозное'],
+                'reference_answer': 'Крупное просветлённое многокистозное образование',
+            },
+            {
+                'id': 'q_2',
+                'question': 'Признак в животе',
+                'keywords': ['нормальное', 'газонаполнение'],
+                'reference_answer': 'Нормальное газонаполнение кишечника в животе.',
+            },
+        ],
+    }
+
+    # 1) Пошаговая проверка шага 1
+    step_res = ev.evaluate_open_answer_task(
+        {'question_id': 'q_1', 'question_index': 0, 'answer': 'Крупное поликистозное образование'},
+        ak,
+    )
+    assert step_res.success is False
+    assert step_res.details.get('requires_user_judgement') is True
+
+    # 2) Финальный батч с question_overrides: q_1 принят пользователем, q_2 отклонён
+    batch_res = ev.evaluate_open_answer_task(
+        {
+            'answers': {
+                'q_1': 'Крупное поликистозное образование',
+                'q_2': 'Нормальное количество газа в брюшной полости',
+            },
+            'question_overrides': {'q_1': 'accept', 'q_2': 'reject'},
+        },
+        ak,
+    )
+    assert batch_res.success is False
+    assert batch_res.details['questions']['q_1']['success'] is True
+    assert batch_res.details['questions']['q_2']['success'] is False
+    assert batch_res.details['failed_question_ids'] == ['q_2']
+    assert not batch_res.details.get('requires_user_judgement')
+
+    # 3) Если оба приняты пользователем -> всё задание успешно
+    batch_ok = ev.evaluate_open_answer_task(
+        {
+            'answers': {
+                'q_1': 'Крупное поликистозное образование',
+                'q_2': 'Нормальное количество газа в брюшной полости',
+            },
+            'question_overrides': {'q_1': 'accept', 'q_2': 'accept'},
+        },
+        ak,
+    )
+    assert batch_ok.success is True
+    assert batch_ok.details['failed_subtests'] == []
+
+
 def run_all_tests():
     """Запускает все тесты"""
     print("\n" + "="*60)
