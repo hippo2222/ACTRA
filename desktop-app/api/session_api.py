@@ -92,6 +92,7 @@ class SessionAPI:
         self._statistics_service = statistics_service
         self._default_user_id = str(default_user_id or "").strip() or "default_user"
         self._scattered_group_pure_test_cache: Dict[str, Optional[bool]] = {}
+        self._task_title_cache: Dict[str, str] = {}
         self._controller_context: contextvars.ContextVar[ComplexSessionController] = contextvars.ContextVar(
             "session_api_controller",
             default=session_controller,
@@ -3050,8 +3051,35 @@ class SessionAPI:
                 verdicts.append("ok" if bool(getattr(matched_result, "success", False)) else "fail")
         return verdicts
 
+    def _resolve_task_title(self, task_ref: str) -> str:
+        """Resolve and cache human-readable task title by task_ref without repeated storage reads."""
+        ref = str(task_ref or "").strip()
+        if not ref:
+            return ""
+        cache = getattr(self, "_task_title_cache", None)
+        if isinstance(cache, dict) and ref in cache:
+            return cache[ref]
+        title = ""
+        parts = ref.split("/")
+        if len(parts) >= 3 and getattr(self, "_storage_service", None) is not None:
+            try:
+                loaded = self._storage_service.load_task(parts[0], parts[1], parts[-1])
+                if isinstance(loaded, dict):
+                    td = loaded.get("task_data") if isinstance(loaded.get("task_data"), dict) else {}
+                    title = str(td.get("name") or td.get("title") or loaded.get("name") or loaded.get("title") or "").strip()
+            except Exception:
+                title = ""
+        if isinstance(cache, dict) and title:
+            cache[ref] = title
+        return title
+
     @classmethod
-    def _build_queue_history_meta(cls, session: Any, index_in_queue: Any) -> List[Dict[str, Any]]:
+    def _build_queue_history_meta(
+        cls,
+        session: Any,
+        index_in_queue: Any,
+        title_resolver: Optional[Any] = None,
+    ) -> List[Dict[str, Any]]:
         """Build read-only metadata for passed queue slots. Only green ('ok') slots are reviewable."""
         pairs = cls._map_completed_results_to_slots(session, index_in_queue)
         items: List[Dict[str, Any]] = []
@@ -3063,6 +3091,10 @@ class SessionAPI:
                 res_details = getattr(matched_result, "details", None)
                 if not title and isinstance(res_details, dict):
                     title = str(res_details.get("task_name") or "").strip()
+            if not title and callable(title_resolver):
+                ref = str(getattr(slot, "task_ref", "") or "").strip()
+                if ref:
+                    title = str(title_resolver(ref) or "").strip()
             items.append({
                 "index": idx,
                 "verdict": verdict,
@@ -3073,8 +3105,11 @@ class SessionAPI:
 
     @staticmethod
     def _extract_history_user_input(task_type: str, eval_result: Dict[str, Any]) -> Dict[str, Any]:
-        """Reconstruct best-effort user_input payload from serialized evaluation details for post-refresh review."""
+        """Reconstruct user_input payload for history review; prefers exact UI snapshot captured at submit."""
         details = eval_result.get("details") if isinstance(eval_result.get("details"), dict) else {}
+        stored_ui_input = details.get("_history_user_input")
+        if isinstance(stored_ui_input, dict) and stored_ui_input:
+            return copy.deepcopy(stored_ui_input)
         t_type = str(task_type or "").strip().lower()
         if t_type == "open_answer":
             if str(details.get("mode") or "").strip().lower() == "flashcard":
@@ -3110,6 +3145,14 @@ class SessionAPI:
                         answers_map[qid] = entry.get("selected_indices")
                     elif entry.get("user_answer") is not None:
                         answers_map[qid] = entry.get("user_answer")
+            elif isinstance(source, dict):
+                for qid, entry in source.items():
+                    if not isinstance(entry, dict):
+                        continue
+                    if entry.get("selected_indices") is not None:
+                        answers_map[str(qid)] = entry.get("selected_indices")
+                    elif entry.get("user_answer") is not None:
+                        answers_map[str(qid)] = entry.get("user_answer")
             return {"answers": answers_map} if answers_map else {}
         if t_type == "click":
             clicks = details.get("user_clicks")
@@ -3117,18 +3160,71 @@ class SessionAPI:
                 clicks = details.get("clicks")
             return {"clicks": clicks if isinstance(clicks, list) else []}
         if t_type == "sequence_assembly":
-            if isinstance(details.get("user_sequence"), list):
-                return {"sequence": details["user_sequence"]}
-            if isinstance(details.get("user_levels"), dict):
+            if isinstance(details.get("user_levels"), list):
                 return {"levels": details["user_levels"]}
+            if isinstance(details.get("user_sequence"), list):
+                return {"levels": [details["user_sequence"]]}
             return {}
         if t_type == "image_labeling":
-            if isinstance(details.get("user_labels"), dict):
-                return {"labels": details["user_labels"]}
-            if isinstance(details.get("user_assignments"), dict):
-                return {"assignments": details["user_assignments"]}
+            answers_obj = details.get("user_answers") or details.get("user_labels") or details.get("user_assignments")
+            if isinstance(answers_obj, dict):
+                return {"answers": answers_obj}
             return {}
         return {}
+
+    @staticmethod
+    def _apply_saved_test_shuffle_to_task_data(
+        session: Any,
+        task_ref: str,
+        task_data: Dict[str, Any],
+    ) -> bool:
+        """Apply an already-saved test_shuffle permutation to task_data copy (read-only, never creates a new shuffle)."""
+        if not isinstance(task_data, dict):
+            return False
+        t_type = str(task_data.get("type") or task_data.get("task_type") or "").strip().lower()
+        if t_type != "test":
+            return False
+        test_shuffle = getattr(session, "test_shuffle", None)
+        iteration = getattr(session, "iteration", None)
+        if not isinstance(test_shuffle, dict) or iteration is None:
+            return False
+        entry = test_shuffle.get(f"{task_ref}@{iteration}")
+        if not isinstance(entry, dict):
+            return False
+        content = task_data.get("content") if isinstance(task_data.get("content"), dict) else {}
+        questions = content.get("questions") if isinstance(content.get("questions"), list) else task_data.get("questions")
+        if not isinstance(questions, list) or not questions:
+            return False
+
+        question_order = entry.get("question_order") or list(range(len(questions)))
+        answer_order_by_question = entry.get("answer_order_by_question") or {}
+        shuffled_questions = []
+        for orig_index in question_order:
+            if not (0 <= orig_index < len(questions)):
+                continue
+            q_src = questions[orig_index]
+            if not isinstance(q_src, dict):
+                continue
+            q = copy.deepcopy(q_src)
+            q["_orig_question_index"] = orig_index
+            if q.get("id") is None:
+                q["id"] = str(orig_index)
+            answers = q.get("answers") or []
+            if isinstance(answers, list) and answers:
+                a_order = answer_order_by_question.get(str(orig_index))
+                if isinstance(a_order, list) and a_order:
+                    new_answers = [answers[a_idx] for a_idx in a_order if 0 <= a_idx < len(answers)]
+                    if new_answers:
+                        q["answers"] = new_answers
+            shuffled_questions.append(q)
+
+        if not shuffled_questions:
+            return False
+        content["questions"] = shuffled_questions
+        task_data["content"] = content
+        if isinstance(task_data.get("questions"), list):
+            task_data["questions"] = shuffled_questions
+        return True
 
     def get_history_task(
         self,
@@ -3189,7 +3285,12 @@ class SessionAPI:
                 )
 
         task_dir = task_data_full.get("task_dir")
+        applied_test_shuffle = False
         if isinstance(task_data, dict):
+            try:
+                applied_test_shuffle = self._apply_saved_test_shuffle_to_task_data(session, task_ref, task_data)
+            except Exception:
+                logger.exception("[SessionAPI.get_history_task] Failed to apply saved test shuffle for %s", task_ref)
             try:
                 self._enrich_task_data_for_web(task_data, task_dir)
             except Exception:
@@ -3201,12 +3302,14 @@ class SessionAPI:
             task_ref=task_ref,
         )
         try:
+            shuffled_task_obj = dict(task_data_full)
+            shuffled_task_obj["task_data"] = task_data
             self._attach_test_per_question_ui_from_shuffle(
                 session=session,
                 current_task_ref=task_ref,
-                task_obj=task_data_full,
+                task_obj=shuffled_task_obj,
                 result=eval_result,
-                questions_already_shuffled=True,
+                questions_already_shuffled=applied_test_shuffle,
             )
         except Exception:
             logger.exception("[SessionAPI.get_history_task] Failed to attach test UI shuffle for %s", task_ref)
@@ -3237,6 +3340,13 @@ class SessionAPI:
                     "is_retry": bool(getattr(slot, "is_retry", False)),
                     "is_warmup": bool(getattr(slot, "is_warmup", False)),
                     "is_history_review": True,
+                    "session_mode": str(getattr(session, "session_mode", "legacy") or "legacy").strip().lower(),
+                    "target_stage": getattr(session, "target_stage", None),
+                    "sprint": {
+                        "index": int(getattr(session, "sprint_index", 1) or 1),
+                        "total": int(getattr(session, "sprint_total", 1) or 1),
+                        "warmup_count": int(getattr(session, "warmup_count", 0) or 0),
+                    },
                     "queue": {
                         "index": queue_index,
                         "total": len(queue),
@@ -4405,7 +4515,11 @@ class SessionAPI:
                 "index": index_in_queue,
                 "total": total_in_queue,
                 "verdicts": self._build_queue_verdicts(session, index_in_queue),
-                "history_meta": self._build_queue_history_meta(session, index_in_queue),
+                "history_meta": self._build_queue_history_meta(
+                    session,
+                    index_in_queue,
+                    title_resolver=self._resolve_task_title,
+                ),
             },
             "order_meta": order_meta,
             "available_levels": available_levels,
@@ -5214,6 +5328,9 @@ class SessionAPI:
                 logger.warning("[SessionAPI.submit_answer] task_id mismatch: api=%s, current=%s — rejecting", task_id, current_task_id)
                 return {"error": "task_id_mismatch", "expected": current_task_id, "received": task_id}
 
+        # Preserve exact UI-space user_input (before shuffle normalization) for post-F5 history review
+        submitted_ui_input = copy.deepcopy(user_input) if isinstance(user_input, dict) else None
+
         # For shuffled test tasks in web mode, convert selected option indices
         # back to original (pre-shuffle) indices expected by evaluator.
         try:
@@ -5236,6 +5353,22 @@ class SessionAPI:
         if result is None:
             logger.warning("[SessionAPI.submit_answer] controller.submit_answer() returned None")
             return None
+
+        # Attach exact UI-space user_input to the stored SessionTaskResult for lossless post-F5 history review
+        try:
+            if submitted_ui_input and session is not None:
+                completed_list = getattr(session, "completed_tasks", None) or []
+                if completed_list:
+                    latest_completed = completed_list[-1]
+                    if getattr(latest_completed, "task_ref", None) == current_task_ref:
+                        if not isinstance(getattr(latest_completed, "details", None), dict):
+                            latest_completed.details = {}
+                        latest_completed.details["_history_user_input"] = submitted_ui_input
+                        repo = getattr(self._session_manager, "session_repository", None)
+                        if repo is not None and hasattr(repo, "save_session") and getattr(session, "user_id", None):
+                            repo.save_session(session, session.user_id)
+        except Exception:
+            logger.exception("[SessionAPI.submit_answer] Failed to persist _history_user_input for %s", current_task_ref)
         
         logger.info("[SessionAPI.submit_answer] controller.submit_answer() returned: success=%s, score=%s", 
                    getattr(result, "success", None), 

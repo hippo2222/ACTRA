@@ -1166,6 +1166,140 @@
           flex-direction: column;
           gap: 12px;
         }
+        .oa-fc-back.hidden,
+        .oa-fc-reveal-wrap.hidden {
+          display: none !important;
+        }
+        .oa-fc-case-card {
+          border-radius: 14px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-1, #ffffff);
+          padding: 14px 16px;
+        }
+        .dark .oa-fc-case-card {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+        }
+        .oa-fc-case-body {
+          font-size: 15px;
+          line-height: 1.6;
+          font-weight: 400;
+          color: var(--color-text-main, #0f172a);
+          white-space: pre-wrap;
+        }
+        .dark .oa-fc-case-body {
+          color: var(--color-text-on-dark, #f1f5f9);
+        }
+        .oa-fc-progress-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          border-radius: 12px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-2, #f1f5f9);
+          padding: 8px 14px;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--color-text-secondary, #475569);
+        }
+        .dark .oa-fc-progress-bar {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+          color: var(--color-text-muted, #94a3b8);
+        }
+        .oa-fc-prior-step {
+          border-radius: 12px;
+          border: 1px solid color-mix(in srgb, var(--color-success, #10b981) 30%, var(--color-border-subtle, #e2e8f0));
+          background-color: color-mix(in srgb, var(--color-success-light, #dcfce7) 40%, var(--color-surface-1, #ffffff));
+          padding: 12px 16px;
+          font-size: 14px;
+          color: var(--color-text-main, #0f172a);
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .dark .oa-fc-prior-step {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 14%, var(--color-surface-2, #1e293b));
+          border-color: color-mix(in srgb, var(--color-success, #10b981) 35%, var(--color-border-strong, #334155));
+          color: var(--color-text-on-dark, #f1f5f9);
+        }
+        .oa-fc-prior-ans {
+          font-size: 14px;
+          line-height: 1.5;
+          color: #065f46;
+          white-space: pre-wrap;
+        }
+        .dark .oa-fc-prior-ans {
+          color: #6ee7b7;
+        }
+        .oa-fc-past-step {
+          border-radius: 12px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-1, #ffffff);
+          padding: 12px 16px;
+          font-size: 14px;
+          color: var(--color-text-main, #0f172a);
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .dark .oa-fc-past-step {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+          color: var(--color-text-on-dark, #f1f5f9);
+        }
+        .oa-fc-badge-know {
+          flex-shrink: 0;
+          border-radius: 999px;
+          padding: 2px 10px;
+          font-size: 12px;
+          font-weight: 600;
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 16%, var(--color-surface-1, #ffffff));
+          color: #065f46;
+        }
+        .dark .oa-fc-badge-know {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 24%, var(--color-surface-2, #1e293b));
+          color: #6ee7b7;
+        }
+        .oa-fc-badge-forgot {
+          flex-shrink: 0;
+          border-radius: 999px;
+          padding: 2px 10px;
+          font-size: 12px;
+          font-weight: 600;
+          background-color: color-mix(in srgb, var(--color-error, #dc2626) 14%, var(--color-surface-1, #ffffff));
+          color: #991b1b;
+        }
+        .dark .oa-fc-badge-forgot {
+          background-color: color-mix(in srgb, var(--color-error, #dc2626) 24%, var(--color-surface-2, #1e293b));
+          color: #fda4af;
+        }
+        .oa-fc-ref-heading {
+          font-size: 12px;
+          font-weight: 800;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: #065f46;
+        }
+        .dark .oa-fc-ref-heading {
+          color: #6ee7b7;
+        }
+        .oa-fc-exp-box {
+          border-radius: 8px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-1, #ffffff);
+          padding: 8px 12px;
+          font-size: 12px;
+          line-height: 1.5;
+          color: var(--color-text-secondary, #475569);
+          white-space: pre-wrap;
+        }
+        .dark .oa-fc-exp-box {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+          color: var(--color-text-muted, #94a3b8);
+        }
         .oa-fc-back {
           padding: 16px 20px 18px;
           border-top: 1px solid color-mix(in srgb, var(--color-success, #10b981) 30%, var(--color-border-subtle, #e2e8f0) 70%);
@@ -1243,7 +1377,141 @@
           to { opacity: 1; transform: translateY(0); }
         }
         @media (prefers-reduced-motion: reduce) {
-          .oa-fc-back { animation: none; }
+          .oa-fc-back.hidden,
+        .oa-fc-reveal-wrap.hidden {
+          display: none !important;
+        }
+        .oa-fc-case-card {
+          border-radius: 14px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-1, #ffffff);
+          padding: 14px 16px;
+        }
+        .dark .oa-fc-case-card {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+        }
+        .oa-fc-case-body {
+          font-size: 15px;
+          line-height: 1.6;
+          font-weight: 400;
+          color: var(--color-text-main, #0f172a);
+          white-space: pre-wrap;
+        }
+        .dark .oa-fc-case-body {
+          color: var(--color-text-on-dark, #f1f5f9);
+        }
+        .oa-fc-progress-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          border-radius: 12px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-2, #f1f5f9);
+          padding: 8px 14px;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--color-text-secondary, #475569);
+        }
+        .dark .oa-fc-progress-bar {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+          color: var(--color-text-muted, #94a3b8);
+        }
+        .oa-fc-prior-step {
+          border-radius: 12px;
+          border: 1px solid color-mix(in srgb, var(--color-success, #10b981) 30%, var(--color-border-subtle, #e2e8f0));
+          background-color: color-mix(in srgb, var(--color-success-light, #dcfce7) 40%, var(--color-surface-1, #ffffff));
+          padding: 12px 16px;
+          font-size: 14px;
+          color: var(--color-text-main, #0f172a);
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .dark .oa-fc-prior-step {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 14%, var(--color-surface-2, #1e293b));
+          border-color: color-mix(in srgb, var(--color-success, #10b981) 35%, var(--color-border-strong, #334155));
+          color: var(--color-text-on-dark, #f1f5f9);
+        }
+        .oa-fc-prior-ans {
+          font-size: 14px;
+          line-height: 1.5;
+          color: #065f46;
+          white-space: pre-wrap;
+        }
+        .dark .oa-fc-prior-ans {
+          color: #6ee7b7;
+        }
+        .oa-fc-past-step {
+          border-radius: 12px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-1, #ffffff);
+          padding: 12px 16px;
+          font-size: 14px;
+          color: var(--color-text-main, #0f172a);
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .dark .oa-fc-past-step {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+          color: var(--color-text-on-dark, #f1f5f9);
+        }
+        .oa-fc-badge-know {
+          flex-shrink: 0;
+          border-radius: 999px;
+          padding: 2px 10px;
+          font-size: 12px;
+          font-weight: 600;
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 16%, var(--color-surface-1, #ffffff));
+          color: #065f46;
+        }
+        .dark .oa-fc-badge-know {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 24%, var(--color-surface-2, #1e293b));
+          color: #6ee7b7;
+        }
+        .oa-fc-badge-forgot {
+          flex-shrink: 0;
+          border-radius: 999px;
+          padding: 2px 10px;
+          font-size: 12px;
+          font-weight: 600;
+          background-color: color-mix(in srgb, var(--color-error, #dc2626) 14%, var(--color-surface-1, #ffffff));
+          color: #991b1b;
+        }
+        .dark .oa-fc-badge-forgot {
+          background-color: color-mix(in srgb, var(--color-error, #dc2626) 24%, var(--color-surface-2, #1e293b));
+          color: #fda4af;
+        }
+        .oa-fc-ref-heading {
+          font-size: 12px;
+          font-weight: 800;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: #065f46;
+        }
+        .dark .oa-fc-ref-heading {
+          color: #6ee7b7;
+        }
+        .oa-fc-exp-box {
+          border-radius: 8px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-1, #ffffff);
+          padding: 8px 12px;
+          font-size: 12px;
+          line-height: 1.5;
+          color: var(--color-text-secondary, #475569);
+          white-space: pre-wrap;
+        }
+        .dark .oa-fc-exp-box {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+          color: var(--color-text-muted, #94a3b8);
+        }
+        .oa-fc-back { animation: none; }
         }
       `;
       document.head.appendChild(style);
@@ -1376,6 +1644,21 @@
       const fcOuter = _createEl("div", "w-full space-y-3", "");
       fcOuter.setAttribute("data-openanswerui", "flashcard-mode");
 
+      // Persistent clinical / task context block (visible on all steps with readable body typography)
+      if (content.case_text && String(content.case_text).trim()) {
+        const fcCaseCard = _createEl("div", "oa-case-prompt oa-fc-case-card oa-card-entry", "");
+        fcCaseCard.setAttribute("data-openanswerui", "case-context");
+        const fcCaseLabel = _createEl(
+          "div",
+          "mb-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary",
+          wt("openanswerui.case_text_label", "Описание случая")
+        );
+        const fcCaseBody = _createEl("div", "oa-fc-case-body", _safeText(content.case_text));
+        fcCaseCard.appendChild(fcCaseLabel);
+        fcCaseCard.appendChild(fcCaseBody);
+        fcOuter.appendChild(fcCaseCard);
+      }
+
       // Separated static image on top (never flips or disappears on reveal)
       if (imgUrl) {
         const staticMediaWrap = _createEl("div", "w-full", "");
@@ -1387,6 +1670,7 @@
       }
 
       const fcMount = _createEl("div", "w-full space-y-2.5", "");
+      fcMount.setAttribute("data-openanswerui", "flashcard-mount");
       fcOuter.appendChild(fcMount);
 
       function triggerFlashcardSubmit() {
@@ -1421,11 +1705,7 @@
 
         if (hasMultipleQuestions) {
           const totalDisplay = Number(state.originalTotalSteps || (allPriorContext.length + totalActive));
-          const progressBar = _createEl(
-            "div",
-            "flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-2 px-3.5 py-2 text-xs font-semibold text-text-secondary",
-            ""
-          );
+          const progressBar = _createEl("div", "oa-fc-progress-bar", "");
           progressBar.appendChild(
             _createEl(
               "span",
@@ -1440,35 +1720,57 @@
           );
           fcMount.appendChild(progressBar);
 
-          // Prior mastered retry context + completed steps in this attempt
+          // Prior mastered retry context + completed steps in this attempt (keep both question and reference visible)
+          const formatPriorQuestionLine = (stepNum, rawQ) => {
+            const cleanQ = _safeText(rawQ).replace(/^\s*\d+\s*[\.\)]\s*/, "").trim();
+            return `${wt("openanswerui.step_label", "Шаг")} ${stepNum}${cleanQ ? `: ${cleanQ}` : ""}`;
+          };
           visiblePrior.forEach((ctx) => {
-            const ctxRow = _createEl(
+            const ctxRow = _createEl("div", "oa-fc-prior-step", "");
+            ctxRow.setAttribute("data-openanswerui", "flashcard-prior-step");
+            const ctxQ = _createEl(
               "div",
-              "rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2 text-xs text-text-main dark:text-text-on-dark",
-              ""
+              "font-semibold leading-snug",
+              formatPriorQuestionLine(ctx.step_number, ctx.question)
             );
-            ctxRow.appendChild(
-              _createEl("strong", "font-semibold", `${wt("openanswerui.step_label", "Шаг")} ${ctx.step_number}: `)
-            );
-            ctxRow.appendChild(document.createTextNode(_safeText(ctx.reference_answer || ctx.question)));
+            ctxRow.appendChild(ctxQ);
+            if (ctx.reference_answer) {
+              ctxRow.appendChild(_createEl("div", "oa-fc-prior-ans", _safeText(ctx.reference_answer)));
+            }
             fcMount.appendChild(ctxRow);
           });
 
           for (let i = 0; i < currentIdx; i += 1) {
             const pastQ = fcQuestions[i];
             const pastRating = state.flashcardRatings[pastQ.id];
-            const pastRow = _createEl(
-              "div",
-              "rounded-xl border border-border-subtle bg-surface-2 px-3.5 py-2 text-xs text-text-main dark:text-text-on-dark",
-              ""
-            );
-            const pastLabel = pastRating === "know"
+            const pastIsKnow = pastRating === "know";
+            const pastRow = _createEl("div", "oa-fc-past-step", "");
+            pastRow.setAttribute("data-openanswerui", "flashcard-past-step");
+            const pastLabel = pastIsKnow
               ? wt("openanswerui.fc_know", "Помню")
               : wt("openanswerui.fc_forgot", "Не помню");
-            pastRow.appendChild(
-              _createEl("strong", "font-semibold", `${wt("openanswerui.step_label", "Шаг")} ${pastQ.original_step_number || i + 1} (${pastLabel}): `)
+            const pastHead = _createEl("div", "flex items-start justify-between gap-2", "");
+            const pastQEl = _createEl(
+              "div",
+              "font-semibold leading-snug",
+              formatPriorQuestionLine(pastQ.original_step_number || i + 1, pastQ.question)
             );
-            pastRow.appendChild(document.createTextNode(pastQ.reference_answer || pastQ.question));
+            const pastBadge = _createEl(
+              "span",
+              pastIsKnow ? "oa-fc-badge-know" : "oa-fc-badge-forgot",
+              pastLabel
+            );
+            pastHead.appendChild(pastQEl);
+            pastHead.appendChild(pastBadge);
+            pastRow.appendChild(pastHead);
+            if (pastQ.reference_answer) {
+              const pastAns = _createEl(
+                "div",
+                "text-sm leading-relaxed text-text-secondary whitespace-pre-wrap",
+                _safeText(pastQ.reference_answer)
+              );
+              pastRow.appendChild(pastAns);
+            }
             fcMount.appendChild(pastRow);
           }
         }
@@ -1477,20 +1779,15 @@
         fcCard.setAttribute("data-openanswerui", "flashcard-card");
 
         const front = _createEl("div", "oa-fc-front", "");
-        if (content.case_text && currentIdx === 0) {
-          front.appendChild(
-            _createEl("div", "text-xs font-medium text-text-secondary whitespace-pre-wrap", _safeText(content.case_text))
-          );
-        }
         front.appendChild(
-          _createEl("div", "text-base font-bold leading-snug text-text-main dark:text-text-on-dark whitespace-pre-wrap", currentQ.question)
+          _createEl("div", "text-base font-semibold leading-snug text-text-main whitespace-pre-wrap", currentQ.question)
         );
         if (currentQ.hint) {
           const hintEl = _createEl("div", "text-xs text-text-secondary italic", currentQ.hint);
           front.appendChild(hintEl);
         }
 
-        const revealWrap = _createEl("div", "pt-1", "");
+        const revealWrap = _createEl("div", "oa-fc-reveal-wrap pt-1", "");
         const revealBtn = _createEl("button", "oa-fc-reveal-btn", "");
         revealBtn.type = "button";
         revealBtn.setAttribute("data-openanswerui", "flashcard-reveal");
@@ -1504,20 +1801,16 @@
         back.appendChild(
           _createEl(
             "div",
-            "text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300",
+            "oa-fc-ref-heading",
             wt("openanswerui.reference_revealed", "Эталонный ответ:").replace(/:\s*$/, "")
           )
         );
         back.appendChild(
-          _createEl("div", "text-sm leading-relaxed text-text-main dark:text-text-on-dark whitespace-pre-wrap", currentQ.reference_answer)
+          _createEl("div", "text-sm leading-relaxed text-text-main whitespace-pre-wrap", currentQ.reference_answer)
         );
         if (currentQ.explanation) {
-          const expDiv = _createEl(
-            "div",
-            "rounded-lg border border-border-subtle bg-surface-1/80 dark:bg-surface-2/80 px-3 py-2 text-xs text-text-secondary whitespace-pre-wrap",
-            ""
-          );
-          expDiv.appendChild(_createEl("strong", "font-semibold text-text-main dark:text-text-on-dark", `${wt("openanswerui.explanation_title", "Пояснение")}: `));
+          const expDiv = _createEl("div", "oa-fc-exp-box", "");
+          expDiv.appendChild(_createEl("strong", "font-semibold text-text-main", `${wt("openanswerui.explanation_title", "Пояснение")}: `));
           expDiv.appendChild(document.createTextNode(currentQ.explanation));
           back.appendChild(expDiv);
         }
@@ -1575,6 +1868,7 @@
       renderFlashcardStep();
       root.appendChild(fcOuter);
       container.appendChild(root);
+      state.root = root;
       return;
     }
 
@@ -2979,6 +3273,67 @@
     if (state.isFlashcardMode) {
       _setInputLocked(true);
       state.flashcardRevealed = true;
+      const fcDetails = result && result.details && typeof result.details === "object" ? result.details : {};
+      const fcQuestionsMap = fcDetails.questions && typeof fcDetails.questions === "object" ? fcDetails.questions : {};
+
+      // For multi-question L1 flashcards (e.g. history review), render ALL steps revealed read-only
+      if (state.isMultiQuestion && Array.isArray(state.questions) && state.questions.length > 1 && state.root) {
+        const fcMount = state.root.querySelector('[data-openanswerui="flashcard-mount"]');
+        if (fcMount) {
+          fcMount.innerHTML = "";
+          const formatReviewQ = (stepNum, rawQ) => {
+            const cleanQ = _safeText(rawQ).replace(/^\s*\d+\s*[\.\)]\s*/, "").trim();
+            return `${wt("openanswerui.step_label", "Шаг")} ${stepNum}${cleanQ ? `: ${cleanQ}` : ""}`;
+          };
+          state.questions.forEach((q, idx) => {
+            const qid = String(q.id);
+            const qFb = fcQuestionsMap[qid] || {};
+            const qRating = String(
+              qFb.self_rating ||
+              (state.flashcardRatings && state.flashcardRatings[qid]) ||
+              (qFb.success !== false && result && result.success !== false ? "know" : "forgot")
+            ).toLowerCase();
+            const isKnow = qRating === "know";
+            const reviewCard = _createEl("div", "oa-fc-card", "");
+            reviewCard.setAttribute("data-openanswerui", "flashcard-review-step");
+
+            const frontEl = _createEl("div", "oa-fc-front", "");
+            const headRow = _createEl("div", "flex items-start justify-between gap-2", "");
+            headRow.appendChild(
+              _createEl("div", "text-base font-semibold leading-snug text-text-main whitespace-pre-wrap", formatReviewQ(q.original_step_number || idx + 1, q.question))
+            );
+            headRow.appendChild(
+              _createEl(
+                "span",
+                isKnow ? "oa-fc-badge-know" : "oa-fc-badge-forgot",
+                isKnow ? wt("openanswerui.fc_know", "Помню") : wt("openanswerui.fc_forgot", "Не помню")
+              )
+            );
+            frontEl.appendChild(headRow);
+            reviewCard.appendChild(frontEl);
+
+            const backEl = _createEl("div", "oa-fc-back", "");
+            backEl.setAttribute("data-openanswerui", "flashcard-back");
+            backEl.appendChild(
+              _createEl("div", "oa-fc-ref-heading", wt("openanswerui.reference_revealed", "Эталонный ответ:").replace(/:\s*$/, ""))
+            );
+            backEl.appendChild(
+              _createEl("div", "text-sm leading-relaxed text-text-main whitespace-pre-wrap", _safeText(q.reference_answer || qFb.reference_answer))
+            );
+            if (q.explanation) {
+              const expDiv = _createEl("div", "oa-fc-exp-box", "");
+              expDiv.appendChild(_createEl("strong", "font-semibold text-text-main", `${wt("openanswerui.explanation_title", "Пояснение")}: `));
+              expDiv.appendChild(document.createTextNode(_safeText(q.explanation)));
+              backEl.appendChild(expDiv);
+            }
+            reviewCard.appendChild(backEl);
+            fcMount.appendChild(reviewCard);
+          });
+          _syncCheckButtonState();
+          return;
+        }
+      }
+
       if (state.root && typeof state.root.querySelectorAll === "function") {
         state.root.querySelectorAll('[data-openanswerui="flashcard-back"]').forEach((el) => el.classList.remove("hidden"));
         state.root.querySelectorAll('[data-openanswerui="flashcard-reveal"]').forEach((el) => {
@@ -2986,7 +3341,6 @@
           if (el.parentElement) el.parentElement.classList.add("hidden");
         });
       }
-      const fcDetails = result && result.details && typeof result.details === "object" ? result.details : {};
       const fcRating = String(fcDetails.self_rating || state.flashcardRating || (result && result.success ? "know" : "forgot")).toLowerCase();
       if (state.flashcardForgotBtn) {
         state.flashcardForgotBtn.disabled = true;

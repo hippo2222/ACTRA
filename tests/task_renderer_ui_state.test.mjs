@@ -890,7 +890,7 @@ describe("TaskRenderer UI state", () => {
       expect(difficultyLabel.classList.contains("hidden")).toBe(true);
       expect(difficultyLabel.textContent).toBe("Уровень 1/2");
       expect(stage.classList.contains("max-w-4xl")).toBe(true);
-      expect(toolbar.classList.contains("max-w-4xl")).toBe(true);
+      expect(toolbar.classList.contains("max-w-6xl")).toBe(true);
       expect(actionBar.classList.contains("hidden")).toBe(true);
 
       TaskRenderer.showEvaluationResult({ success: false, message: "Есть ошибка", details: {} });
@@ -909,7 +909,7 @@ describe("TaskRenderer UI state", () => {
       expect(difficultyLabel.classList.contains("hidden")).toBe(false);
       expect(difficultyLabel.textContent).toBe("Уровень 2/3");
       expect(stage.classList.contains("max-w-4xl")).toBe(true);
-      expect(toolbar.classList.contains("max-w-4xl")).toBe(true);
+      expect(toolbar.classList.contains("max-w-6xl")).toBe(true);
 
       TaskRenderer.renderTask({
         task_type: "sequence_assembly",
@@ -926,7 +926,7 @@ describe("TaskRenderer UI state", () => {
       expect(cluster.hasAttribute("data-single-task")).toBe(false);
       expect(difficultyLabel.classList.contains("hidden")).toBe(true);
       expect(stage.classList.contains("max-w-5xl")).toBe(true);
-      expect(toolbar.classList.contains("max-w-5xl")).toBe(true);
+      expect(toolbar.classList.contains("max-w-6xl")).toBe(true);
       expect(actionBar.classList.contains("hidden")).toBe(false);
     } finally {
       delete window.MistakesUI;

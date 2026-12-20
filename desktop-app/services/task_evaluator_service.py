@@ -5986,6 +5986,7 @@ class TaskEvaluatorService:
                         "success": q_know,
                         "mode": "flashcard",
                         "self_rating": "know" if q_know else "forgot",
+                        "user_answer_key": "s1.open_answer_flashcard_know_answer" if q_know else "s1.open_answer_flashcard_forgot_answer",
                         "user_answer": "Самооценка по карточке: Помню" if q_know else "Самооценка по карточке: На закрепление",
                         "reference_answer": q.get("reference_answer") or "",
                     }
@@ -6002,6 +6003,7 @@ class TaskEvaluatorService:
                 return EvaluationResult(
                     success=all_passed,
                     message="Ответ принят" if all_passed else "Отправлено на закрепление",
+                    message_key="open_answer_flashcard_know" if all_passed else "open_answer_flashcard_forgot",
                     score=score_pct,
                     metric="percent",
                     details={
@@ -6024,11 +6026,13 @@ class TaskEvaluatorService:
             return EvaluationResult(
                 success=is_know,
                 message="Ответ принят" if is_know else "Отправлено на закрепление",
+                message_key="open_answer_flashcard_know" if is_know else "open_answer_flashcard_forgot",
                 score=100.0 if is_know else 0.0,
                 metric="percent",
                 details={
                     "mode": "flashcard",
                     "self_rating": "know" if is_know else "forgot",
+                    "user_answer_key": "s1.open_answer_flashcard_know_answer" if is_know else "s1.open_answer_flashcard_forgot_answer",
                     "user_answer": "Самооценка по карточке: Помню" if is_know else "Самооценка по карточке: На закрепление",
                     "reference_answer": ref_ans,
                     "requires_user_judgement": False,

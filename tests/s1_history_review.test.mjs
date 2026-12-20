@@ -110,6 +110,7 @@ describe("S1 history review from progress bar", () => {
     const segs = document.querySelectorAll(".s1-progress-seg");
     expect(segs.length).toBe(5);
     expect(segs[0].getAttribute("data-seg-reviewable")).toBe("true");
+    expect(segs[0].getAttribute("title")).toBe("Зелёное задание");
     expect(segs[1].getAttribute("data-seg-reviewable")).toBe("false");
 
     // Red slot is blocked
@@ -128,7 +129,14 @@ describe("S1 history review from progress bar", () => {
     expect(document.querySelector('.s1-progress-seg[data-seg-index="0"]').getAttribute("data-seg-reviewing")).toBe("true");
     expect(document.getElementById("progress-label").textContent).toContain("3/5");
 
-    // Calling handleNextTask in review mode exits review instead of calling SessionAPI.nextTask
+    // Blue current segment is clickable in review mode and returns to active task
+    const blueSeg = document.querySelector('.s1-progress-seg[data-seg-index="2"]');
+    expect(blueSeg.getAttribute("data-seg-return-current")).toBe("true");
+    blueSeg.click();
+    expect(window.SessionState.historyReviewMode).toBe(false);
+
+    // Re-enter review mode and verify handleNextTask exits review instead of calling SessionAPI.nextTask
+    await window.SessionControls.enterHistoryReview(0);
     await window.SessionControls.handleNextTask();
     expect(window.SessionAPI.nextTask).not.toHaveBeenCalled();
     expect(window.SessionState.historyReviewMode).toBe(false);

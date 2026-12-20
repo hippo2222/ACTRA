@@ -13,6 +13,7 @@
   <link href="/assets/lightB-variables.css" rel="stylesheet" />
   <link href="/assets/lightB-components.css" rel="stylesheet" />
   <link href="/assets/animations.css" rel="stylesheet" />
+  <link href="/assets/global-header.css" rel="stylesheet" />
   <link href="/assets/PageBoot.css" rel="stylesheet" />
   <link href="/assets/onboarding-tour.css?v=statistics-onboarding-1" rel="stylesheet" />
   <link href="/statistics/statistics.css" rel="stylesheet" />
@@ -26,46 +27,14 @@
   </div>
 
   <!-- ── HEADER ──────────────────────────────────────────────── -->
-  <header class="stats-header">
-    <div class="stats-header-inner">
-
-      <div class="stats-header-start">
-        <a href="/main" class="st-icon-btn" title="На главную" aria-label="На главную" data-i18n-title="stats.back_btn" data-i18n-aria="stats.back_btn">
-          <span class="material-symbols-outlined">arrow_back</span>
-        </a>
-        <div class="stats-brand">
-          <span class="brand-logo stats-brand-logo" style="color:var(--color-primary)" aria-hidden="true"></span>
-          <div class="stats-brand-copy">
-            <h1 class="stats-brand-title" data-i18n="stats.brand_title">Статистика</h1>
-            <p class="stats-brand-sub" data-i18n="stats.brand_sub">Ваш прогресс обучения</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="stats-header-end">
-        <button type="button"
-          class="onboarding-help-button onboarding-help-button--icon"
-          data-onboarding-help-button
-          data-onboarding-help-mode="direct"
-          hidden
-          title="Показать обучение"
-          aria-label="Показать обучение"
-          data-i18n-title="stats.help_btn"
-          data-i18n-aria="stats.help_btn">
-          <span class="material-symbols-outlined" aria-hidden="true">help</span>
-        </button>
-        <div class="pill pill--neutral pill--sm" id="streak-badge"></div>
-        <button class="stats-user-chip" onclick="openProfileModal()" aria-label="Открыть профиль" data-i18n-aria="stats.profile_btn_aria">
-          <img src="/api/assets/avatars/1.png" class="stats-avatar" alt="" id="headerAvatar" aria-hidden="true">
-          <span class="stats-username" id="headerUserName" data-i18n="stats.guest_name">Гость</span>
-        </button>
-      </div>
-
-    </div>
-  </header>
+  <div data-global-header data-app-section="statistics"></div>
 
   <!-- ── MAIN SHELL ───────────────────────────────────────────── -->
   <main class="stats-shell stats-page-enter">
+    <div class="stats-page-heading">
+      <h1 class="stats-page-title" data-i18n="stats.brand_title">Статистика</h1>
+      <p class="stats-page-sub" data-i18n="stats.brand_sub">Ваш прогресс обучения</p>
+    </div>
 
     <!-- LEFT COLUMN: metrics + chart -->
     <section class="stats-left-col" aria-label="Метрики и активность" data-i18n-aria="stats.metrics_section_aria">
@@ -319,6 +288,7 @@
   <script src="/assets/PageBoot.js"></script>
   <script src="/assets/i18n.js"></script>
   <script src="/assets/UiPrefs.js"></script>
+  <script src="/assets/GlobalHeader.js"></script>
   <script src="/statistics/statistics.js"></script>
   <script src="../assets/SharedProfileModal.js"></script>
   <script src="../assets/ThemeSwitcherUI.js"></script>

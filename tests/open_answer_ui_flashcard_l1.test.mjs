@@ -85,6 +85,7 @@ describe("OpenAnswerUI L1 Flashcard mode (Variant B-Top)", () => {
         content: {
           interaction_mode: "flashcard",
           display_mode: "sequential",
+          case_text: "Клинический случай: недоношенный на ИВЛ.",
           questions: [
             { id: "q1", question: "Шаг 1?", reference_answer: "Ответ 1" },
             { id: "q2", question: "Шаг 2?", reference_answer: "Ответ 2" },
@@ -94,13 +95,17 @@ describe("OpenAnswerUI L1 Flashcard mode (Variant B-Top)", () => {
     });
 
     expect(container.textContent).toContain("Вопрос 1 из 2");
+    expect(container.querySelector('[data-openanswerui="case-context"]').textContent).toContain("Клинический случай");
     container.querySelector('[data-openanswerui="flashcard-reveal"]').click();
     container.querySelector('[data-openanswerui="flashcard-forgot"]').click();
 
-    // Advances to step 2 without submitting yet
+    // Advances to step 2 without submitting yet; case_text and previous step question+answer stay visible
     expect(submitSpy).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Вопрос 2 из 2");
-    expect(container.textContent).toContain("Ответ 1");
+    expect(container.querySelector('[data-openanswerui="case-context"]').textContent).toContain("Клинический случай");
+    const pastStep = container.querySelector('[data-openanswerui="flashcard-past-step"]');
+    expect(pastStep.textContent).toContain("Шаг 1?");
+    expect(pastStep.textContent).toContain("Ответ 1");
 
     container.querySelector('[data-openanswerui="flashcard-reveal"]').click();
     container.querySelector('[data-openanswerui="flashcard-know"]').click();
@@ -111,5 +116,21 @@ describe("OpenAnswerUI L1 Flashcard mode (Variant B-Top)", () => {
       flashcard_ratings: { q1: "forgot", q2: "know" },
       self_rating: "know",
     });
+
+    // History review of multi-question L1 flashcard reveals ALL steps read-only
+    OpenAnswerUI.applyCheckFeedback({
+      success: true,
+      details: {
+        mode: "flashcard",
+        questions: {
+          q1: { success: true, self_rating: "know", reference_answer: "Ответ 1" },
+          q2: { success: true, self_rating: "know", reference_answer: "Ответ 2" },
+        },
+      },
+    });
+    const reviewSteps = container.querySelectorAll('[data-openanswerui="flashcard-review-step"]');
+    expect(reviewSteps.length).toBe(2);
+    expect(reviewSteps[0].textContent).toContain("Ответ 1");
+    expect(reviewSteps[1].textContent).toContain("Ответ 2");
   });
 });

@@ -1810,6 +1810,7 @@ const StatisticsApp = {
             open_answer: { name: wt('stats.task_type_open_answer', 'Открытый ответ'), color: 'rose', order: 3 },
             sequence: { name: wt('stats.task_type_sequence', 'Последовательность'), color: 'emerald', order: 4 },
             test: { name: wt('stats.task_type_test', 'Тест'), color: 'amber', order: 5 },
+            image_labeling: { name: wt('stats.task_type_image_labeling', 'Подписи на рисунке'), color: 'violet', order: 6 },
             unknown: { name: wt('stats.task_type_unknown', 'Без категории'), color: 'slate', order: 99 }
         };
 
@@ -1915,6 +1916,21 @@ const StatisticsApp = {
         );
     },
 
+    formatAttemptsCount(rawCount) {
+        const n = Math.max(0, Math.floor(Number(rawCount) || 0));
+        const mod10 = n % 10;
+        const mod100 = n % 100;
+        let tpl;
+        if (mod10 === 1 && mod100 !== 11) {
+            tpl = wt('stats.complex_attempts_one', '{n} попытка');
+        } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+            tpl = wt('stats.complex_attempts_few', '{n} попытки');
+        } else {
+            tpl = wt('stats.complex_attempts_many', '{n} попыток');
+        }
+        return tpl.replace('{n}', String(n));
+    },
+
     formatSessionDate(dateStr) {
         if (!dateStr) return '—';
         const date = new Date(dateStr);
@@ -1986,7 +2002,7 @@ const StatisticsApp = {
                     </div>
                       <div class="stats-complex-meta-row mb-2">
                           <span class="text-[10px] text-text-secondary">${safeDateLabel}</span>
-                          <span class="text-[10px] text-text-muted">${wt('stats.complex_attempts', '{n} попыток').replace('{n}', complex.attempts)}</span>
+                          <span class="text-[10px] text-text-muted">${this.formatAttemptsCount(complex.attempts)}</span>
                       </div>
                     <div class="h-1 w-full bg-bg-secondary rounded-full overflow-hidden">
                         <div class="h-full ${barColor} rounded-full" style="width:${rate}%"></div>
@@ -2089,6 +2105,7 @@ const StatisticsApp = {
         };
 
         const types = Object.keys(byCardType)
+            .filter(type => type && type !== 'unknown')
             .sort((a, b) => (typeConfig[a]?.order ?? 50) - (typeConfig[b]?.order ?? 50));
 
         if (types.length === 0) {

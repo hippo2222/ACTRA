@@ -437,12 +437,14 @@
       background-color: var(--color-border-subtle, #e2e8f0);
       transition: background-color 180ms ease, height 180ms ease, box-shadow 180ms ease, transform 160ms ease;
     }
-    .s1-progress-seg[data-seg-reviewable="true"]::before {
+    .s1-progress-seg[data-seg-reviewable="true"]::before,
+    .s1-progress-seg[data-seg-return-current="true"]::before {
       content: "";
       position: absolute;
       inset: -10px 0;
     }
-    .s1-progress-seg[data-seg-reviewable="true"] {
+    .s1-progress-seg[data-seg-reviewable="true"],
+    .s1-progress-seg[data-seg-return-current="true"] {
       cursor: pointer;
     }
     .s1-progress-seg[data-seg-reviewable="true"]:hover,
@@ -451,6 +453,13 @@
       transform: translateY(-0.5px);
       outline: none;
       box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-success, #16a34a) 35%, transparent);
+    }
+    .s1-progress-seg[data-seg-return-current="true"]:hover,
+    .s1-progress-seg[data-seg-return-current="true"]:focus-visible {
+      height: 10px;
+      transform: translateY(-0.5px);
+      outline: none;
+      box-shadow: 0 0 0 2px var(--color-surface-1, #ffffff), 0 0 0 4px var(--color-primary, #4338ca);
     }
     .s1-progress-seg[data-seg-reviewable="false"] {
       cursor: not-allowed;

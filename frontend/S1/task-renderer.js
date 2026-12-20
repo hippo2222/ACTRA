@@ -1079,7 +1079,14 @@
             segContainer._s1HistoryBound = true;
             const handleActivate = (target) => {
                 const segEl = target && typeof target.closest === "function" ? target.closest(".s1-progress-seg") : null;
-                if (!segEl || segEl.getAttribute("data-seg-reviewable") !== "true") return;
+                if (!segEl) return;
+                if (segEl.getAttribute("data-seg-return-current") === "true") {
+                    if (typeof window !== "undefined" && window.SessionControls && typeof window.SessionControls.exitHistoryReview === "function") {
+                        window.SessionControls.exitHistoryReview();
+                    }
+                    return;
+                }
+                if (segEl.getAttribute("data-seg-reviewable") !== "true") return;
                 const slotIdx = Number(segEl.getAttribute("data-seg-index"));
                 if (!Number.isInteger(slotIdx) || slotIdx < 0) return;
                 if (typeof window !== "undefined" && window.SessionControls && typeof window.SessionControls.enterHistoryReview === "function") {
@@ -1090,7 +1097,11 @@
             segContainer.addEventListener("keydown", (ev) => {
                 if (ev.key === "Enter" || ev.key === " ") {
                     const segEl = ev.target && typeof ev.target.closest === "function" ? ev.target.closest(".s1-progress-seg") : null;
-                    if (segEl && segEl.getAttribute("data-seg-reviewable") === "true") {
+                    if (
+                        segEl &&
+                        (segEl.getAttribute("data-seg-reviewable") === "true" ||
+                            segEl.getAttribute("data-seg-return-current") === "true")
+                    ) {
                         ev.preventDefault();
                         handleActivate(segEl);
                     }
@@ -1116,12 +1127,13 @@
             if (i < safeIndex) {
                 stateName = verdictsMap[i] || (isWarmup ? "warmup" : "done");
                 const info = getHistorySlotMeta(i);
+                seg.removeAttribute("data-seg-return-current");
                 if (info.reviewable) {
                     seg.setAttribute("data-seg-reviewable", "true");
                     seg.setAttribute("role", "button");
                     seg.setAttribute("tabindex", "0");
-                    seg.setAttribute("title", `#${i + 1} · ${info.title}`);
-                    seg.setAttribute("aria-label", `#${i + 1} · ${info.title}`);
+                    seg.setAttribute("title", info.title);
+                    seg.setAttribute("aria-label", info.title);
                 } else {
                     seg.setAttribute("data-seg-reviewable", "false");
                     seg.removeAttribute("role");
@@ -1131,6 +1143,7 @@
                 }
             } else {
                 seg.removeAttribute("data-seg-reviewable");
+                seg.removeAttribute("data-seg-return-current");
                 seg.removeAttribute("role");
                 seg.removeAttribute("tabindex");
                 seg.removeAttribute("title");
@@ -1142,6 +1155,16 @@
                         stateName = verdict;
                     } else {
                         stateName = isWarmup ? "warmup" : "current";
+                    }
+                    if (isReviewMode) {
+                        const activeTitle = getHistorySlotMeta(i).title;
+                        const returnLabel = wt("s1.history_return_segment_title", "Вернуться к текущему: {title}")
+                            .replace("{title}", activeTitle);
+                        seg.setAttribute("data-seg-return-current", "true");
+                        seg.setAttribute("role", "button");
+                        seg.setAttribute("tabindex", "0");
+                        seg.setAttribute("title", returnLabel);
+                        seg.setAttribute("aria-label", returnLabel);
                     }
                 }
             }
@@ -2133,7 +2156,8 @@
         }
         stage.className = `${paddingClass} ${widthClass} mx-auto`;
         stage._initialEntered = true;
-        syncShellWidthClass(toolbar, widthClass);
+        // Keep the top session toolbar width stable across task types & history review so progress segments never resize/morph
+        syncShellWidthClass(toolbar, "max-w-6xl");
     }
 
     function renderTask(task) {
@@ -2539,21 +2563,21 @@
             pendingJudgement: false
         });
 
-        // LTM-2B Stage / Part / Memory Warmup header chip
+        // LTM-2B Stage / Part / Memory Warmup header chip (always pinned to active frontier during history review)
         const modeAnchor = document.getElementById("s1-mode-tooltip-anchor");
         const modeChip = document.getElementById("s1-mode-chip");
         const modeIcon = document.getElementById("s1-mode-icon");
         const modeText = document.getElementById("s1-mode-chip-text");
         const modePopover = document.getElementById("s1-mode-popover");
-        const sessionMode = String(task.session_mode || "legacy").toLowerCase();
+        const sessionMode = String(frontierTask.session_mode || "legacy").toLowerCase();
         if (modeAnchor && modeChip && modeIcon && modeText && modePopover) {
             if (sessionMode === "stage" || sessionMode === "review") {
-                const sprint = task.sprint && typeof task.sprint === "object" ? task.sprint : {};
-                const stageNum = Math.max(1, Math.min(3, Number(task.target_stage || task.difficulty || 1)));
+                const sprint = frontierTask.sprint && typeof frontierTask.sprint === "object" ? frontierTask.sprint : {};
+                const stageNum = Math.max(1, Math.min(3, Number(frontierTask.target_stage || frontierTask.difficulty || 1)));
                 const sprintIdx = Math.max(1, Number(sprint.index || 1));
                 const sprintTotal = Math.max(1, Number(sprint.total || 1));
                 const warmupCount = Math.max(0, Number(sprint.warmup_count || 0));
-                const isWarmup = Boolean(task.is_warmup);
+                const isWarmup = Boolean(frontierTask.is_warmup);
 
                 const tierName = stageNum >= 3
                     ? wt('s1.ltm_tier_gold', 'Золото')

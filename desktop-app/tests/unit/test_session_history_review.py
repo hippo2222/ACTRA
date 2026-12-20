@@ -152,3 +152,120 @@ def test_get_history_task_allows_green_blocks_red_and_preserves_session_state():
     future_resp = api.get_history_task("sess_hist_2", 2, user_id="user_1")
     assert future_resp["ok"] is False
     assert future_resp["status_code"] == 404
+
+    # history_meta resolves real titles from storage via title_resolver even when details lacks task_name
+    meta = api._build_queue_history_meta(session, 2, title_resolver=api._resolve_task_title)
+    assert meta[0]["title"] == "Смещение трахеи"
+    assert meta[1]["title"] == "Пневмоторакс"
+
+
+def test_get_history_task_restores_all_five_task_types_and_test_shuffle():
+    session = ComplexSession(
+        id="sess_hist_all5",
+        complex_id="comp_1",
+        user_id="user_1",
+        start_time=datetime.utcnow(),
+        iteration=1,
+        current_task_index=5,
+        queue=[
+            QueuedTask(task_ref="m/t/click1", difficulty=1, is_retry=False),
+            QueuedTask(task_ref="m/t/test1", difficulty=1, is_retry=False),
+            QueuedTask(task_ref="m/t/seq1", difficulty=1, is_retry=False),
+            QueuedTask(task_ref="m/t/img1", difficulty=1, is_retry=False),
+            QueuedTask(task_ref="m/t/oa1", difficulty=1, is_retry=False),
+            QueuedTask(task_ref="m/t/cur", difficulty=1, is_retry=False),
+        ],
+        completed_tasks=[
+            SessionTaskResult(
+                task_ref="m/t/click1",
+                success=True,
+                score=100.0,
+                time_spent=5.0,
+                difficulty=1,
+                iteration_index=1,
+                details={"_history_user_input": {"clicks": [{"x": 120, "y": 240}]}},
+            ),
+            SessionTaskResult(
+                task_ref="m/t/test1",
+                success=True,
+                score=100.0,
+                time_spent=5.0,
+                difficulty=1,
+                iteration_index=1,
+                details={
+                    "_history_user_input": {"answers": {"q1": [0]}},
+                    "per_question": {"q1": {"correct": True, "user_answer": [1], "correct_answer": [1]}},
+                },
+            ),
+            SessionTaskResult(
+                task_ref="m/t/seq1",
+                success=True,
+                score=100.0,
+                time_spent=5.0,
+                difficulty=1,
+                iteration_index=1,
+                details={"user_levels": [["b1", "b2"]]},
+            ),
+            SessionTaskResult(
+                task_ref="m/t/img1",
+                success=True,
+                score=100.0,
+                time_spent=5.0,
+                difficulty=1,
+                iteration_index=1,
+                details={"user_labels": {"z1": "Аорта"}},
+            ),
+            SessionTaskResult(
+                task_ref="m/t/oa1",
+                success=True,
+                score=100.0,
+                time_spent=5.0,
+                difficulty=1,
+                iteration_index=1,
+                details={"mode": "flashcard", "questions": {"q1": {"self_rating": "know"}, "q2": {"self_rating": "know"}}},
+            ),
+        ],
+    )
+    session.test_shuffle = {
+        "m/t/test1@1": {
+            "question_order": [0],
+            "answer_order_by_question": {"0": [1, 0]},
+        }
+    }
+    storage_map = {
+        "m/t/click1": {"task_data": {"type": "click", "name": "Клик 1", "content": {}}, "answer_key": {}},
+        "m/t/test1": {
+            "task_data": {
+                "type": "test",
+                "name": "Тест 1",
+                "content": {
+                    "questions": [
+                        {"id": "q1", "question": "Q?", "answers": [{"text": "Wrong"}, {"text": "Right"}]}
+                    ]
+                },
+            },
+            "answer_key": {},
+        },
+        "m/t/seq1": {"task_data": {"type": "sequence_assembly", "name": "Посл 1", "content": {}}, "answer_key": {}},
+        "m/t/img1": {"task_data": {"type": "image_labeling", "name": "Подписи 1", "content": {}}, "answer_key": {}},
+        "m/t/oa1": {"task_data": {"type": "open_answer", "name": "ОА 1", "content": {}}, "answer_key": {}},
+    }
+    api = _make_api(session, storage_map)
+
+    r_click = api.get_history_task("sess_hist_all5", 0, user_id="user_1")
+    assert r_click["history_item"]["user_answer"] == {"clicks": [{"x": 120, "y": 240}]}
+
+    r_test = api.get_history_task("sess_hist_all5", 1, user_id="user_1")
+    # Saved shuffle [1, 0] MUST be applied to test1 answers so index 0 is "Right"
+    served_answers = r_test["history_item"]["task"]["task_data"]["content"]["questions"][0]["answers"]
+    assert served_answers[0]["text"] == "Right"
+    assert r_test["history_item"]["user_answer"] == {"answers": {"q1": [0]}}
+
+    r_seq = api.get_history_task("sess_hist_all5", 2, user_id="user_1")
+    assert r_seq["history_item"]["user_answer"] == {"levels": [["b1", "b2"]]}
+
+    r_img = api.get_history_task("sess_hist_all5", 3, user_id="user_1")
+    assert r_img["history_item"]["user_answer"] == {"answers": {"z1": "Аорта"}}
+
+    r_oa = api.get_history_task("sess_hist_all5", 4, user_id="user_1")
+    assert r_oa["history_item"]["user_answer"] == {"mode": "flashcard", "flashcard_ratings": {"q1": "know", "q2": "know"}}

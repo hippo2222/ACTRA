@@ -23,6 +23,8 @@
 
     <link href="/assets/animations.css" rel="stylesheet" />
 
+    <link href="/assets/global-header.css" rel="stylesheet" />
+
     <link href="/assets/PageBoot.css" rel="stylesheet" />
 
     <link href="calendar.css?v=calendar-activity-health-4" rel="stylesheet" />
@@ -41,75 +43,15 @@
     <div id="app" class="relative flex min-h-screen flex-col overflow-x-hidden">
 
         <!-- Header -->
-
-        <header class="calendar-header sticky top-0 z-50 border-b border-border-subtle bg-surface-1 backdrop-blur px-6 py-3">
-
-            <div class="flex items-center justify-between">
-
-                <div class="flex items-center gap-3">
-
-                    <a href="/main" class="icon-button-muted" title="На главную" data-i18n-title="calendar.back_home">
-                        <span class="material-symbols-outlined">arrow_back</span>
-                    </a>
-
-                    <div class="flex items-center gap-3">
-
-                        <span class="brand-logo size-8 text-primary" aria-hidden="true"></span>
-
-                        <div class="flex flex-col">
-
-                            <div class="flex items-center gap-2">
-
-                                <h1 class="text-lg font-bold leading-tight tracking-tight text-text-main" data-i18n="calendar.title">Сегодняшний план</h1>
-
-                            </div>
-
-                            <p id="subtitle" class="text-xs text-text-secondary" data-i18n="calendar.subtitle">Оптимальный план обучения, адаптированный под вас</p>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-                <div class="flex items-center gap-3">
-
-                    <button type="button"
-                        class="onboarding-help-button onboarding-help-button--icon"
-                        data-onboarding-help-button
-                        data-onboarding-help-mode="direct"
-                        hidden
-                        title="Показать обучение"
-                        aria-label="Показать обучение"
-                        data-i18n-title="calendar.onboarding_help_title"
-                        data-i18n-aria="calendar.onboarding_help_title">
-                        <span class="material-symbols-outlined" aria-hidden="true">help</span>
-                    </button>
-
-                    <!-- Streak Badge -->
-
-                    <div id="streak-badge"
-                        class="pill-neutral pill-sm">
-
-                    </div>
-
-                    <!-- User Avatar (same as Main page) -->
-
-                    <div class="calendar-header-user" data-profile-menu-anchor aria-haspopup="menu"
-                        aria-expanded="false" onclick="openProfileMenu(event)">
-                        <img src="/api/assets/avatars/1.png" class="w-6 h-6 rounded-full" alt="User" id="headerAvatar">
-                        <span class="text-text-main text-sm font-medium hidden sm:inline" id="headerUserName"></span>
-                        <span class="material-symbols-outlined text-[18px] text-text-muted">expand_more</span>
-                    </div>
-
-                </div>
-
-            </div>
-
-        </header>
+        <div data-global-header data-app-section="calendar"></div>
 
         <main id="calendar-main"
             class="calendar-main page-enter">
+
+            <div class="flex flex-wrap items-baseline gap-3 pb-1">
+                <h1 class="text-lg font-bold leading-tight tracking-tight text-text-main" data-i18n="calendar.title">Сегодняшний план</h1>
+                <p id="subtitle" class="text-xs text-text-secondary" data-i18n="calendar.subtitle">Оптимальный план обучения, адаптированный под вас</p>
+            </div>
 
             <!-- Recipe Cards with Time Controller -->
 
@@ -4048,6 +3990,7 @@
     <script src="../assets/SharedProfileModal.js"></script>
     <script src="../assets/ThemeSwitcherUI.js"></script>
     <script src="/assets/i18n.js"></script>
+    <script src="/assets/GlobalHeader.js"></script>
     <script src="../assets/ConnectionMonitor.js"></script>
     <script src="/assets/onboarding_tours.js?v=calendar-onboarding-11"></script>
     <script src="/assets/OnboardingTour.js?v=calendar-onboarding-11"></script>
