@@ -94,14 +94,15 @@ describe("OpenAnswerUI L1 Flashcard mode (Variant B-Top)", () => {
       },
     });
 
-    expect(container.textContent).toContain("Вопрос 1 из 2");
+    expect(container.querySelector(".oa-fc-progress-bar")).toBeNull();
+    expect(container.textContent).toContain("Шаг 1?");
     expect(container.querySelector('[data-openanswerui="case-context"]').textContent).toContain("Клинический случай");
     container.querySelector('[data-openanswerui="flashcard-reveal"]').click();
     container.querySelector('[data-openanswerui="flashcard-forgot"]').click();
 
     // Advances to step 2 without submitting yet; case_text and previous step question+answer stay visible
     expect(submitSpy).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Вопрос 2 из 2");
+    expect(container.textContent).toContain("Шаг 2?");
     expect(container.querySelector('[data-openanswerui="case-context"]').textContent).toContain("Клинический случай");
     const pastStep = container.querySelector('[data-openanswerui="flashcard-past-step"]');
     expect(pastStep.textContent).toContain("Шаг 1?");

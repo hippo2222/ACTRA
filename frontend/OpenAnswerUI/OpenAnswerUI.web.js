@@ -1781,22 +1781,6 @@
         });
 
         if (hasMultipleQuestions) {
-          const totalDisplay = Number(state.originalTotalSteps || (allPriorContext.length + totalActive));
-          const progressBar = _createEl("div", "oa-fc-progress-bar", "");
-          progressBar.appendChild(
-            _createEl(
-              "span",
-              "",
-              wt("openanswerui.step_progress", "Вопрос {current} из {total}")
-                .replace("{current}", String(currentDisplayNum))
-                .replace("{total}", String(totalDisplay))
-            )
-          );
-          progressBar.appendChild(
-            _createEl("span", "", wt("openanswerui.flashcard_l1_badge", "Карточка · L1"))
-          );
-          fcMount.appendChild(progressBar);
-
           // Prior mastered retry context + completed steps in this attempt (keep both question and reference visible)
           const formatPriorQuestionLine = (stepNum, rawQ) => {
             const cleanQ = _safeText(rawQ).replace(/^\s*\d+\s*[\.\)]\s*/, "").trim();
