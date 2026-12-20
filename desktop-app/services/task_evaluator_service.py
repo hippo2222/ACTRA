@@ -5951,6 +5951,90 @@ class TaskEvaluatorService:
             if isinstance(content, dict) and isinstance(content.get("questions"), list) and content["questions"]:
                 questions = content["questions"]
 
+        # Режим L1-карточки (flashcard self-rating без текстового ввода)
+        if isinstance(user_input, dict) and str(user_input.get("mode") or "").strip().lower() == "flashcard":
+            know_tokens = {"know", "accept", "yes", "true", "remember", "1"}
+            if questions:
+                ratings_map = (
+                    user_input.get("flashcard_ratings")
+                    if isinstance(user_input.get("flashcard_ratings"), dict)
+                    else {}
+                )
+                fallback_rating = str(user_input.get("self_rating") or "").strip().lower()
+                per_question: Dict[str, Any] = {}
+                failed_subtests: List[Dict[str, Any]] = []
+                passed_count = 0
+
+                for idx, q in enumerate(questions):
+                    if not isinstance(q, dict):
+                        continue
+                    qid = str(q.get("id") or f"q_{idx + 1}")
+                    raw_rating = ratings_map.get(qid)
+                    if raw_rating is None:
+                        raw_rating = ratings_map.get(str(idx))
+                    if raw_rating is None:
+                        raw_rating = fallback_rating
+                    q_know = str(raw_rating or "").strip().lower() in know_tokens
+                    if q_know:
+                        passed_count += 1
+                    orig_idx = q.get("_partial_retry_original_index")
+                    if orig_idx is None:
+                        orig_idx = q.get("_original_question_index")
+                    if orig_idx is None:
+                        orig_idx = idx
+                    per_question[qid] = {
+                        "success": q_know,
+                        "mode": "flashcard",
+                        "self_rating": "know" if q_know else "forgot",
+                        "user_answer": "Самооценка по карточке: Помню" if q_know else "Самооценка по карточке: На закрепление",
+                        "reference_answer": q.get("reference_answer") or "",
+                    }
+                    if not q_know:
+                        failed_subtests.append({
+                            "index": int(orig_idx),
+                            "id": qid,
+                            "question": q.get("question") or "",
+                        })
+
+                total_q = max(1, len(per_question))
+                all_passed = len(failed_subtests) == 0 and passed_count == len(per_question)
+                score_pct = (passed_count / total_q) * 100.0
+                return EvaluationResult(
+                    success=all_passed,
+                    message="Ответ принят" if all_passed else "Отправлено на закрепление",
+                    score=score_pct,
+                    metric="percent",
+                    details={
+                        "mode": "flashcard",
+                        "questions": per_question,
+                        "failed_subtests": failed_subtests,
+                        "correct_count": passed_count,
+                        "total_count": len(per_question),
+                        "requires_user_judgement": False,
+                    },
+                )
+
+            raw_single_rating = str(user_input.get("self_rating") or "").strip().lower()
+            is_know = raw_single_rating in know_tokens
+            ref_ans = ""
+            if isinstance(answer_key, dict) and answer_key.get("reference_answer"):
+                ref_ans = str(answer_key.get("reference_answer") or "")
+            elif isinstance(task_data, dict) and isinstance(task_data.get("content"), dict):
+                ref_ans = str(task_data["content"].get("reference_answer") or "")
+            return EvaluationResult(
+                success=is_know,
+                message="Ответ принят" if is_know else "Отправлено на закрепление",
+                score=100.0 if is_know else 0.0,
+                metric="percent",
+                details={
+                    "mode": "flashcard",
+                    "self_rating": "know" if is_know else "forgot",
+                    "user_answer": "Самооценка по карточке: Помню" if is_know else "Самооценка по карточке: На закрепление",
+                    "reference_answer": ref_ans,
+                    "requires_user_judgement": False,
+                },
+            )
+
         # Вариант 1: Пошаговая проверка одного вопроса в sequential mode
         is_step = ("question_id" in user_input or "question_index" in user_input) and "answer" in user_input
         if is_step and questions:

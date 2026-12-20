@@ -2996,8 +2996,11 @@ class SessionAPI:
         return resumed
 
     @staticmethod
-    def _build_queue_verdicts(session: Any, index_in_queue: Any) -> List[Optional[str]]:
-        """Build per-slot verdict list ('ok' | 'fail' | None) for already passed queue slots in current iteration."""
+    def _map_completed_results_to_slots(
+        session: Any,
+        index_in_queue: Any,
+    ) -> List[Tuple[Any, Any]]:
+        """Pair passed queue slots (0..index_in_queue-1) with matching SessionTaskResult entries in current iteration."""
         try:
             limit = int(index_in_queue)
         except (TypeError, ValueError):
@@ -3010,7 +3013,7 @@ class SessionAPI:
         completed_tasks = getattr(session, "completed_tasks", None) or []
         current_iteration = getattr(session, "iteration", None)
 
-        by_ref: Dict[str, List[str]] = {}
+        by_ref: Dict[str, List[Any]] = {}
         for result in completed_tasks:
             res_iter = getattr(result, "iteration_index", None)
             if current_iteration is not None and res_iter is not None and res_iter != current_iteration:
@@ -3018,23 +3021,235 @@ class SessionAPI:
             ref = getattr(result, "task_ref", None)
             if not ref:
                 continue
-            verdict = "ok" if bool(getattr(result, "success", False)) else "fail"
-            by_ref.setdefault(str(ref), []).append(verdict)
+            by_ref.setdefault(str(ref), []).append(result)
 
         ref_cursors: Dict[str, int] = {}
-        verdicts: List[Optional[str]] = []
+        pairs: List[Tuple[Any, Any]] = []
         for slot in queue[: min(limit, len(queue))]:
             ref = getattr(slot, "task_ref", None)
             ref_key = str(ref) if ref else ""
             bucket = by_ref.get(ref_key)
+            matched_result = None
             if bucket:
                 cursor = ref_cursors.get(ref_key, 0)
                 if cursor < len(bucket):
-                    verdicts.append(bucket[cursor])
+                    matched_result = bucket[cursor]
                     ref_cursors[ref_key] = cursor + 1
-                    continue
-            verdicts.append(None)
+            pairs.append((slot, matched_result))
+        return pairs
+
+    @classmethod
+    def _build_queue_verdicts(cls, session: Any, index_in_queue: Any) -> List[Optional[str]]:
+        """Build per-slot verdict list ('ok' | 'fail' | None) for already passed queue slots in current iteration."""
+        pairs = cls._map_completed_results_to_slots(session, index_in_queue)
+        verdicts: List[Optional[str]] = []
+        for _slot, matched_result in pairs:
+            if matched_result is None:
+                verdicts.append(None)
+            else:
+                verdicts.append("ok" if bool(getattr(matched_result, "success", False)) else "fail")
         return verdicts
+
+    @classmethod
+    def _build_queue_history_meta(cls, session: Any, index_in_queue: Any) -> List[Dict[str, Any]]:
+        """Build read-only metadata for passed queue slots. Only green ('ok') slots are reviewable."""
+        pairs = cls._map_completed_results_to_slots(session, index_in_queue)
+        items: List[Dict[str, Any]] = []
+        for idx, (slot, matched_result) in enumerate(pairs):
+            verdict: Optional[str] = None
+            title = str(getattr(slot, "task_name", "") or "").strip()
+            if matched_result is not None:
+                verdict = "ok" if bool(getattr(matched_result, "success", False)) else "fail"
+                res_details = getattr(matched_result, "details", None)
+                if not title and isinstance(res_details, dict):
+                    title = str(res_details.get("task_name") or "").strip()
+            items.append({
+                "index": idx,
+                "verdict": verdict,
+                "reviewable": verdict == "ok",
+                "title": title,
+            })
+        return items
+
+    @staticmethod
+    def _extract_history_user_input(task_type: str, eval_result: Dict[str, Any]) -> Dict[str, Any]:
+        """Reconstruct best-effort user_input payload from serialized evaluation details for post-refresh review."""
+        details = eval_result.get("details") if isinstance(eval_result.get("details"), dict) else {}
+        t_type = str(task_type or "").strip().lower()
+        if t_type == "open_answer":
+            if str(details.get("mode") or "").strip().lower() == "flashcard":
+                if isinstance(details.get("questions"), dict):
+                    ratings = {
+                        str(qid): str(qinfo.get("self_rating") or ("know" if qinfo.get("success") else "forgot"))
+                        for qid, qinfo in details["questions"].items()
+                        if isinstance(qinfo, dict)
+                    }
+                    return {"mode": "flashcard", "flashcard_ratings": ratings}
+                return {
+                    "mode": "flashcard",
+                    "self_rating": str(details.get("self_rating") or ("know" if eval_result.get("success") else "forgot")),
+                }
+            if isinstance(details.get("questions"), dict):
+                return {
+                    "answers": {
+                        str(qid): str(qinfo.get("user_answer") or "")
+                        for qid, qinfo in details["questions"].items()
+                        if isinstance(qinfo, dict)
+                    }
+                }
+            return {"answer": str(details.get("user_answer") or "")}
+        if t_type == "test":
+            answers_map: Dict[str, Any] = {}
+            source = details.get("per_question_ui") or details.get("per_question") or []
+            if isinstance(source, list):
+                for idx, entry in enumerate(source):
+                    if not isinstance(entry, dict):
+                        continue
+                    qid = str(entry.get("question_id") or entry.get("id") or idx)
+                    if entry.get("selected_indices") is not None:
+                        answers_map[qid] = entry.get("selected_indices")
+                    elif entry.get("user_answer") is not None:
+                        answers_map[qid] = entry.get("user_answer")
+            return {"answers": answers_map} if answers_map else {}
+        if t_type == "click":
+            clicks = details.get("user_clicks")
+            if not isinstance(clicks, list):
+                clicks = details.get("clicks")
+            return {"clicks": clicks if isinstance(clicks, list) else []}
+        if t_type == "sequence_assembly":
+            if isinstance(details.get("user_sequence"), list):
+                return {"sequence": details["user_sequence"]}
+            if isinstance(details.get("user_levels"), dict):
+                return {"levels": details["user_levels"]}
+            return {}
+        if t_type == "image_labeling":
+            if isinstance(details.get("user_labels"), dict):
+                return {"labels": details["user_labels"]}
+            if isinstance(details.get("user_assignments"), dict):
+                return {"assignments": details["user_assignments"]}
+            return {}
+        return {}
+
+    def get_history_task(
+        self,
+        session_id: str,
+        queue_index: int,
+        user_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Return read-only snapshot of a previously passed GREEN queue slot without mutating session state."""
+        if not session_id:
+            return {"ok": False, "error": "session_not_found", "status_code": 404}
+        session = self.get_session(session_id, user_id=user_id)
+        if not session:
+            return {"ok": False, "error": "session_not_found", "status_code": 404}
+        if not self._restore_session_from_repository_if_needed(session_id, session):
+            return {"ok": False, "error": "session_not_found", "status_code": 404}
+
+        queue = getattr(session, "queue", None) or []
+        current_index = int(getattr(session, "current_task_index", 0) or 0)
+        if queue_index < 0 or queue_index >= len(queue) or queue_index >= current_index:
+            return {"ok": False, "error": "history_slot_not_found", "status_code": 404}
+
+        pairs = self._map_completed_results_to_slots(session, current_index)
+        if queue_index >= len(pairs):
+            return {"ok": False, "error": "history_slot_not_found", "status_code": 404}
+        slot, matched_result = pairs[queue_index]
+        if matched_result is None or not bool(getattr(matched_result, "success", False)):
+            return {"ok": False, "error": "history_slot_locked", "status_code": 403}
+
+        task_ref = str(getattr(slot, "task_ref", "") or "").strip()
+        parts = task_ref.split("/")
+        if len(parts) < 3:
+            return {"ok": False, "error": "invalid_task_ref", "status_code": 400}
+        module_id, topic_id, task_id = parts[0], parts[1], parts[-1]
+
+        task_data_full = self._storage_service.load_task(module_id, topic_id, task_id)
+        if not task_data_full or not isinstance(task_data_full, dict):
+            return {"ok": False, "error": "task_not_found", "status_code": 404}
+
+        task_data = copy.deepcopy(task_data_full.get("task_data") or {})
+        difficulty = int(
+            getattr(matched_result, "difficulty", None)
+            or getattr(slot, "difficulty", None)
+            or 1
+        )
+        difficulty_manager = getattr(
+            getattr(self._controller, "task_controller", None),
+            "difficulty_manager",
+            None,
+        )
+        if difficulty_manager is not None and isinstance(task_data, dict):
+            try:
+                task_data = difficulty_manager.enhance_task_for_level(task_data, difficulty)
+            except Exception:
+                logger.exception(
+                    "[SessionAPI.get_history_task] Failed to enhance task %s for level %s",
+                    task_ref,
+                    difficulty,
+                )
+
+        task_dir = task_data_full.get("task_dir")
+        if isinstance(task_data, dict):
+            try:
+                self._enrich_task_data_for_web(task_data, task_dir)
+            except Exception:
+                logger.exception("[SessionAPI.get_history_task] Failed to enrich task %s", task_ref)
+
+        eval_result = self._serialize_evaluation_result(
+            matched_result,
+            session_id=session_id,
+            task_ref=task_ref,
+        )
+        try:
+            self._attach_test_per_question_ui_from_shuffle(
+                session=session,
+                current_task_ref=task_ref,
+                task_obj=task_data_full,
+                result=eval_result,
+                questions_already_shuffled=True,
+            )
+        except Exception:
+            logger.exception("[SessionAPI.get_history_task] Failed to attach test UI shuffle for %s", task_ref)
+
+        task_type = str(
+            (task_data.get("type") or task_data.get("task_type")) if isinstance(task_data, dict) else ""
+        ).strip().lower()
+        restored_user_input = self._extract_history_user_input(task_type, eval_result)
+        task_name = ""
+        if isinstance(task_data, dict):
+            task_name = str(task_data.get("name") or task_data.get("title") or "").strip()
+
+        return {
+            "ok": True,
+            "status_code": 200,
+            "history_item": {
+                "queue_index": queue_index,
+                "task": {
+                    "session_id": session_id,
+                    "complex_id": getattr(session, "complex_id", None),
+                    "task_ref": task_ref,
+                    "module_id": module_id,
+                    "topic_id": topic_id,
+                    "task_id": task_id,
+                    "task_name": task_name,
+                    "iteration": getattr(session, "iteration", 1),
+                    "difficulty": difficulty,
+                    "is_retry": bool(getattr(slot, "is_retry", False)),
+                    "is_warmup": bool(getattr(slot, "is_warmup", False)),
+                    "is_history_review": True,
+                    "queue": {
+                        "index": queue_index,
+                        "total": len(queue),
+                    },
+                    "task_data": task_data,
+                    "answer_key": task_data_full.get("answer_key"),
+                    "restored_evaluation_result": eval_result,
+                    "restored_user_input": restored_user_input,
+                },
+                "user_answer": restored_user_input,
+                "evaluation_result": eval_result,
+            },
+        }
 
     @_hosted_controller_serialized
     def get_current_task(
@@ -4009,10 +4224,10 @@ class SessionAPI:
                                     and str(content.get("display_mode") or "").strip().lower() == "sequential"
                                 ):
                                     matched_pos_set = set(matched_visible_positions or failed_positions)
-                                    first_failed_pos = min(matched_pos_set)
+                                    last_failed_pos = max(matched_pos_set)
                                     retry_context_steps = []
                                     for i, q in enumerate(questions):
-                                        if i < first_failed_pos and i not in matched_pos_set and isinstance(q, dict):
+                                        if i < last_failed_pos and i not in matched_pos_set and isinstance(q, dict):
                                             retry_context_steps.append({
                                                 "step_number": i + 1,
                                                 "id": str(q.get("id") or f"q_{i + 1}"),
@@ -4143,15 +4358,18 @@ class SessionAPI:
                 and isinstance(_td_content.get("questions"), list)
                 and _td_content["questions"]
             ):
+                is_flashcard_mode = str(_td_content.get("interaction_mode") or "").strip().lower() == "flashcard"
                 sanitized_content = dict(_td_content)
-                sanitized_content.pop("reference_answer", None)
+                if not is_flashcard_mode:
+                    sanitized_content.pop("reference_answer", None)
                 sanitized_content.pop("keywords", None)
                 sanitized_questions = []
                 for q_item in _td_content["questions"]:
                     if isinstance(q_item, dict):
+                        hidden_keys = ("keywords",) if is_flashcard_mode else ("reference_answer", "keywords")
                         q_clean = {
                             k: v for k, v in q_item.items()
-                            if k not in ("reference_answer", "keywords")
+                            if k not in hidden_keys
                         }
                         sanitized_questions.append(q_clean)
                     else:
@@ -4187,6 +4405,7 @@ class SessionAPI:
                 "index": index_in_queue,
                 "total": total_in_queue,
                 "verdicts": self._build_queue_verdicts(session, index_in_queue),
+                "history_meta": self._build_queue_history_meta(session, index_in_queue),
             },
             "order_meta": order_meta,
             "available_levels": available_levels,
@@ -6630,10 +6849,21 @@ class SessionAPI:
                     reference_answer = ", ".join(
                         keyword for keyword in (_normalize_answer_value(keyword) for keyword in keywords) if keyword
                     )
+                flashcard_user_label = None
+                raw_ui_dict = details.get("user_input") if isinstance(details.get("user_input"), dict) else {}
+                if (
+                    str(raw_ui_dict.get("mode") or details.get("mode") or "").strip().lower() == "flashcard"
+                ):
+                    sr = str(raw_ui_dict.get("self_rating") or details.get("self_rating") or "").strip().lower()
+                    flashcard_user_label = (
+                        "Самооценка по карточке: Помню"
+                        if sr in ("know", "accept", "yes", "true", "remember", "1")
+                        else "Самооценка по карточке: На закрепление"
+                    )
                 return _make_review_payload_for_review(
                     task_title,
                     prompt_local,
-                    [user_answer or "Ответ не был зафиксирован."],
+                    [flashcard_user_label or user_answer or "Ответ не был зафиксирован."],
                     [reference_answer or "Правильный ответ не найден."],
                     user_label="Твой ответ",
                     reference_label="Правильный ответ",

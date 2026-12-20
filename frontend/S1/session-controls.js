@@ -594,6 +594,20 @@
     }
 
     function refreshCheckButtonState(progressOverride = null) {
+        if (SessionState && SessionState.historyReviewMode) {
+            resetPendingIncompleteTestSubmit();
+            const checkBtn = document.getElementById("check-answer-btn");
+            if (checkBtn) {
+                checkBtn.disabled = true;
+                checkBtn.classList.add("hidden");
+                checkBtn.setAttribute("aria-disabled", "true");
+                checkBtn.removeAttribute("data-test-incomplete");
+            }
+            if (typeof UIHelpers !== "undefined" && typeof UIHelpers.syncActionBarVisibility === "function") {
+                UIHelpers.syncActionBarVisibility();
+            }
+            return null;
+        }
         if (SessionState && SessionState.currentTaskChecked) {
             resetPendingIncompleteTestSubmit();
             const checkBtn = document.getElementById("check-answer-btn");
@@ -627,6 +641,22 @@
         }
 
         const taskType = getCurrentEffectiveTaskType();
+        if (
+            taskType === "open_answer" &&
+            typeof OpenAnswerUI !== "undefined" &&
+            typeof OpenAnswerUI.isFlashcardMode === "function" &&
+            OpenAnswerUI.isFlashcardMode()
+        ) {
+            const checkBtn = document.getElementById("check-answer-btn");
+            if (checkBtn) {
+                checkBtn.classList.add("hidden");
+                checkBtn.disabled = true;
+            }
+            if (typeof UIHelpers !== "undefined" && typeof UIHelpers.syncActionBarVisibility === "function") {
+                UIHelpers.syncActionBarVisibility();
+            }
+            return null;
+        }
         if (taskType !== "test") {
             resetPendingIncompleteTestSubmit();
             setCheckButtonBlockedVisual(false, null);
@@ -660,6 +690,13 @@
     }
 
     function handleCheckAnswerClick(event) {
+        if (SessionState && SessionState.historyReviewMode) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            return;
+        }
         if (SessionState && SessionState.pendingManualJudgement) {
             if (event) {
                 event.preventDefault();
@@ -979,7 +1016,241 @@
         applyTaskCheckFeedback(currentTaskType, result);
     }
 
-    function finalizeCheckedResult(result, currentTaskType) {
+    function cloneHistoryValue(value) {
+        if (value == null) return value;
+        try {
+            return JSON.parse(JSON.stringify(value));
+        } catch (e) {
+            return value;
+        }
+    }
+
+    function captureHistorySnapshot(result, submittedAnswer) {
+        if (!SessionState || SessionState.historyReviewMode || !SessionState.currentTask) return;
+        const task = SessionState.currentTask;
+        const qIndex = task.queue && Number.isInteger(task.queue.index) ? task.queue.index : null;
+        if (qIndex == null || qIndex < 0) return;
+
+        if (!SessionState.historyTitles || typeof SessionState.historyTitles !== "object") {
+            SessionState.historyTitles = {};
+        }
+        const taskTitle = String(task.task_name || (task.task_data && (task.task_data.name || task.task_data.title)) || "").trim();
+        if (taskTitle) {
+            SessionState.historyTitles[qIndex] = taskTitle;
+        }
+
+        if (!SessionState.historySnapshots || typeof SessionState.historySnapshots !== "object") {
+            SessionState.historySnapshots = {};
+        }
+        SessionState.historySnapshots[qIndex] = {
+            queueIndex: qIndex,
+            task: cloneHistoryValue(task),
+            userAnswer: cloneHistoryValue(submittedAnswer != null ? submittedAnswer : getCurrentAnswerPayload()),
+            evaluationResult: cloneHistoryValue(result),
+        };
+    }
+
+    function isHistorySlotReviewable(slotIndex) {
+        if (!SessionState) return false;
+        const idx = Number(slotIndex);
+        if (!Number.isInteger(idx) || idx < 0) return false;
+        const activeTask = SessionState.historyReviewMode && SessionState.activeTaskSnapshot
+            ? SessionState.activeTaskSnapshot.task
+            : SessionState.currentTask;
+        const activeIdx = activeTask && activeTask.queue && Number.isInteger(activeTask.queue.index)
+            ? activeTask.queue.index
+            : 0;
+        if (idx >= activeIdx) return false;
+        if (Array.isArray(SessionState.historyMeta)) {
+            const meta = SessionState.historyMeta.find((item) => item && Number(item.index) === idx);
+            if (meta) return meta.reviewable === true && meta.verdict === "ok";
+        }
+        const verdicts = SessionState.progressVerdicts || {};
+        return verdicts[idx] === "ok";
+    }
+
+    function syncHistoryReviewBanner() {
+        if (typeof TaskRenderer !== "undefined" && typeof TaskRenderer.updateHistoryReviewBanner === "function") {
+            TaskRenderer.updateHistoryReviewBanner();
+        }
+    }
+
+    function saveActiveTaskSnapshotBeforeReview() {
+        if (!SessionState || SessionState.historyReviewMode || !SessionState.currentTask) return;
+        const currentPayload = getCurrentAnswerPayload();
+        if (!SessionState.currentTaskChecked && typeof DraftStorage !== "undefined" && SessionState.sessionId) {
+            const draftKey = buildCurrentDraftStorageKey(SessionState.currentTask);
+            if (draftKey && currentPayload) {
+                try {
+                    DraftStorage.saveDraft(SessionState.sessionId, draftKey, currentPayload);
+                } catch (e) { /* ignore */ }
+            }
+        }
+        SessionState.activeTaskSnapshot = {
+            task: cloneHistoryValue(SessionState.currentTask),
+            currentTaskChecked: !!SessionState.currentTaskChecked,
+            canGoNext: !!SessionState.canGoNext,
+            pendingManualJudgement: !!SessionState.pendingManualJudgement,
+            currentEvaluationResult: cloneHistoryValue(SessionState.currentEvaluationResult),
+            userAnswer: cloneHistoryValue(currentPayload),
+        };
+    }
+
+    function applyRestoredSnapshotToUI(task, userAnswer, evalResult, options = {}) {
+        const isReview = options && options.isHistoryReview === true;
+        const renderedTask = cloneHistoryValue(task) || task;
+        if (renderedTask && typeof renderedTask === "object") {
+            if (evalResult) renderedTask.restored_evaluation_result = evalResult;
+            if (userAnswer) renderedTask.restored_user_input = userAnswer;
+            renderedTask.is_history_review = isReview;
+        }
+        if (isReview && SessionState && SessionState.activeTaskSnapshot && SessionState.activeTaskSnapshot.task) {
+            const activeQ = SessionState.activeTaskSnapshot.task.queue || {};
+            renderedTask.queue = {
+                ...(renderedTask.queue || {}),
+                index: options.reviewIndex != null ? options.reviewIndex : (renderedTask.queue && renderedTask.queue.index),
+                total: activeQ.total || (renderedTask.queue && renderedTask.queue.total) || 0,
+            };
+        }
+        renderTask(renderedTask);
+        const taskType = getCurrentEffectiveTaskType();
+        if (userAnswer && typeof TaskRenderer.restoreDraftToUI === "function") {
+            try {
+                TaskRenderer.restoreDraftToUI(taskType, userAnswer);
+            } catch (e) { /* ignore */ }
+        }
+        if (evalResult) {
+            showEvaluationResult(evalResult);
+            applyTaskCheckFeedback(taskType, evalResult);
+        }
+    }
+
+    async function enterHistoryReview(slotIndex) {
+        if (!SessionState || SessionState.isLoading || SessionState.paused) return false;
+        const idx = Number(slotIndex);
+        if (!isHistorySlotReviewable(idx)) {
+            showStatus(wt('s1.history_locked_hint', 'Просмотр доступен только для верно решённых заданий'));
+            return false;
+        }
+        if (SessionState.historyReviewMode && SessionState.historyReviewIndex === idx) {
+            return true;
+        }
+
+        if (!SessionState.historyReviewMode) {
+            saveActiveTaskSnapshotBeforeReview();
+        }
+
+        let snapshot = SessionState.historySnapshots && SessionState.historySnapshots[idx]
+            ? SessionState.historySnapshots[idx]
+            : null;
+
+        if (!snapshot) {
+            if (!SessionAPI || typeof SessionAPI.getHistoryTask !== "function" || !SessionState.sessionId) {
+                return false;
+            }
+            setLoading(true);
+            try {
+                const { status, data } = await SessionAPI.getHistoryTask(SessionState.sessionId, idx);
+                if (status === 403 || (data && data.error === "history_slot_locked")) {
+                    showStatus(wt('s1.history_locked_hint', 'Просмотр доступен только для верно решённых заданий'));
+                    return false;
+                }
+                if (status !== 200 || !data || !data.ok || !data.history_item) {
+                    showStatus(wt('s1.history_load_error', 'Не удалось загрузить сохранённое задание'), 'error');
+                    return false;
+                }
+                const item = data.history_item;
+                snapshot = {
+                    queueIndex: idx,
+                    task: item.task,
+                    userAnswer: item.user_answer || null,
+                    evaluationResult: item.evaluation_result || null,
+                };
+                if (!SessionState.historySnapshots) SessionState.historySnapshots = {};
+                SessionState.historySnapshots[idx] = snapshot;
+                const loadedTitle = item.task && (item.task.task_name || (item.task.task_data && item.task.task_data.name));
+                if (loadedTitle) {
+                    if (!SessionState.historyTitles) SessionState.historyTitles = {};
+                    SessionState.historyTitles[idx] = String(loadedTitle).trim();
+                }
+            } catch (err) {
+                console.error(err);
+                showStatus(wt('s1.history_load_error', 'Не удалось загрузить сохранённое задание'), 'error');
+                return false;
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        SessionState.historyReviewMode = true;
+        SessionState.historyReviewIndex = idx;
+        SessionState.currentTaskChecked = true;
+        SessionState.canGoNext = true;
+        SessionState.pendingManualJudgement = false;
+        SessionState.currentEvaluationResult = snapshot.evaluationResult || null;
+        showStatus("");
+
+        applyRestoredSnapshotToUI(snapshot.task, snapshot.userAnswer, snapshot.evaluationResult, {
+            isHistoryReview: true,
+            reviewIndex: idx,
+        });
+        setCanGoNext(true);
+        refreshCheckButtonState();
+        syncHistoryReviewBanner();
+        return true;
+    }
+
+    function exitHistoryReview() {
+        if (!SessionState || !SessionState.historyReviewMode) return false;
+        const snap = SessionState.activeTaskSnapshot;
+        SessionState.historyReviewMode = false;
+        SessionState.historyReviewIndex = null;
+        SessionState.activeTaskSnapshot = null;
+        showStatus("");
+
+        if (!snap || !snap.task) {
+            syncHistoryReviewBanner();
+            refreshCheckButtonState();
+            return false;
+        }
+
+        const restoredTask = cloneHistoryValue(snap.task);
+        if (restoredTask && typeof restoredTask === "object") {
+            restoredTask.is_history_review = false;
+            if (!snap.currentTaskChecked) {
+                delete restoredTask.restored_evaluation_result;
+            }
+            if (snap.userAnswer) {
+                restoredTask.restored_user_input = snap.userAnswer;
+            }
+        }
+        renderTask(restoredTask);
+
+        SessionState.currentTaskChecked = !!snap.currentTaskChecked;
+        SessionState.canGoNext = !!snap.canGoNext;
+        SessionState.pendingManualJudgement = !!snap.pendingManualJudgement;
+        SessionState.currentEvaluationResult = snap.currentEvaluationResult || null;
+
+        const taskType = getCurrentEffectiveTaskType();
+        if (snap.userAnswer && typeof TaskRenderer.restoreDraftToUI === "function") {
+            try {
+                TaskRenderer.restoreDraftToUI(taskType, snap.userAnswer);
+            } catch (e) { /* ignore */ }
+        }
+        if (snap.currentTaskChecked && snap.currentEvaluationResult) {
+            showEvaluationResult(snap.currentEvaluationResult);
+            applyTaskCheckFeedback(taskType, snap.currentEvaluationResult);
+        } else if (snap.pendingManualJudgement && snap.currentEvaluationResult) {
+            showEvaluationResult(snap.currentEvaluationResult);
+            applyTaskCheckFeedback(taskType, snap.currentEvaluationResult);
+        }
+        setCanGoNext(!!snap.canGoNext && !!snap.currentTaskChecked);
+        refreshCheckButtonState();
+        syncHistoryReviewBanner();
+        return true;
+    }
+
+    function finalizeCheckedResult(result, currentTaskType, submittedAnswer = null) {
         const isSuccess = !!result && result.success === true;
 
         if (SessionState) {
@@ -997,6 +1268,7 @@
             SessionState.currentTaskChecked = true;
             SessionState.currentEvaluationResult = result || null;
         }
+        captureHistorySnapshot(result, submittedAnswer);
         setCanGoNext(true);
         void persistCurrentUiStateNow({ force: true, allowWhileLoading: true });
 
@@ -1108,7 +1380,7 @@
             }
 
             showStatus("");
-            finalizeCheckedResult(response.result, currentTaskType);
+            finalizeCheckedResult(response.result, currentTaskType, answer);
         } catch (err) {
             console.error(err);
             showStatus(wt('s1.err_save_verdict_retry', 'Не удалось сохранить ваш выбор. Попробуйте ещё раз'), "error");
@@ -1124,6 +1396,7 @@
 
     async function handleSubmitAnswer(options = {}) {
         if (SessionState.isLoading) return;
+        if (SessionState.historyReviewMode) return;
         if (!SessionState.sessionId || !SessionState.currentTask) return;
         if (SessionState.paused) {
             showResumeModal();
@@ -1520,7 +1793,17 @@
             if (isPendingUserJudgementResult(response.result)) {
                 applyPendingUserJudgementState(response.result, currentTaskType);
             } else {
-                finalizeCheckedResult(response.result, currentTaskType);
+                finalizeCheckedResult(response.result, currentTaskType, answer);
+                if (options && options.autoAdvance === true && SessionState.currentTaskChecked && SessionState.canGoNext) {
+                    clearTimeout(busyTimer);
+                    if (busyTimerFired) {
+                        setButtonBusy("check-answer-btn", false);
+                    }
+                    setLoading(false);
+                    refreshCheckButtonState();
+                    void handleNextTask();
+                    return;
+                }
             }
 
         } catch (err) {
@@ -1541,6 +1824,10 @@
     // Next Task
     // -------------------------------------------------------------------
     async function handleNextTask() {
+        if (SessionState && SessionState.historyReviewMode) {
+            exitHistoryReview();
+            return;
+        }
         if (SessionState.isLoading) return;
         if (!SessionState.sessionId) return;
         if (SessionState.paused) {
@@ -2123,6 +2410,32 @@
             const target = ev.target;
             const inEditable = isTextEditableTarget(target);
 
+            // In history review mode, Enter returns to active task; all answer shortcuts are blocked
+            if (SessionState.historyReviewMode) {
+                if (ev.key === "Enter" && !hasMetaOrCtrl && !isNativeActionControl(target)) {
+                    ev.preventDefault();
+                    exitHistoryReview();
+                } else if (ev.key === "Escape") {
+                    ev.preventDefault();
+                    exitHistoryReview();
+                }
+                return;
+            }
+
+            // L1 Flashcard shortcuts for OpenAnswer (Space/Enter reveal, 1/ArrowLeft forgot, 2/ArrowRight know)
+            if (
+                !inEditable &&
+                !hasMetaOrCtrl &&
+                !ev.shiftKey &&
+                !SessionState.currentTaskChecked &&
+                getCurrentEffectiveTaskType() === "open_answer" &&
+                typeof OpenAnswerUI !== "undefined" &&
+                typeof OpenAnswerUI.handleFlashcardShortcut === "function" &&
+                OpenAnswerUI.handleFlashcardShortcut(ev)
+            ) {
+                return;
+            }
+
             // Manual self-judgement shortcuts: 1 = accept, 2 = reject
             const hasStepPendingJudgement = Boolean(
                 typeof OpenAnswerUI !== "undefined" &&
@@ -2213,6 +2526,9 @@
         resetUiStateAutosaveTracking,
         consumePendingUnloadPauseMarker,
         allowNavigationWithoutPrompt,
-        navigateWithoutPrompt
+        navigateWithoutPrompt,
+        enterHistoryReview,
+        exitHistoryReview,
+        isHistorySlotReviewable
     };
 }));

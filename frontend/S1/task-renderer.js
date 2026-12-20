@@ -780,25 +780,258 @@
         );
     }
 
+    function getHistorySlotMeta(slotIdx) {
+        const idx = Number(slotIdx);
+        const titles = (typeof SessionState !== "undefined" && SessionState && SessionState.historyTitles)
+            ? SessionState.historyTitles
+            : {};
+        const verdictsMap = (typeof SessionState !== "undefined" && SessionState && SessionState.progressVerdicts)
+            ? SessionState.progressVerdicts
+            : {};
+        const metaList = (typeof SessionState !== "undefined" && SessionState && Array.isArray(SessionState.historyMeta))
+            ? SessionState.historyMeta
+            : [];
+        const serverMeta = metaList.find((item) => item && Number(item.index) === idx) || null;
+        const verdict = (serverMeta && serverMeta.verdict) || verdictsMap[idx] || null;
+        const reviewable = serverMeta
+            ? (serverMeta.reviewable === true && serverMeta.verdict === "ok")
+            : verdict === "ok";
+        const fallbackTitle = wt("s1.history_task_fallback", "Задание #{num}").replace("{num}", String(idx + 1));
+        const title = String(titles[idx] || (serverMeta && serverMeta.title) || fallbackTitle).trim();
+        return { index: idx, verdict, reviewable, title };
+    }
+
+    function closeHistoryPopover() {
+        const pop = document.getElementById("s1-history-popover");
+        if (!pop) return;
+        pop.classList.add("hidden");
+        pop.setAttribute("hidden", "hidden");
+    }
+
+    function renderHistoryPopover(activeTotal, activeIdx) {
+        const pop = document.getElementById("s1-history-popover");
+        if (!pop) return;
+        pop.innerHTML = "";
+
+        const header = document.createElement("div");
+        header.className = "s1-history-popover-header";
+        const titleEl = document.createElement("span");
+        titleEl.textContent = wt("s1.history_list_title", "Пройденные задания");
+        const countEl = document.createElement("span");
+        countEl.textContent = `${Math.max(0, activeIdx)}/${Math.max(0, activeTotal)}`;
+        header.appendChild(titleEl);
+        header.appendChild(countEl);
+        pop.appendChild(header);
+
+        const list = document.createElement("div");
+        list.className = "s1-history-popover-list";
+
+        const isReview = Boolean(typeof SessionState !== "undefined" && SessionState && SessionState.historyReviewMode);
+        const reviewIdx = isReview ? Number(SessionState.historyReviewIndex) : null;
+
+        if (activeIdx <= 0) {
+            const empty = document.createElement("div");
+            empty.className = "px-2 py-3 text-xs text-text-secondary";
+            empty.textContent = wt("s1.history_list_empty", "Пока нет пройденных заданий");
+            list.appendChild(empty);
+        } else {
+            for (let i = 0; i < activeIdx; i += 1) {
+                const info = getHistorySlotMeta(i);
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "s1-history-popover-item";
+                btn.setAttribute("data-reviewable", info.reviewable ? "true" : "false");
+                btn.setAttribute("data-history-index", String(i));
+                if (isReview && reviewIdx === i) {
+                    btn.setAttribute("data-reviewing", "true");
+                }
+                btn.disabled = !info.reviewable;
+                btn.title = info.reviewable
+                    ? `#${i + 1} · ${info.title}`
+                    : wt("s1.history_locked_hint", "Доступно только для верно решённых заданий");
+
+                const dot = document.createElement("span");
+                dot.className = "s1-history-dot";
+                if (info.verdict) dot.setAttribute("data-verdict", info.verdict);
+
+                const num = document.createElement("span");
+                num.style.fontWeight = "700";
+                num.style.flexShrink = "0";
+                num.textContent = `#${i + 1}`;
+
+                const label = document.createElement("span");
+                label.className = "truncate";
+                label.style.flex = "1 1 auto";
+                label.style.minWidth = "0";
+                label.textContent = info.title;
+
+                btn.appendChild(dot);
+                btn.appendChild(num);
+                btn.appendChild(label);
+                if (!info.reviewable) {
+                    const lock = document.createElement("span");
+                    lock.className = "material-symbols-outlined text-[14px] text-text-secondary shrink-0";
+                    lock.setAttribute("aria-hidden", "true");
+                    lock.textContent = "lock";
+                    btn.appendChild(lock);
+                }
+
+                btn.addEventListener("click", (ev) => {
+                    ev.stopPropagation();
+                    if (!info.reviewable) return;
+                    closeHistoryPopover();
+                    if (typeof window !== "undefined" && window.SessionControls && typeof window.SessionControls.enterHistoryReview === "function") {
+                        void window.SessionControls.enterHistoryReview(i);
+                    }
+                });
+                list.appendChild(btn);
+            }
+        }
+        pop.appendChild(list);
+    }
+
+    function bindHistoryPopoverDismiss() {
+        if (typeof document === "undefined" || document._s1HistoryPopoverBound) return;
+        document._s1HistoryPopoverBound = true;
+        document.addEventListener("click", (ev) => {
+            const pop = document.getElementById("s1-history-popover");
+            const track = document.getElementById("progress-track");
+            if (!pop || pop.classList.contains("hidden")) return;
+            if (pop.contains(ev.target) || (track && track.contains(ev.target))) return;
+            closeHistoryPopover();
+        });
+        document.addEventListener("keydown", (ev) => {
+            if (ev.key === "Escape") closeHistoryPopover();
+        });
+    }
+
+    function updateHistoryReviewBanner() {
+        const banner = document.getElementById("s1-history-review-banner");
+        const bannerText = document.getElementById("s1-history-review-banner-text");
+        const returnBtn = document.getElementById("s1-history-return-btn");
+        const returnBtnText = document.getElementById("s1-history-return-btn-text");
+        if (!banner) return;
+
+        const isReview = Boolean(typeof SessionState !== "undefined" && SessionState && SessionState.historyReviewMode);
+        if (!isReview) {
+            banner.classList.add("hidden");
+            return;
+        }
+        const reviewIdx = Number(SessionState.historyReviewIndex || 0);
+        const activeSnapTask = SessionState.activeTaskSnapshot && SessionState.activeTaskSnapshot.task;
+        const activeIdx = activeSnapTask && activeSnapTask.queue && Number.isInteger(activeSnapTask.queue.index)
+            ? activeSnapTask.queue.index
+            : 0;
+
+        if (bannerText) {
+            bannerText.textContent = wt("s1.history_review_banner", "Просмотр пройденного задания #{num}")
+                .replace("{num}", String(reviewIdx + 1));
+        }
+        if (returnBtnText) {
+            returnBtnText.textContent = wt("s1.history_return_btn", "К текущему (#{num})")
+                .replace("{num}", String(activeIdx + 1));
+        }
+        if (returnBtn && !returnBtn._s1Bound) {
+            returnBtn._s1Bound = true;
+            returnBtn.addEventListener("click", () => {
+                if (typeof window !== "undefined" && window.SessionControls && typeof window.SessionControls.exitHistoryReview === "function") {
+                    window.SessionControls.exitHistoryReview();
+                }
+            });
+        }
+        banner.classList.remove("hidden");
+    }
+
     function syncSegmentedProgressTrack(opts) {
         const track = document.getElementById("progress-track");
         if (!track) return;
-        const total = Number(opts && opts.total) || 0;
-        const index = Number(opts && opts.index);
+        const isReviewMode = Boolean(typeof SessionState !== "undefined" && SessionState && SessionState.historyReviewMode);
+        const activeSnapTask = isReviewMode && SessionState.activeTaskSnapshot && SessionState.activeTaskSnapshot.task
+            ? SessionState.activeTaskSnapshot.task
+            : null;
+
+        const task = activeSnapTask || (opts && opts.task) || null;
+        const total = Number(activeSnapTask && activeSnapTask.queue ? activeSnapTask.queue.total : (opts && opts.total)) || 0;
+        const index = Number(activeSnapTask && activeSnapTask.queue ? activeSnapTask.queue.index : (opts && opts.index));
         const safeIndex = Number.isFinite(index) && index >= 0 ? Math.floor(index) : 0;
-        const checked = Boolean(opts && opts.checked);
-        const verdict = opts && (opts.verdict === "ok" || opts.verdict === "fail") ? opts.verdict : null;
-        const pendingJudgement = Boolean(opts && opts.pendingJudgement);
-        const task = (opts && opts.task) || null;
+        const checked = isReviewMode
+            ? Boolean(SessionState.activeTaskSnapshot && SessionState.activeTaskSnapshot.currentTaskChecked)
+            : Boolean(opts && opts.checked);
+        const verdict = isReviewMode
+            ? null
+            : (opts && (opts.verdict === "ok" || opts.verdict === "fail") ? opts.verdict : null);
+        const pendingJudgement = isReviewMode
+            ? Boolean(SessionState.activeTaskSnapshot && SessionState.activeTaskSnapshot.pendingManualJudgement)
+            : Boolean(opts && opts.pendingJudgement);
         const isWarmup = Boolean(task && task.is_warmup);
+        const reviewIndex = isReviewMode ? Number(SessionState.historyReviewIndex) : null;
+
+        if (typeof SessionState !== "undefined" && SessionState && !isReviewMode) {
+            if (!SessionState.historyTitles || typeof SessionState.historyTitles !== "object") {
+                SessionState.historyTitles = {};
+            }
+            const curTitle = String((task && (task.task_name || (task.task_data && (task.task_data.name || task.task_data.title)))) || "").trim();
+            if (curTitle) {
+                SessionState.historyTitles[safeIndex] = curTitle;
+            }
+            if (task && task.queue && Array.isArray(task.queue.history_meta)) {
+                SessionState.historyMeta = task.queue.history_meta;
+            }
+        }
 
         // Fallback to standard continuous #progress-bar for single-task or ultra-long (>48) sessions
         if (total <= 1 || total > 48) {
             track.classList.remove("has-segments");
             const existing = track.querySelector("#progress-segments");
             if (existing) existing.remove();
+            if (total > 48) {
+                track.classList.add("has-history-popover");
+                track.setAttribute("role", "button");
+                track.setAttribute("tabindex", "0");
+                track.setAttribute("title", wt("s1.history_open_list_title", "Открыть список пройденных заданий"));
+                bindHistoryPopoverDismiss();
+                if (!track._s1PopoverBound) {
+                    track._s1PopoverBound = true;
+                    const togglePop = (ev) => {
+                        if (!track.classList.contains("has-history-popover")) return;
+                        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+                        const pop = document.getElementById("s1-history-popover");
+                        if (!pop) return;
+                        const willOpen = pop.classList.contains("hidden");
+                        if (willOpen) {
+                            const curTask = (SessionState && SessionState.historyReviewMode && SessionState.activeTaskSnapshot)
+                                ? SessionState.activeTaskSnapshot.task
+                                : (SessionState && SessionState.currentTask);
+                            const curTot = Number(curTask && curTask.queue ? curTask.queue.total : total) || 0;
+                            const curIdx = Number(curTask && curTask.queue ? curTask.queue.index : safeIndex) || 0;
+                            renderHistoryPopover(curTot, curIdx);
+                            pop.classList.remove("hidden");
+                            pop.removeAttribute("hidden");
+                        } else {
+                            closeHistoryPopover();
+                        }
+                    };
+                    track.addEventListener("click", togglePop);
+                    track.addEventListener("keydown", (ev) => {
+                        if (ev.key === "Enter" || ev.key === " ") {
+                            ev.preventDefault();
+                            togglePop(ev);
+                        }
+                    });
+                }
+            } else {
+                track.classList.remove("has-history-popover");
+                track.removeAttribute("role");
+                track.removeAttribute("tabindex");
+                closeHistoryPopover();
+            }
             return;
         }
+
+        track.classList.remove("has-history-popover");
+        track.removeAttribute("role");
+        track.removeAttribute("tabindex");
+        closeHistoryPopover();
 
         if (typeof SessionState !== "undefined" && SessionState) {
             const iterKey = [
@@ -825,7 +1058,7 @@
                     }
                 }
             }
-            if (checked && verdict) {
+            if (!isReviewMode && checked && verdict) {
                 SessionState.progressVerdicts[safeIndex] = verdict;
             }
         }
@@ -840,8 +1073,29 @@
             segContainer = document.createElement("div");
             segContainer.id = "progress-segments";
             segContainer.className = "s1-progress-segments";
-            segContainer.setAttribute("aria-hidden", "true");
             track.appendChild(segContainer);
+        }
+        if (!segContainer._s1HistoryBound) {
+            segContainer._s1HistoryBound = true;
+            const handleActivate = (target) => {
+                const segEl = target && typeof target.closest === "function" ? target.closest(".s1-progress-seg") : null;
+                if (!segEl || segEl.getAttribute("data-seg-reviewable") !== "true") return;
+                const slotIdx = Number(segEl.getAttribute("data-seg-index"));
+                if (!Number.isInteger(slotIdx) || slotIdx < 0) return;
+                if (typeof window !== "undefined" && window.SessionControls && typeof window.SessionControls.enterHistoryReview === "function") {
+                    void window.SessionControls.enterHistoryReview(slotIdx);
+                }
+            };
+            segContainer.addEventListener("click", (ev) => handleActivate(ev.target));
+            segContainer.addEventListener("keydown", (ev) => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                    const segEl = ev.target && typeof ev.target.closest === "function" ? ev.target.closest(".s1-progress-seg") : null;
+                    if (segEl && segEl.getAttribute("data-seg-reviewable") === "true") {
+                        ev.preventDefault();
+                        handleActivate(segEl);
+                    }
+                }
+            });
         }
 
         const existingSegs = segContainer.children;
@@ -861,16 +1115,42 @@
             let stateName = "upcoming";
             if (i < safeIndex) {
                 stateName = verdictsMap[i] || (isWarmup ? "warmup" : "done");
-            } else if (i === safeIndex) {
-                if (pendingJudgement) {
-                    stateName = "pending";
-                } else if (checked && verdict) {
-                    stateName = verdict;
+                const info = getHistorySlotMeta(i);
+                if (info.reviewable) {
+                    seg.setAttribute("data-seg-reviewable", "true");
+                    seg.setAttribute("role", "button");
+                    seg.setAttribute("tabindex", "0");
+                    seg.setAttribute("title", `#${i + 1} · ${info.title}`);
+                    seg.setAttribute("aria-label", `#${i + 1} · ${info.title}`);
                 } else {
-                    stateName = isWarmup ? "warmup" : "current";
+                    seg.setAttribute("data-seg-reviewable", "false");
+                    seg.removeAttribute("role");
+                    seg.removeAttribute("tabindex");
+                    seg.setAttribute("title", wt("s1.history_locked_hint", "Доступно только для верно решённых заданий"));
+                    seg.removeAttribute("aria-label");
+                }
+            } else {
+                seg.removeAttribute("data-seg-reviewable");
+                seg.removeAttribute("role");
+                seg.removeAttribute("tabindex");
+                seg.removeAttribute("title");
+                seg.removeAttribute("aria-label");
+                if (i === safeIndex) {
+                    if (pendingJudgement) {
+                        stateName = "pending";
+                    } else if (checked && verdict) {
+                        stateName = verdict;
+                    } else {
+                        stateName = isWarmup ? "warmup" : "current";
+                    }
                 }
             }
             seg.setAttribute("data-seg-state", stateName);
+            if (isReviewMode && reviewIndex === i) {
+                seg.setAttribute("data-seg-reviewing", "true");
+            } else {
+                seg.removeAttribute("data-seg-reviewing");
+            }
         }
     }
 
@@ -1022,14 +1302,14 @@
             SessionState.currentEvaluationResult = result;
             SessionState.pendingManualJudgement = pendingUserJudgement;
             const doneBar = document.getElementById("progress-bar");
-            if (doneBar) {
+            if (doneBar && !SessionState.historyReviewMode) {
                 if (pendingUserJudgement) {
                     doneBar.removeAttribute("data-verdict");
                 } else {
                     doneBar.setAttribute("data-verdict", success ? "success" : "fail");
                 }
             }
-            if (SessionState.currentTask) {
+            if (SessionState.currentTask && !SessionState.historyReviewMode) {
                 const idx = SessionState.currentTask.queue?.index ?? SessionState.currentTaskIndex ?? SessionState.currentTask.index ?? 0;
                 const tot = SessionState.currentTask.queue?.total ?? SessionState.totalTasks ?? SessionState.currentTask.total ?? 0;
                 if (!pendingUserJudgement && doneBar && tot > 0) {
@@ -2123,8 +2403,12 @@
             }
         }
 
-        const index = task.queue?.index ?? (typeof SessionState !== 'undefined' && SessionState?.currentTaskIndex != null ? SessionState.currentTaskIndex : null) ?? task.index ?? 0;
-        const total = task.queue?.total ?? (typeof SessionState !== 'undefined' && SessionState?.totalTasks != null ? SessionState.totalTasks : null) ?? task.total ?? 0;
+        const isHistoryReviewRender = Boolean(typeof SessionState !== "undefined" && SessionState && SessionState.historyReviewMode);
+        const frontierTask = isHistoryReviewRender && SessionState.activeTaskSnapshot && SessionState.activeTaskSnapshot.task
+            ? SessionState.activeTaskSnapshot.task
+            : task;
+        const index = frontierTask.queue?.index ?? (typeof SessionState !== 'undefined' && SessionState?.currentTaskIndex != null ? SessionState.currentTaskIndex : null) ?? frontierTask.index ?? 0;
+        const total = frontierTask.queue?.total ?? (typeof SessionState !== 'undefined' && SessionState?.totalTasks != null ? SessionState.totalTasks : null) ?? frontierTask.total ?? 0;
         const progressCluster = document.querySelector(".s1-progress-cluster");
         const progressTrack = document.getElementById("progress-track");
         const isSingleTaskProgress = !total || total <= 1;
@@ -2230,17 +2514,21 @@
 
         scheduleHeaderTitleToggleSync();
 
-        if (SessionState) {
+        if (SessionState && !isHistoryReviewRender) {
             SessionState.currentTaskChecked = false;
             SessionState.currentEvaluationResult = null;
             SessionState.pendingManualJudgement = false;
         }
-        const completedCount = (typeof SessionState !== 'undefined' && SessionState?.currentTaskChecked) ? (index + 1) : index;
+        const completedCount = isHistoryReviewRender
+            ? (SessionState.activeTaskSnapshot && SessionState.activeTaskSnapshot.currentTaskChecked ? (index + 1) : index)
+            : ((typeof SessionState !== 'undefined' && SessionState?.currentTaskChecked) ? (index + 1) : index);
         const percent = total > 0 ? Math.min(100, Math.max(0, (completedCount / total) * 100)) : 0;
         if (progressBar) {
             progressBar.style.width = `${percent}%`;
-            progressBar.removeAttribute("data-verdict");
-            progressBar.classList.toggle("is-warmup-bar", Boolean(task.is_warmup));
+            if (!isHistoryReviewRender) {
+                progressBar.removeAttribute("data-verdict");
+            }
+            progressBar.classList.toggle("is-warmup-bar", Boolean(frontierTask.is_warmup));
         }
         syncSegmentedProgressTrack({
             task,
@@ -2629,6 +2917,7 @@
         restoreCheckedTaskState: restoreCheckedTaskState,
         restoreDraftToUI: restoreDraftToUI,
         restoreViewStateToUI: restoreViewStateToUI,
+        updateHistoryReviewBanner: updateHistoryReviewBanner,
         getCurrentEffectiveTaskType: getCurrentEffectiveTaskType,
         isHandledByClickUI: isHandledByClickUI,
         currentTaskHandledByClickUI: currentTaskHandledByClickUI

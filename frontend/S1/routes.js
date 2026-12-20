@@ -27,6 +27,7 @@
         // API Endpoints
         API: {
             GET_TASK: (sessionId) => `/api/session/${encode(sessionId)}/task`,
+            GET_HISTORY_TASK: (sessionId, queueIndex) => `/api/session/${encode(sessionId)}/history/${encode(queueIndex)}`,
             SAVE_UI_STATE: (sessionId) => `/api/session/${encode(sessionId)}/ui-state`,
             PAUSE: (sessionId) => `/api/session/${encode(sessionId)}/pause`,
             RESUME: (sessionId) => `/api/session/${encode(sessionId)}/resume`,

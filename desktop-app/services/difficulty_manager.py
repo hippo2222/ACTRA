@@ -768,7 +768,10 @@ class DifficultyManager:
 
     def _enhance_open_answer_task(self, task_data: Dict[str, Any], level: int) -> Dict[str, Any]:
         content = task_data.get("content", {})
+        if not isinstance(content, dict):
+            content = {}
         questions = content.get("questions")
+        has_reference = bool(str(content.get("reference_answer") or "").strip())
         if isinstance(questions, list) and len(questions) > 0:
             filtered_questions = self.filter_open_answer_questions_for_level(questions, level)
             content["questions"] = filtered_questions
@@ -784,7 +787,12 @@ class DifficultyManager:
                 content["hint"] = first_q.get("hint")
             if "max_length" in first_q:
                 content["max_length"] = first_q.get("max_length")
+            has_reference = any(
+                isinstance(q, dict) and bool(str(q.get("reference_answer") or "").strip())
+                for q in filtered_questions
+            )
 
+        content["interaction_mode"] = "flashcard" if (int(level) == 1 and has_reference) else "text_input"
         task_data["content"] = content
         return task_data
 

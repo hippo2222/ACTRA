@@ -296,29 +296,40 @@
             syncActionBarVisibility();
             return;
         }
-        const canShowNext = !!SessionState.canGoNext && !!SessionState.currentTaskChecked;
+        const isHistoryReview = Boolean(SessionState.historyReviewMode);
+        const canShowNext = isHistoryReview || (!!SessionState.canGoNext && !!SessionState.currentTaskChecked);
         const task = SessionState.currentTask || null;
-        const qIndex = task?.queue?.index ?? SessionState.currentTaskIndex ?? task?.index ?? 0;
-        const qTotal = task?.queue?.total ?? SessionState.totalTasks ?? task?.total ?? 0;
+        const activeSnapshotTask = isHistoryReview && SessionState.activeTaskSnapshot && SessionState.activeTaskSnapshot.task
+            ? SessionState.activeTaskSnapshot.task
+            : task;
+        const qIndex = activeSnapshotTask?.queue?.index ?? SessionState.currentTaskIndex ?? activeSnapshotTask?.index ?? 0;
+        const qTotal = activeSnapshotTask?.queue?.total ?? SessionState.totalTasks ?? activeSnapshotTask?.total ?? 0;
         const smartRetryScheduled = !!(
+            !isHistoryReview &&
             SessionState.currentEvaluationResult &&
             SessionState.currentEvaluationResult.details &&
             SessionState.currentEvaluationResult.details.smart_retry &&
             SessionState.currentEvaluationResult.details.smart_retry.scheduled === true
         );
-        const isLastInQueue = !smartRetryScheduled && qTotal > 0 && qIndex + 1 >= qTotal;
+        const isLastInQueue = !isHistoryReview && !smartRetryScheduled && qTotal > 0 && qIndex + 1 >= qTotal;
         const isSingleTaskSession = qTotal === 1;
 
         const nextLabelEl = nextBtn.querySelector(".truncate");
         if (nextLabelEl) {
-            const td = task && task.task_data && typeof task.task_data === "object" ? task.task_data : null;
-            const nestedQuestions = td?.content?.questions || td?.questions || task?.questions;
-            const isMultiQuestionTask = Array.isArray(nestedQuestions) && nestedQuestions.length > 1;
-            const label = isLastInQueue
-                ? wt("s1.finish_and_results_btn", "К результатам")
-                : isMultiQuestionTask
-                    ? wt("s1.next_task_explicit_btn", "Следующее задание")
-                    : wt("s1.next_btn", "Следующее");
+            let label;
+            if (isHistoryReview) {
+                const targetNum = Number.isFinite(Number(qIndex)) ? Number(qIndex) + 1 : 1;
+                label = wt("s1.history_return_btn", "К текущему (#{num})").replace("{num}", String(targetNum));
+            } else {
+                const td = task && task.task_data && typeof task.task_data === "object" ? task.task_data : null;
+                const nestedQuestions = td?.content?.questions || td?.questions || task?.questions;
+                const isMultiQuestionTask = Array.isArray(nestedQuestions) && nestedQuestions.length > 1;
+                label = isLastInQueue
+                    ? wt("s1.finish_and_results_btn", "К результатам")
+                    : isMultiQuestionTask
+                        ? wt("s1.next_task_explicit_btn", "Следующее задание")
+                        : wt("s1.next_btn", "Следующее");
+            }
             nextLabelEl.textContent = label;
             nextBtn.dataset.defaultLabel = label;
         }

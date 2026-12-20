@@ -527,7 +527,7 @@ class TestSessionAPIOpenAnswerIntegration:
             "answer_key": copy.deepcopy(task_data["content"]),
         }
 
-        # 1. Initial attempt: GET /task hides reference_answer & keywords; check_open_answer_step evaluates q1 without advancing queue
+        # 1. Initial attempt at L2 (text_input): GET /task hides reference_answer & keywords; check_open_answer_step evaluates q1 without advancing queue
         session_init = ComplexSession(
             id="sess_seq_init",
             complex_id="comp_1",
@@ -535,7 +535,7 @@ class TestSessionAPIOpenAnswerIntegration:
             start_time=datetime.utcnow(),
             iteration=1,
             current_task_index=0,
-            queue=[QueuedTask(task_ref=task_ref, difficulty=1, is_retry=False)],
+            queue=[QueuedTask(task_ref=task_ref, difficulty=2, is_retry=False)],
             completed_tasks=[],
         )
         session_manager = MagicMock()
@@ -574,7 +574,7 @@ class TestSessionAPIOpenAnswerIntegration:
         assert session_init.current_task_index == 0
         assert session_init.completed_tasks == []
 
-        # 2. Partial retry (q1 mastered, q2 failed): GET /task includes q1 in retry_context_steps and hides q2 reference_answer
+        # 2. Partial retry at L2 (q1 mastered, q2 failed): GET /task includes q1 in retry_context_steps and hides q2 reference_answer
         session_retry = ComplexSession(
             id="sess_seq_retry",
             complex_id="comp_1",
@@ -582,7 +582,7 @@ class TestSessionAPIOpenAnswerIntegration:
             start_time=datetime.utcnow(),
             iteration=1,
             current_task_index=0,
-            queue=[QueuedTask(task_ref=task_ref, difficulty=1, is_retry=True)],
+            queue=[QueuedTask(task_ref=task_ref, difficulty=2, is_retry=True)],
             completed_tasks=[],
             test_failed_subtests={task_ref: [1]},
         )
@@ -695,5 +695,72 @@ class TestSessionAPIOpenAnswerIntegration:
         assert step_resp is not None and step_resp["ok"] is True
         assert step_resp["result"]["success"] is True
         assert step_resp["result"]["details"]["question_id"] == "q1"
+
+    def test_l1_flashcard_mode_and_evaluation_single_and_multi(self):
+        dm = DifficultyManager()
+        evaluator = TaskEvaluatorService()
+
+        single_td = {
+            "type": "open_answer",
+            "content": {
+                "question": "Какой признак?",
+                "reference_answer": "Кончик ЭТТ латеральнее трахеи.",
+                "keywords": ["трахеи"],
+            },
+        }
+        l1 = dm.enhance_task_for_level(copy.deepcopy(single_td), 1)
+        l2 = dm.enhance_task_for_level(copy.deepcopy(single_td), 2)
+        assert l1["content"]["interaction_mode"] == "flashcard"
+        assert l2["content"]["interaction_mode"] == "text_input"
+
+        # Single flashcard know / forgot
+        res_know = evaluator.evaluate_open_answer_task(
+            {"mode": "flashcard", "self_rating": "know"},
+            {"reference_answer": "Кончик ЭТТ латеральнее трахеи.", "keywords": ["трахеи"]},
+            l1,
+        )
+        assert res_know.success is True
+        assert res_know.score == 100.0
+        assert res_know.details["mode"] == "flashcard"
+
+        res_forgot = evaluator.evaluate_open_answer_task(
+            {"mode": "flashcard", "self_rating": "forgot"},
+            {"reference_answer": "Кончик ЭТТ латеральнее трахеи.", "keywords": ["трахеи"]},
+            l1,
+        )
+        assert res_forgot.success is False
+        assert res_forgot.score == 0.0
+        assert res_forgot.details["requires_user_judgement"] is False
+
+        # Multi-question flashcard produces failed_subtests only for 'forgot'
+        multi_td = {
+            "type": "open_answer",
+            "content": {
+                "display_mode": "sequential",
+                "questions": [
+                    {"id": "q1", "question": "Q1", "reference_answer": "A1", "keywords": ["a1"]},
+                    {"id": "q2", "question": "Q2", "reference_answer": "A2", "keywords": ["a2"]},
+                ],
+            },
+        }
+        multi_l1 = dm.enhance_task_for_level(copy.deepcopy(multi_td), 1)
+        assert multi_l1["content"]["interaction_mode"] == "flashcard"
+        res_multi = evaluator.evaluate_open_answer_task(
+            {"mode": "flashcard", "flashcard_ratings": {"q1": "know", "q2": "forgot"}},
+            multi_l1["content"],
+            multi_l1,
+        )
+        assert res_multi.success is False
+        assert res_multi.details["correct_count"] == 1
+        assert res_multi.details["total_count"] == 2
+        assert [f["index"] for f in res_multi.details["failed_subtests"]] == [1]
+
+        # Fallback to text_input when reference_answer is empty
+        no_ref_td = {
+            "type": "open_answer",
+            "content": {"question": "Q?", "reference_answer": "", "keywords": ["k"]},
+        }
+        no_ref_l1 = dm.enhance_task_for_level(copy.deepcopy(no_ref_td), 1)
+        assert no_ref_l1["content"]["interaction_mode"] == "text_input"
 
 

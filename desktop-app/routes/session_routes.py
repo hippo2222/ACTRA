@@ -1376,6 +1376,21 @@ def cancel_session(session_id: str) -> Any:
     return jsonify(_json_safe(data)), status
 
 
+@session_bp.route("/api/session/<string:session_id>/history/<int:queue_index>", methods=["GET"])
+def get_history_task(session_id: str, queue_index: int) -> Any:
+    """Return read-only snapshot of a previously passed green queue slot without mutating session state."""
+    ctx = get_ctx()
+    session_api = ctx.session_api
+    current_user_id = getattr(ctx, "user_id", None)
+    data = session_api.get_history_task(
+        session_id,
+        queue_index,
+        user_id=current_user_id,
+    )
+    status_code = int(data.pop("status_code", 200 if data.get("ok") else 404))
+    return jsonify(_json_safe(data)), status_code
+
+
 @session_bp.route("/api/session/<string:session_id>/iteration-results", methods=["GET"])
 def get_iteration_results(session_id: str) -> Any:
     ctx = get_ctx()

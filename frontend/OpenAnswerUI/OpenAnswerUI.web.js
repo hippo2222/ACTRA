@@ -33,6 +33,13 @@
     renderSequentialStepFn: null,
     retryContextSteps: [],
     originalTotalSteps: null,
+    isFlashcardMode: false,
+    flashcardRevealed: false,
+    flashcardRating: null,
+    flashcardRatings: {},
+    flashcardRevealBtn: null,
+    flashcardForgotBtn: null,
+    flashcardKnowBtn: null,
   };
 
   function _resetState() {
@@ -63,6 +70,13 @@
     state.renderSequentialStepFn = null;
     state.retryContextSteps = [];
     state.originalTotalSteps = null;
+    state.isFlashcardMode = false;
+    state.flashcardRevealed = false;
+    state.flashcardRating = null;
+    state.flashcardRatings = {};
+    state.flashcardRevealBtn = null;
+    state.flashcardForgotBtn = null;
+    state.flashcardKnowBtn = null;
   }
 
   function _resolveSessionId() {
@@ -1134,6 +1148,103 @@
           border-color: var(--color-border-strong, #475569);
           color: var(--color-text-on-dark, #f1f5f9);
         }
+        .oa-fc-card {
+          border-radius: 14px;
+          border: 1px solid var(--color-border-strong, #cbd5e1);
+          background-color: var(--color-surface-1, #ffffff);
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+        }
+        .dark .oa-fc-card {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #334155);
+        }
+        .oa-fc-front {
+          padding: 18px 20px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .oa-fc-back {
+          padding: 16px 20px 18px;
+          border-top: 1px solid color-mix(in srgb, var(--color-success, #10b981) 30%, var(--color-border-subtle, #e2e8f0) 70%);
+          background-color: color-mix(in srgb, var(--color-success-light, #dcfce7) 48%, var(--color-surface-1, #ffffff) 52%);
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          animation: oaFcReveal 0.2s ease-out;
+        }
+        .dark .oa-fc-back {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 14%, var(--color-surface-1, #1e293b) 86%);
+          border-top-color: color-mix(in srgb, var(--color-success, #10b981) 32%, var(--color-border-strong, #334155) 68%);
+        }
+        .oa-fc-reveal-btn {
+          width: 100%;
+          padding: 10px 16px;
+          border-radius: 10px;
+          border: 1px solid var(--color-primary, #271b80);
+          background-color: var(--color-primary, #271b80);
+          color: var(--color-primary-fg, #ffffff);
+          font-size: 0.9rem;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          cursor: pointer;
+          transition: opacity 0.15s ease;
+        }
+        .oa-fc-reveal-btn:hover { opacity: 0.94; }
+        .oa-fc-reveal-btn .oa-kbd {
+          background: rgba(255, 255, 255, 0.22);
+          color: #ffffff;
+        }
+        .oa-fc-forgot-btn {
+          flex: 1 1 160px;
+          padding: 10px 14px;
+          border-radius: 10px;
+          border: 1px solid color-mix(in srgb, var(--color-danger, #ef4444) 35%, var(--color-border-strong, #cbd5e1) 65%);
+          background-color: color-mix(in srgb, var(--color-danger, #ef4444) 10%, var(--color-surface-1, #ffffff) 90%);
+          color: var(--color-danger, #b91c1c);
+          font-size: 0.88rem;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          cursor: pointer;
+        }
+        .dark .oa-fc-forgot-btn {
+          background-color: color-mix(in srgb, var(--color-danger, #ef4444) 16%, var(--color-surface-1, #1e293b) 84%);
+          color: #fca5a5;
+        }
+        .oa-fc-know-btn {
+          flex: 1 1 160px;
+          padding: 10px 14px;
+          border-radius: 10px;
+          border: 1px solid var(--color-success, #15803d);
+          background-color: var(--color-success, #15803d);
+          color: #ffffff;
+          font-size: 0.88rem;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          cursor: pointer;
+        }
+        .oa-fc-know-btn .oa-kbd {
+          background: rgba(255, 255, 255, 0.22);
+          color: #ffffff;
+        }
+        @keyframes oaFcReveal {
+          from { opacity: 0; transform: translateY(5px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .oa-fc-back { animation: none; }
+        }
       `;
       document.head.appendChild(style);
     }
@@ -1176,6 +1287,8 @@
 
     const imgRaw = _getImagePath(taskDto);
     const imgUrl = _resolveImageUrl(imgRaw);
+    const isFlashcardMode = String(content.interaction_mode || "").trim().toLowerCase() === "flashcard";
+    state.isFlashcardMode = isFlashcardMode;
 
     function createThumbnailPreview(url, caption) {
       const wrapper = _createEl(
@@ -1215,6 +1328,254 @@
       wrapper.appendChild(img);
       wrapper.appendChild(zoomBtn);
       return wrapper;
+    }
+
+    if (isFlashcardMode) {
+      const checkBtnEl = typeof document !== "undefined" ? document.getElementById("check-answer-btn") : null;
+      if (checkBtnEl) {
+        checkBtnEl.classList.add("hidden");
+        checkBtnEl.disabled = true;
+      }
+
+      const fcQuestions = hasMultipleQuestions
+        ? rawQuestions.map((q, idx) => ({
+            id: String((q && q.id) || `q_${idx + 1}`),
+            question: _safeText((q && q.question) || (q && q.prompt) || ""),
+            reference_answer: _safeText((q && q.reference_answer) || ""),
+            explanation: _safeText((q && q.explanation) || ""),
+            hint: _safeText((q && q.hint) || ""),
+            original_step_number: q && q.original_step_number != null ? Number(q.original_step_number) : null,
+          }))
+        : [
+            {
+              id: "single",
+              question: _safeText(question || title || ""),
+              reference_answer: _safeText(
+                content.reference_answer ||
+                (taskDto && taskDto.reference_answer) ||
+                ""
+              ),
+              explanation: _safeText(
+                content.explanation ||
+                (taskDto && taskDto.explanation) ||
+                (td && td.explanation) ||
+                ""
+              ),
+              hint: _safeText(content.hint || ""),
+              original_step_number: 1,
+            },
+          ];
+
+      state.isMultiQuestion = hasMultipleQuestions;
+      state.questions = fcQuestions;
+      state.currentStepIndex = 0;
+      state.flashcardRatings = {};
+      state.flashcardRating = null;
+      state.flashcardRevealed = false;
+
+      const fcOuter = _createEl("div", "w-full space-y-3", "");
+      fcOuter.setAttribute("data-openanswerui", "flashcard-mode");
+
+      // Separated static image on top (never flips or disappears on reveal)
+      if (imgUrl) {
+        const staticMediaWrap = _createEl("div", "w-full", "");
+        staticMediaWrap.setAttribute("data-openanswerui", "flashcard-static-image");
+        const preview = createThumbnailPreview(imgUrl, question || title || "Image");
+        preview.style.height = "clamp(200px, 30vh, 300px)";
+        staticMediaWrap.appendChild(preview);
+        fcOuter.appendChild(staticMediaWrap);
+      }
+
+      const fcMount = _createEl("div", "w-full space-y-2.5", "");
+      fcOuter.appendChild(fcMount);
+
+      function triggerFlashcardSubmit() {
+        state.isLocked = true;
+        if (
+          typeof window !== "undefined" &&
+          window.SessionControls &&
+          typeof window.SessionControls.handleSubmitAnswer === "function"
+        ) {
+          void window.SessionControls.handleSubmitAnswer({ autoAdvance: true });
+        } else if (typeof window !== "undefined" && typeof window.handleSubmitAnswer === "function") {
+          void window.handleSubmitAnswer({ autoAdvance: true });
+        }
+      }
+
+      function renderFlashcardStep() {
+        fcMount.innerHTML = "";
+        state.flashcardRevealed = false;
+        state.flashcardRevealBtn = null;
+        state.flashcardForgotBtn = null;
+        state.flashcardKnowBtn = null;
+
+        const totalActive = fcQuestions.length;
+        const currentIdx = Math.min(state.currentStepIndex, totalActive - 1);
+        const currentQ = fcQuestions[currentIdx];
+        const allPriorContext = Array.isArray(state.retryContextSteps) ? state.retryContextSteps : [];
+        const currentDisplayNum = Number(currentQ.original_step_number || (allPriorContext.length + currentIdx + 1));
+        const visiblePrior = allPriorContext.filter((ctx) => {
+          const stepNum = Number(ctx && ctx.step_number);
+          return !Number.isFinite(stepNum) || stepNum < currentDisplayNum;
+        });
+
+        if (hasMultipleQuestions) {
+          const totalDisplay = Number(state.originalTotalSteps || (allPriorContext.length + totalActive));
+          const progressBar = _createEl(
+            "div",
+            "flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-2 px-3.5 py-2 text-xs font-semibold text-text-secondary",
+            ""
+          );
+          progressBar.appendChild(
+            _createEl(
+              "span",
+              "",
+              wt("openanswerui.step_progress", "Вопрос {current} из {total}")
+                .replace("{current}", String(currentDisplayNum))
+                .replace("{total}", String(totalDisplay))
+            )
+          );
+          progressBar.appendChild(
+            _createEl("span", "", wt("openanswerui.flashcard_l1_badge", "Карточка · L1"))
+          );
+          fcMount.appendChild(progressBar);
+
+          // Prior mastered retry context + completed steps in this attempt
+          visiblePrior.forEach((ctx) => {
+            const ctxRow = _createEl(
+              "div",
+              "rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2 text-xs text-text-main dark:text-text-on-dark",
+              ""
+            );
+            ctxRow.appendChild(
+              _createEl("strong", "font-semibold", `${wt("openanswerui.step_label", "Шаг")} ${ctx.step_number}: `)
+            );
+            ctxRow.appendChild(document.createTextNode(_safeText(ctx.reference_answer || ctx.question)));
+            fcMount.appendChild(ctxRow);
+          });
+
+          for (let i = 0; i < currentIdx; i += 1) {
+            const pastQ = fcQuestions[i];
+            const pastRating = state.flashcardRatings[pastQ.id];
+            const pastRow = _createEl(
+              "div",
+              "rounded-xl border border-border-subtle bg-surface-2 px-3.5 py-2 text-xs text-text-main dark:text-text-on-dark",
+              ""
+            );
+            const pastLabel = pastRating === "know"
+              ? wt("openanswerui.fc_know", "Помню")
+              : wt("openanswerui.fc_forgot", "Не помню");
+            pastRow.appendChild(
+              _createEl("strong", "font-semibold", `${wt("openanswerui.step_label", "Шаг")} ${pastQ.original_step_number || i + 1} (${pastLabel}): `)
+            );
+            pastRow.appendChild(document.createTextNode(pastQ.reference_answer || pastQ.question));
+            fcMount.appendChild(pastRow);
+          }
+        }
+
+        const fcCard = _createEl("div", "oa-fc-card", "");
+        fcCard.setAttribute("data-openanswerui", "flashcard-card");
+
+        const front = _createEl("div", "oa-fc-front", "");
+        if (content.case_text && currentIdx === 0) {
+          front.appendChild(
+            _createEl("div", "text-xs font-medium text-text-secondary whitespace-pre-wrap", _safeText(content.case_text))
+          );
+        }
+        front.appendChild(
+          _createEl("div", "text-base font-bold leading-snug text-text-main dark:text-text-on-dark whitespace-pre-wrap", currentQ.question)
+        );
+        if (currentQ.hint) {
+          const hintEl = _createEl("div", "text-xs text-text-secondary italic", currentQ.hint);
+          front.appendChild(hintEl);
+        }
+
+        const revealWrap = _createEl("div", "pt-1", "");
+        const revealBtn = _createEl("button", "oa-fc-reveal-btn", "");
+        revealBtn.type = "button";
+        revealBtn.setAttribute("data-openanswerui", "flashcard-reveal");
+        revealBtn.appendChild(_createEl("span", "", wt("openanswerui.fc_show_answer", "Показать ответ")));
+        revealBtn.appendChild(_createEl("span", "oa-kbd", "Space"));
+        revealWrap.appendChild(revealBtn);
+        front.appendChild(revealWrap);
+
+        const back = _createEl("div", "oa-fc-back hidden", "");
+        back.setAttribute("data-openanswerui", "flashcard-back");
+        back.appendChild(
+          _createEl(
+            "div",
+            "text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300",
+            wt("openanswerui.reference_revealed", "Эталонный ответ:").replace(/:\s*$/, "")
+          )
+        );
+        back.appendChild(
+          _createEl("div", "text-sm leading-relaxed text-text-main dark:text-text-on-dark whitespace-pre-wrap", currentQ.reference_answer)
+        );
+        if (currentQ.explanation) {
+          const expDiv = _createEl(
+            "div",
+            "rounded-lg border border-border-subtle bg-surface-1/80 dark:bg-surface-2/80 px-3 py-2 text-xs text-text-secondary whitespace-pre-wrap",
+            ""
+          );
+          expDiv.appendChild(_createEl("strong", "font-semibold text-text-main dark:text-text-on-dark", `${wt("openanswerui.explanation_title", "Пояснение")}: `));
+          expDiv.appendChild(document.createTextNode(currentQ.explanation));
+          back.appendChild(expDiv);
+        }
+
+        const rateRow = _createEl("div", "flex flex-wrap items-center gap-2.5 pt-1", "");
+        const forgotBtn = _createEl("button", "oa-fc-forgot-btn", "");
+        forgotBtn.type = "button";
+        forgotBtn.setAttribute("data-openanswerui", "flashcard-forgot");
+        forgotBtn.appendChild(_createEl("span", "", wt("openanswerui.fc_forgot", "Не помню")));
+        forgotBtn.appendChild(_createEl("span", "oa-kbd", "1"));
+
+        const knowBtn = _createEl("button", "oa-fc-know-btn", "");
+        knowBtn.type = "button";
+        knowBtn.setAttribute("data-openanswerui", "flashcard-know");
+        knowBtn.appendChild(_createEl("span", "", wt("openanswerui.fc_know", "Помню")));
+        knowBtn.appendChild(_createEl("span", "oa-kbd", "2"));
+
+        rateRow.appendChild(forgotBtn);
+        rateRow.appendChild(knowBtn);
+        back.appendChild(rateRow);
+
+        revealBtn.addEventListener("click", () => {
+          if (state.isLocked || state.flashcardRevealed) return;
+          state.flashcardRevealed = true;
+          revealWrap.classList.add("hidden");
+          back.classList.remove("hidden");
+        });
+
+        const handleRate = (rating) => {
+          if (state.isLocked || !state.flashcardRevealed) return;
+          forgotBtn.disabled = true;
+          knowBtn.disabled = true;
+          state.flashcardRating = rating;
+          state.flashcardRatings[currentQ.id] = rating;
+          if (currentIdx < totalActive - 1) {
+            state.currentStepIndex = currentIdx + 1;
+            renderFlashcardStep();
+          } else {
+            triggerFlashcardSubmit();
+          }
+        };
+
+        forgotBtn.addEventListener("click", () => handleRate("forgot"));
+        knowBtn.addEventListener("click", () => handleRate("know"));
+
+        state.flashcardRevealBtn = revealBtn;
+        state.flashcardForgotBtn = forgotBtn;
+        state.flashcardKnowBtn = knowBtn;
+
+        fcCard.appendChild(front);
+        fcCard.appendChild(back);
+        fcMount.appendChild(fcCard);
+      }
+
+      renderFlashcardStep();
+      root.appendChild(fcOuter);
+      container.appendChild(root);
+      return;
     }
 
     function _createAdditionalInfoWidget(infoText) {
@@ -2015,6 +2376,19 @@
   };
 
   OpenAnswerUI.getUserAnswerPayload = function getUserAnswerPayload() {
+    if (state.isFlashcardMode) {
+      if (state.isMultiQuestion && state.questions.length > 0) {
+        return {
+          mode: "flashcard",
+          flashcard_ratings: { ...state.flashcardRatings },
+          self_rating: state.flashcardRating || "forgot",
+        };
+      }
+      return {
+        mode: "flashcard",
+        self_rating: state.flashcardRating || "forgot",
+      };
+    }
     if (state.isMultiQuestion && state.questions.length > 0) {
       const answers = {};
       state.questions.forEach((q) => {
@@ -2602,6 +2976,31 @@
   }
 
   OpenAnswerUI.applyCheckFeedback = function applyCheckFeedback(result) {
+    if (state.isFlashcardMode) {
+      _setInputLocked(true);
+      state.flashcardRevealed = true;
+      if (state.root && typeof state.root.querySelectorAll === "function") {
+        state.root.querySelectorAll('[data-openanswerui="flashcard-back"]').forEach((el) => el.classList.remove("hidden"));
+        state.root.querySelectorAll('[data-openanswerui="flashcard-reveal"]').forEach((el) => {
+          el.disabled = true;
+          if (el.parentElement) el.parentElement.classList.add("hidden");
+        });
+      }
+      const fcDetails = result && result.details && typeof result.details === "object" ? result.details : {};
+      const fcRating = String(fcDetails.self_rating || state.flashcardRating || (result && result.success ? "know" : "forgot")).toLowerCase();
+      if (state.flashcardForgotBtn) {
+        state.flashcardForgotBtn.disabled = true;
+        if (fcRating === "forgot") state.flashcardForgotBtn.setAttribute("data-selected", "true");
+      }
+      if (state.flashcardKnowBtn) {
+        state.flashcardKnowBtn.disabled = true;
+        if (fcRating === "know") state.flashcardKnowBtn.setAttribute("data-selected", "true");
+      }
+      if (state.flashcardRevealBtn) state.flashcardRevealBtn.disabled = true;
+      _syncCheckButtonState();
+      return;
+    }
+
     if (!result || typeof result !== "object") {
       _setInputLocked(true);
       _syncCheckButtonState();
@@ -2677,7 +3076,41 @@
     _syncCheckButtonState();
   };
 
+  OpenAnswerUI.isFlashcardMode = function isFlashcardMode() {
+    return !!state.isFlashcardMode;
+  };
+
+  OpenAnswerUI.handleFlashcardShortcut = function handleFlashcardShortcut(ev) {
+    if (!state.isFlashcardMode || state.isLocked) return false;
+    if (!state.flashcardRevealed) {
+      if (ev.key === " " || ev.key === "Spacebar" || ev.key === "Enter") {
+        if (state.flashcardRevealBtn && typeof state.flashcardRevealBtn.click === "function") {
+          if (typeof ev.preventDefault === "function") ev.preventDefault();
+          state.flashcardRevealBtn.click();
+          return true;
+        }
+      }
+      return false;
+    }
+    if (ev.key === "1" || ev.key === "ArrowLeft") {
+      if (state.flashcardForgotBtn && !state.flashcardForgotBtn.disabled) {
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        state.flashcardForgotBtn.click();
+        return true;
+      }
+    }
+    if (ev.key === "2" || ev.key === "ArrowRight") {
+      if (state.flashcardKnowBtn && !state.flashcardKnowBtn.disabled) {
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        state.flashcardKnowBtn.click();
+        return true;
+      }
+    }
+    return false;
+  };
+
   OpenAnswerUI.isAnswerValid = function isAnswerValid() {
+    if (state.isFlashcardMode) return true;
     if (state.isMultiQuestion && state.questions.length > 0) {
       if (state.displayMode === "sequential") {
         // Still block full-task submit on intermediate sequential steps
@@ -2795,8 +3228,13 @@
   OpenAnswerUI.cleanup = function cleanup() {
     if (typeof document !== "undefined") {
       const btn = document.getElementById("check-answer-btn");
-      if (btn && btn.hasAttribute("data-openanswer-empty")) {
-        _setHostCheckBtnState(btn, false);
+      if (btn) {
+        if (btn.hasAttribute("data-openanswer-empty")) {
+          _setHostCheckBtnState(btn, false);
+        }
+        if (state.isFlashcardMode) {
+          btn.classList.remove("hidden");
+        }
       }
     }
     _resetState();

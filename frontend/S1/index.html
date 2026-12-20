@@ -429,12 +429,168 @@
       height: 100%;
     }
     .s1-progress-seg {
+      position: relative;
       flex: 1 1 0;
       min-width: 3px;
       height: 7px;
       border-radius: 999px;
       background-color: var(--color-border-subtle, #e2e8f0);
-      transition: background-color 180ms ease, height 180ms ease, box-shadow 180ms ease;
+      transition: background-color 180ms ease, height 180ms ease, box-shadow 180ms ease, transform 160ms ease;
+    }
+    .s1-progress-seg[data-seg-reviewable="true"]::before {
+      content: "";
+      position: absolute;
+      inset: -10px 0;
+    }
+    .s1-progress-seg[data-seg-reviewable="true"] {
+      cursor: pointer;
+    }
+    .s1-progress-seg[data-seg-reviewable="true"]:hover,
+    .s1-progress-seg[data-seg-reviewable="true"]:focus-visible {
+      height: 10px;
+      transform: translateY(-0.5px);
+      outline: none;
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-success, #16a34a) 35%, transparent);
+    }
+    .s1-progress-seg[data-seg-reviewable="false"] {
+      cursor: not-allowed;
+    }
+    .s1-progress-seg[data-seg-reviewing="true"] {
+      height: 10px;
+      box-shadow: 0 0 0 2px var(--color-surface-1, #ffffff), 0 0 0 4px var(--color-primary, #4338ca);
+    }
+    #progress-track.has-history-popover {
+      position: relative;
+      cursor: pointer;
+    }
+    #progress-track.has-history-popover:hover {
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary, #4338ca) 25%, transparent);
+    }
+    .s1-history-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      z-index: 60;
+      width: 300px;
+      max-width: min(320px, calc(100vw - 24px));
+      border-radius: 12px;
+      border: 1px solid var(--color-border-strong, #cbd5e1);
+      background-color: var(--color-surface-1, #ffffff);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+      padding: 8px;
+      color: var(--color-text-main, #0f172a);
+    }
+    html.dark .s1-history-popover {
+      background-color: var(--color-surface-2, #1e293b);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+    }
+    .s1-history-popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 6px 8px;
+      border-bottom: 1px solid var(--color-border-subtle, #e2e8f0);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--color-text-secondary, #475569);
+    }
+    .s1-history-popover-list {
+      max-height: 280px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding-top: 6px;
+    }
+    .s1-history-popover-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 8px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      font-size: 12px;
+      line-height: 1.3;
+      color: var(--color-text-main, #0f172a);
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+    .s1-history-popover-item[data-reviewable="true"] {
+      cursor: pointer;
+    }
+    .s1-history-popover-item[data-reviewable="true"]:hover {
+      background-color: var(--color-bg-hover, #f1f5f9);
+      border-color: var(--color-border-subtle, #e2e8f0);
+    }
+    .s1-history-popover-item[data-reviewable="false"] {
+      cursor: not-allowed;
+      opacity: 0.62;
+    }
+    .s1-history-popover-item[data-reviewing="true"] {
+      border-color: var(--color-primary, #4338ca);
+      background-color: color-mix(in srgb, var(--color-primary, #4338ca) 10%, transparent);
+    }
+    .s1-history-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      background-color: var(--color-border-strong, #94a3b8);
+    }
+    .s1-history-dot[data-verdict="ok"] {
+      background-color: var(--color-success, #16a34a);
+    }
+    .s1-history-dot[data-verdict="fail"] {
+      background-color: var(--color-error, #dc2626);
+    }
+    .s1-history-review-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--color-primary, #4338ca);
+      background-color: var(--color-surface-1, #ffffff);
+      color: var(--color-text-main, #0f172a);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    html.dark .s1-history-review-banner {
+      background-color: var(--color-surface-2, #1e293b);
+    }
+    .s1-history-review-banner.hidden {
+      display: none !important;
+    }
+    .s1-history-return-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: none;
+      background-color: var(--color-primary, #4338ca);
+      color: var(--color-primary-fg, #ffffff);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: opacity 150ms ease;
+    }
+    .s1-history-return-btn:hover {
+      opacity: 0.92;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .s1-progress-seg,
+      .s1-history-popover-item,
+      .s1-history-return-btn {
+        transition: none !important;
+      }
     }
     html.dark .s1-progress-seg {
       background-color: var(--color-border-strong, #334155);
@@ -1082,7 +1238,7 @@
               </div>
             </div>
             <div class="s1-toolbar-actions">
-              <div class="s1-progress-cluster flex flex-col" data-onboarding-target="s1-progress">
+              <div class="s1-progress-cluster relative flex flex-col" data-onboarding-target="s1-progress">
                 <div class="flex items-center justify-between gap-3 min-w-0">
                   <p id="progress-label" class="text-xs font-medium leading-normal text-text-secondary whitespace-nowrap shrink-0" data-i18n="s1.progress_label_prefix">
                     Задание –
@@ -1095,6 +1251,7 @@
                   <div id="progress-bar" class="task-chip h-2 rounded-full bg-primary progress-animated"
                     style="width: 0%"></div>
                 </div>
+                <div id="s1-history-popover" class="s1-history-popover hidden" role="dialog" aria-label="Пройденные задания" data-i18n-aria="s1.history_list_title" hidden></div>
               </div>
               <div class="s1-toolbar-primary flex items-center gap-2" data-onboarding-target="s1-controls">
                 <button id="s1-theory-btn"
@@ -1264,6 +1421,16 @@
             </dialog>
             <!-- Task header + content (без дополнительной белой карточки) -->
             <div id="s1-task-stage" class="pt-2 pb-8 px-1 @container s1-page-enter w-full max-w-6xl mx-auto">
+              <div id="s1-history-review-banner" class="s1-history-review-banner hidden" role="status" aria-live="polite">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">history</span>
+                  <span id="s1-history-review-banner-text" class="truncate"></span>
+                </span>
+                <button id="s1-history-return-btn" type="button" class="s1-history-return-btn">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+                  <span id="s1-history-return-btn-text"></span>
+                </button>
+              </div>
               <div id="task-header-block"
                 class="mb-4 hidden flex-col gap-1 rounded-2xl border border-border-strong bg-surface-1 px-4 py-4 shadow-sm">
                 <p id="task-header-label" class="text-xs font-semibold uppercase tracking-wide text-text-secondary" data-i18n="s1.task_header_label">

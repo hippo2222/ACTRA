@@ -31,6 +31,12 @@
         skipBeforeUnloadPrompt: false,
         progressVerdicts: {},
         progressSegmentKey: null,
+        historyReviewMode: false,
+        historyReviewIndex: null,
+        activeTaskSnapshot: null,
+        historySnapshots: {},
+        historyTitles: {},
+        historyMeta: [],
 
         isEphemeralSession() {
             if (this.isPreview === true) return true;
@@ -49,7 +55,9 @@
             this.isLoading = false;
             this.autoSubmitting = false;
             this.skipBeforeUnloadPrompt = false;
-            // Keep sessionId and paused state
+            this.historyReviewMode = false;
+            this.historyReviewIndex = null;
+            // Keep sessionId, paused state, and history caches
         }
     };
 

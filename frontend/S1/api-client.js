@@ -160,6 +160,12 @@
             });
         },
 
+        async getHistoryTask(sessionId, queueIndex) {
+            return requestJson(SessionRoutes.API.GET_HISTORY_TASK(sessionId, queueIndex), {
+                method: "GET",
+            });
+        },
+
         async saveTaskUiState(sessionId, uiStatePayload = null) {
             const payload =
                 uiStatePayload && typeof uiStatePayload === "object"
