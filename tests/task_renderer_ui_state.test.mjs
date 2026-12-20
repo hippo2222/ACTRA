@@ -322,7 +322,7 @@ describe("TaskRenderer UI state", () => {
     );
     expect(promptEl?.tagName).toBe("H3");
     expect(promptEl?.textContent || "").not.toContain("Текст задания");
-    expect(promptEl?.nextElementSibling?.querySelector("img")).toBeTruthy();
+    expect(document.querySelector(".oa-split-media img")).toBeTruthy();
   });
 
   it("renders hosted open-answer media through the canonical asset content URL", () => {

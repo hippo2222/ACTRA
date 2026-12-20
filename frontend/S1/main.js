@@ -782,7 +782,8 @@
 
             const theoryContext = await resolveTheorySessionContext(response.task);
             renderTheorySessionContext(theoryContext);
-            if (typeof document !== 'undefined') {
+            const applyS1TabTitle = () => {
+                if (typeof document === 'undefined') return;
                 const rawComplexTitle =
                     (theoryContext && theoryContext.complexTitle) ||
                     (response.task && (response.task.complex_name || response.task.complex_title)) ||
@@ -795,6 +796,18 @@
                 } else {
                     document.title = wt('s1.page_title', 'Сессия — ACTRA');
                 }
+            };
+            applyS1TabTitle();
+            if (typeof window !== 'undefined' && !window._s1TabTitleListenerBound) {
+                window._s1TabTitleListenerBound = true;
+                window.addEventListener('i18n:changed', () => {
+                    if (typeof window._s1ApplyTabTitle === 'function') {
+                        window._s1ApplyTabTitle();
+                    }
+                });
+            }
+            if (typeof window !== 'undefined') {
+                window._s1ApplyTabTitle = applyS1TabTitle;
             }
             if (typeof resetUiStateAutosaveTracking === 'function') {
                 resetUiStateAutosaveTracking();

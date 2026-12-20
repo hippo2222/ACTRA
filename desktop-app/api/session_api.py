@@ -1982,6 +1982,14 @@ class SessionAPI:
             if isinstance(first_task_data.get("meta"), dict):
                 first_task_data["meta"]["full_name"] = task_name
 
+        if task_name and current_task_ref:
+            try:
+                if not hasattr(self, "_task_title_cache") or self._task_title_cache is None:
+                    self._task_title_cache = {}
+                self._task_title_cache[str(current_task_ref)] = str(task_name).strip()
+            except Exception:
+                pass
+
         return {
             "session_id": session_id,
             "complex_id": getattr(session, "complex_id", None),
@@ -3052,26 +3060,14 @@ class SessionAPI:
         return verdicts
 
     def _resolve_task_title(self, task_ref: str) -> str:
-        """Resolve and cache human-readable task title by task_ref without repeated storage reads."""
+        """Resolve human-readable task title from in-memory cache without extra storage I/O."""
         ref = str(task_ref or "").strip()
         if not ref:
             return ""
         cache = getattr(self, "_task_title_cache", None)
         if isinstance(cache, dict) and ref in cache:
             return cache[ref]
-        title = ""
-        parts = ref.split("/")
-        if len(parts) >= 3 and getattr(self, "_storage_service", None) is not None:
-            try:
-                loaded = self._storage_service.load_task(parts[0], parts[1], parts[-1])
-                if isinstance(loaded, dict):
-                    td = loaded.get("task_data") if isinstance(loaded.get("task_data"), dict) else {}
-                    title = str(td.get("name") or td.get("title") or loaded.get("name") or loaded.get("title") or "").strip()
-            except Exception:
-                title = ""
-        if isinstance(cache, dict) and title:
-            cache[ref] = title
-        return title
+        return ""
 
     @classmethod
     def _build_queue_history_meta(
@@ -4487,6 +4483,14 @@ class SessionAPI:
                 sanitized_content["questions"] = sanitized_questions
                 client_task_data = dict(task_data)
                 client_task_data["content"] = sanitized_content
+
+        if task_name and current_task_ref:
+            try:
+                if not hasattr(self, "_task_title_cache") or self._task_title_cache is None:
+                    self._task_title_cache = {}
+                self._task_title_cache[str(current_task_ref)] = str(task_name).strip()
+            except Exception:
+                pass
 
         return {
             "session_id": session_id,

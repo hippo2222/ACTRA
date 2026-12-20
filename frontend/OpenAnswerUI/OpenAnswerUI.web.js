@@ -1170,6 +1170,41 @@
         .oa-fc-reveal-wrap.hidden {
           display: none !important;
         }
+        .oa-split-layout {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 16px;
+          align-items: start;
+          width: 100%;
+        }
+        .oa-split-media {
+          width: 100%;
+          min-width: 0;
+        }
+        .oa-split-media .oa-thumb-card {
+          max-width: none !important;
+          height: clamp(220px, 32vh, 320px) !important;
+        }
+        .oa-split-content {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          min-width: 0;
+          width: 100%;
+        }
+        @media (min-width: 1024px) {
+          .oa-split-layout {
+            grid-template-columns: minmax(320px, 44%) minmax(0, 1fr);
+            gap: 20px;
+          }
+          .oa-split-media {
+            position: sticky;
+            top: 16px;
+          }
+          .oa-split-media .oa-thumb-card {
+            height: clamp(360px, 62vh, 560px) !important;
+          }
+        }
         .oa-fc-case-card {
           border-radius: 14px;
           border: 1px solid var(--color-border-subtle, #e2e8f0);
@@ -1381,6 +1416,41 @@
         .oa-fc-reveal-wrap.hidden {
           display: none !important;
         }
+        .oa-split-layout {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 16px;
+          align-items: start;
+          width: 100%;
+        }
+        .oa-split-media {
+          width: 100%;
+          min-width: 0;
+        }
+        .oa-split-media .oa-thumb-card {
+          max-width: none !important;
+          height: clamp(220px, 32vh, 320px) !important;
+        }
+        .oa-split-content {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          min-width: 0;
+          width: 100%;
+        }
+        @media (min-width: 1024px) {
+          .oa-split-layout {
+            grid-template-columns: minmax(320px, 44%) minmax(0, 1fr);
+            gap: 20px;
+          }
+          .oa-split-media {
+            position: sticky;
+            top: 16px;
+          }
+          .oa-split-media .oa-thumb-card {
+            height: clamp(360px, 62vh, 560px) !important;
+          }
+        }
         .oa-fc-case-card {
           border-radius: 14px;
           border: 1px solid var(--color-border-subtle, #e2e8f0);
@@ -1561,7 +1631,7 @@
     function createThumbnailPreview(url, caption) {
       const wrapper = _createEl(
         "div",
-        "group relative mx-auto w-full max-w-4xl overflow-hidden rounded-xl border border-border-strong bg-surface-2 shadow-inner cursor-zoom-in",
+        "oa-thumb-card group relative mx-auto w-full max-w-4xl overflow-hidden rounded-xl border border-border-strong bg-surface-2 shadow-inner cursor-zoom-in",
         ""
       );
       wrapper.style.height = "clamp(220px, 34vh, 360px)";
@@ -1641,8 +1711,25 @@
       state.flashcardRating = null;
       state.flashcardRevealed = false;
 
-      const fcOuter = _createEl("div", "w-full space-y-3", "");
+      if (imgUrl) {
+        root.className = "mx-auto flex w-full max-w-6xl flex-col gap-3 py-1 sm:py-2";
+      }
+
+      const fcOuter = _createEl("div", imgUrl ? "oa-split-layout" : "w-full space-y-3", "");
       fcOuter.setAttribute("data-openanswerui", "flashcard-mode");
+
+      // Separated static image on the left (sticky on desktop, stacked on <1024px; never flips on reveal)
+      let fcContentHost = fcOuter;
+      if (imgUrl) {
+        const staticMediaWrap = _createEl("div", "oa-split-media", "");
+        staticMediaWrap.setAttribute("data-openanswerui", "flashcard-static-image");
+        staticMediaWrap.appendChild(createThumbnailPreview(imgUrl, question || title || "Image"));
+        fcOuter.appendChild(staticMediaWrap);
+
+        const rightCol = _createEl("div", "oa-split-content", "");
+        fcOuter.appendChild(rightCol);
+        fcContentHost = rightCol;
+      }
 
       // Persistent clinical / task context block (visible on all steps with readable body typography)
       if (content.case_text && String(content.case_text).trim()) {
@@ -1656,22 +1743,12 @@
         const fcCaseBody = _createEl("div", "oa-fc-case-body", _safeText(content.case_text));
         fcCaseCard.appendChild(fcCaseLabel);
         fcCaseCard.appendChild(fcCaseBody);
-        fcOuter.appendChild(fcCaseCard);
-      }
-
-      // Separated static image on top (never flips or disappears on reveal)
-      if (imgUrl) {
-        const staticMediaWrap = _createEl("div", "w-full", "");
-        staticMediaWrap.setAttribute("data-openanswerui", "flashcard-static-image");
-        const preview = createThumbnailPreview(imgUrl, question || title || "Image");
-        preview.style.height = "clamp(200px, 30vh, 300px)";
-        staticMediaWrap.appendChild(preview);
-        fcOuter.appendChild(staticMediaWrap);
+        fcContentHost.appendChild(fcCaseCard);
       }
 
       const fcMount = _createEl("div", "w-full space-y-2.5", "");
       fcMount.setAttribute("data-openanswerui", "flashcard-mount");
-      fcOuter.appendChild(fcMount);
+      fcContentHost.appendChild(fcMount);
 
       function triggerFlashcardSubmit() {
         state.isLocked = true;
@@ -1949,10 +2026,6 @@
         card.appendChild(q);
       }
 
-      if (imgUrl) {
-        card.appendChild(createThumbnailPreview(imgUrl, question || title || "Task image"));
-      }
-
       const singleInfoText = content.hint || td.hint || (rawQuestions.length === 1 && rawQuestions[0].hint) || "";
       const infoWidget = _createAdditionalInfoWidget(singleInfoText);
       if (infoWidget) {
@@ -2003,7 +2076,20 @@
       } else if (hintCaption) {
         card.appendChild(hintCaption);
       }
-      root.appendChild(card);
+      if (imgUrl) {
+        root.className = "mx-auto flex w-full max-w-6xl flex-col gap-3 py-1 sm:py-2";
+        const splitWrap = _createEl("div", "oa-split-layout", "");
+        splitWrap.setAttribute("data-openanswerui", "split-layout");
+        const mediaCol = _createEl("div", "oa-split-media", "");
+        mediaCol.appendChild(createThumbnailPreview(imgUrl, question || title || "Task image"));
+        const contentCol = _createEl("div", "oa-split-content", "");
+        contentCol.appendChild(card);
+        splitWrap.appendChild(mediaCol);
+        splitWrap.appendChild(contentCol);
+        root.appendChild(splitWrap);
+      } else {
+        root.appendChild(card);
+      }
       container.appendChild(root);
 
       state.root = root;
@@ -2036,15 +2122,29 @@
     state.questions = rawQuestions;
     state.displayMode = String(content.display_mode || "simultaneous").toLowerCase();
     const isSimultaneousMulti = state.displayMode !== "sequential";
+    const multiWidthCls = imgUrl ? "max-w-6xl" : "max-w-4xl";
     root.className = isSimultaneousMulti
-      ? "mx-auto flex w-full max-w-4xl flex-col gap-2 py-0.5 sm:py-1"
-      : "mx-auto flex w-full max-w-4xl flex-col gap-3 py-1 sm:py-2";
+      ? `mx-auto flex w-full ${multiWidthCls} flex-col gap-2 py-0.5 sm:py-1`
+      : `mx-auto flex w-full ${multiWidthCls} flex-col gap-3 py-1 sm:py-2`;
+
+    let multiContentHost = root;
+    if (imgUrl) {
+      const multiSplit = _createEl("div", "oa-split-layout", "");
+      multiSplit.setAttribute("data-openanswerui", "split-layout");
+      const mediaCol = _createEl("div", "oa-split-media", "");
+      mediaCol.appendChild(createThumbnailPreview(imgUrl, content.case_text || title || "Case image"));
+      const contentCol = _createEl("div", "oa-split-content", "");
+      multiSplit.appendChild(mediaCol);
+      multiSplit.appendChild(contentCol);
+      root.appendChild(multiSplit);
+      multiContentHost = contentCol;
+    }
 
     // 1. Case Text Context Block (if present)
     if (content.case_text) {
       const caseCard = _createEl(
         "div",
-        "oa-case-prompt rounded-2xl border border-border-subtle px-4 py-2.5 shadow-xs oa-card-entry",
+        "oa-case-prompt oa-fc-case-card oa-card-entry",
         ""
       );
       caseCard.setAttribute("data-openanswerui", "case-context");
@@ -2052,23 +2152,18 @@
       const caseBody = _createEl("div", "min-w-0 flex-1", "");
       const caseLabel = _createEl(
         "div",
-        "mb-1 text-xs font-semibold text-text-secondary",
+        "mb-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary",
         wt("openanswerui.case_text_label", "Описание случая")
       );
       const caseP = _createEl(
         "div",
-        "text-sm leading-6 text-text-main dark:text-text-on-dark whitespace-pre-line",
+        "oa-fc-case-body",
         content.case_text
       );
       caseBody.appendChild(caseLabel);
       caseBody.appendChild(caseP);
       caseCard.appendChild(caseBody);
-      root.appendChild(caseCard);
-    }
-
-    // 2. Global task images preview
-    if (imgUrl) {
-      root.appendChild(createThumbnailPreview(imgUrl, content.case_text || title || "Case image"));
+      multiContentHost.appendChild(caseCard);
     }
 
     // 3. Questions display depending on mode
@@ -2077,7 +2172,7 @@
       // SEQUENTIAL MODE (step-by-step reasoning)
       // -----------------------------------------------------------------------
       const seqMount = _createEl("div", "flex flex-col gap-3 w-full", "");
-      root.appendChild(seqMount);
+      multiContentHost.appendChild(seqMount);
 
       function renderSequentialStep() {
         if (typeof window !== "undefined" && window.TaskRenderer && typeof window.TaskRenderer.reclaimActionBar === "function") {
@@ -2651,7 +2746,7 @@
         listContainer.appendChild(simFooter);
       }
 
-      root.appendChild(listContainer);
+      multiContentHost.appendChild(listContainer);
     }
 
     container.appendChild(root);

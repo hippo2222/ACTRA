@@ -153,7 +153,9 @@ def test_get_history_task_allows_green_blocks_red_and_preserves_session_state():
     assert future_resp["ok"] is False
     assert future_resp["status_code"] == 404
 
-    # history_meta resolves real titles from storage via title_resolver even when details lacks task_name
+    # history_meta resolves cached real titles via title_resolver without extra load_task calls
+    api._task_title_cache["m/t/oa_ok"] = "Смещение трахеи"
+    api._task_title_cache["m/t/oa_fail"] = "Пневмоторакс"
     meta = api._build_queue_history_meta(session, 2, title_resolver=api._resolve_task_title)
     assert meta[0]["title"] == "Смещение трахеи"
     assert meta[1]["title"] == "Пневмоторакс"

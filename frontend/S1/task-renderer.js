@@ -2136,7 +2136,13 @@
             const effType = pickEffectiveTaskType(task);
             const effSubtype = getTaskSubtype(task);
             if ((effType === "click" && effSubtype === "error_detection") || effType === "open_answer") {
-                widthClass = "max-w-4xl";
+                const td = task.task_data && typeof task.task_data === "object" ? task.task_data : {};
+                const cnt = td.content && typeof td.content === "object" ? td.content : {};
+                const hasOpenAnswerMedia = effType === "open_answer" && Boolean(
+                    cnt.image_url || cnt.image_path || cnt.image_asset_url || cnt.image_asset_id || cnt.image ||
+                    td.image_url || td.image_path || task.image_url || task.image_path
+                );
+                widthClass = hasOpenAnswerMedia ? "max-w-6xl" : "max-w-4xl";
                 paddingClass = `pt-2 pb-8 px-1 @container${enterCls} w-full`;
             } else if (effType === "sequence_assembly") {
                 const td = (task.task_data && typeof task.task_data === "object") ? task.task_data : {};
