@@ -4,7 +4,7 @@
     var SUPPORTED = ['ru', 'en', 'uk'];
     var DEFAULT_LANG = 'ru';
     var STORAGE_KEY = 'actra_lang';
-    var LOCALE_VERSION = '2026.12.10.2';
+    var LOCALE_VERSION = '2026.12.20.1';
     var VERSION_KEY = 'actra_locale_version';
 
     var _locale = {};
@@ -265,20 +265,43 @@
         updateDOM();
     }
 
-    async function loadLocale(lang) {
+    async function loadLocale(lang, options) {
         var safeLang = SUPPORTED.indexOf(lang) !== -1 ? lang : DEFAULT_LANG;
+        var isBackground = Boolean(options && options.background);
         try {
-            var res = await fetch('/assets/locales/' + safeLang + '.json?v=' + encodeURIComponent(LOCALE_VERSION));
+            var res = await fetch('/assets/locales/' + safeLang + '.json?v=' + encodeURIComponent(LOCALE_VERSION), {
+                cache: 'no-cache'
+            });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             var data = await res.json();
-            applyLocale(data, safeLang);
-            localStorage.setItem(STORAGE_KEY, safeLang);
-            localStorage.setItem('actra_locale_' + safeLang, JSON.stringify(data));
-            localStorage.setItem(VERSION_KEY, LOCALE_VERSION);
+            var freshJson = JSON.stringify(data);
+            var prevJson = null;
+            try {
+                prevJson = typeof localStorage !== 'undefined' ? localStorage.getItem('actra_locale_' + safeLang) : null;
+            } catch (_) {}
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem(STORAGE_KEY, safeLang);
+                    localStorage.setItem('actra_locale_' + safeLang, freshJson);
+                    localStorage.setItem(VERSION_KEY, LOCALE_VERSION);
+                }
+            } catch (_) {}
+            if (isBackground) {
+                if (safeLang === _lang && freshJson !== prevJson) {
+                    applyLocale(data, safeLang);
+                    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                        window.dispatchEvent(new CustomEvent('i18n:changed', { detail: { lang: safeLang, previousLang: safeLang, revalidated: true } }));
+                    }
+                }
+            } else {
+                applyLocale(data, safeLang);
+            }
         } catch (e) {
-            console.warn('[i18n] Failed to load locale:', safeLang, e);
-            if (safeLang !== DEFAULT_LANG) {
-                await loadLocale(DEFAULT_LANG);
+            if (!isBackground) {
+                console.warn('[i18n] Failed to load locale:', safeLang, e);
+                if (safeLang !== DEFAULT_LANG) {
+                    await loadLocale(DEFAULT_LANG);
+                }
             }
         }
     }
@@ -327,6 +350,8 @@
         }
         if (!hadCached) {
             await loadLocale(lang);
+        } else {
+            loadLocale(lang, { background: true });
         }
         _initialized = true;
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {

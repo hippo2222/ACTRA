@@ -1990,9 +1990,22 @@ class SessionAPI:
             except Exception:
                 pass
 
+        resolved_complex_name = None
+        try:
+            _cid = getattr(session, "complex_id", None)
+            if _cid and getattr(self, "_complex_service", None) is not None:
+                _cobj = self._complex_service.get_complex(_cid)
+                if _cobj is not None:
+                    _cname = str(getattr(_cobj, "name", "") or "").strip()
+                    if _cname:
+                        resolved_complex_name = _cname
+        except Exception:
+            resolved_complex_name = None
+
         return {
             "session_id": session_id,
             "complex_id": getattr(session, "complex_id", None),
+            "complex_name": resolved_complex_name,
             "task_ref": first_source_ref,
             "module_id": first_parts[0],
             "topic_id": first_parts[1],
@@ -3990,11 +4003,16 @@ class SessionAPI:
             total_in_queue = stats.get("total_in_queue", 0)
 
         # Вычисляем метаданные порядка (phase/chain/retry) без изменения логики очереди.
+        resolved_complex_name = None
         try:
             complex_obj = None
             complex_id = getattr(session, "complex_id", None)
             if complex_id:
                 complex_obj = self._complex_service.get_complex(complex_id)
+                if complex_obj is not None:
+                    candidate_name = str(getattr(complex_obj, "name", "") or "").strip()
+                    if candidate_name:
+                        resolved_complex_name = candidate_name
 
             # Определяем task_type (для phase)
             resolved_task_type = None
@@ -4495,6 +4513,7 @@ class SessionAPI:
         return {
             "session_id": session_id,
             "complex_id": getattr(session, "complex_id", None),
+            "complex_name": resolved_complex_name,
             "is_preview": bool(
                 getattr(session, "is_preview", False)
                 or str(getattr(session, "complex_id", "") or "").strip() == "task_preview"
