@@ -30,9 +30,40 @@
     stepLocked: {},
     stepOverrides: {},
     activeStepActionBtn: null,
+    renderSequentialStepFn: null,
     retryContextSteps: [],
     originalTotalSteps: null,
   };
+
+  function _resetState() {
+    state.taskDto = null;
+    state.container = null;
+    state.root = null;
+    state.textarea = null;
+    state.answerShell = null;
+    state.answerShells = {};
+    state.counter = null;
+    state.maxLength = null;
+    state.isLocked = false;
+    state.isMultiQuestion = false;
+    state.displayMode = "simultaneous";
+    state.questions = [];
+    state.currentStepIndex = 0;
+    state.textareas = {};
+    state.counters = {};
+    state.feedbackContainers = {};
+    state.card = null;
+    state.singleFeedbackContainer = null;
+    state.stepCards = {};
+    state.stepAnswers = {};
+    state.stepResults = {};
+    state.stepLocked = {};
+    state.stepOverrides = {};
+    state.activeStepActionBtn = null;
+    state.renderSequentialStepFn = null;
+    state.retryContextSteps = [];
+    state.originalTotalSteps = null;
+  }
 
   function _resolveSessionId() {
     if (state.taskDto && state.taskDto.session_id) {
@@ -359,6 +390,18 @@
     return _getTextareaValue(qid).trim().length > 0;
   }
 
+  function _setHostCheckBtnState(btn, isEmpty) {
+    if (!btn) return;
+    const labelEl = btn.querySelector(".truncate") || btn;
+    if (isEmpty) {
+      btn.setAttribute("data-openanswer-empty", "true");
+      labelEl.textContent = wt("openanswerui.dont_know_show_btn", "Не знаю · Показать ответ");
+    } else {
+      btn.removeAttribute("data-openanswer-empty");
+      labelEl.textContent = wt("s1.check_btn", "Проверить");
+    }
+  }
+
   function _syncCheckButtonState() {
     try {
       const btn = document.getElementById("check-answer-btn");
@@ -366,16 +409,25 @@
         if (state.isMultiQuestion && state.questions.length > 0) {
           if (state.displayMode === "sequential") {
             const isOnLastStep = state.currentStepIndex >= state.questions.length - 1;
-            const allAnswered = state.questions.every(
-              (q) => (state.stepAnswers[String(q.id)] || _getTextareaValue(q.id)).trim().length > 0
-            );
-            btn.disabled = state.isLocked || !isOnLastStep || !allAnswered;
+            const currentQ = state.questions[state.currentStepIndex];
+            const currentHasText = currentQ
+              ? (state.stepAnswers[String(currentQ.id)] || _getTextareaValue(currentQ.id)).trim().length > 0
+              : false;
+            btn.disabled = state.isLocked || !isOnLastStep;
+            if (isOnLastStep && !state.isLocked) {
+              _setHostCheckBtnState(btn, !currentHasText);
+            } else {
+              _setHostCheckBtnState(btn, false);
+            }
           } else {
-            const allValid = state.questions.every((q) => _isNonEmptyAnswer(q.id));
-            btn.disabled = state.isLocked || !allValid;
+            const anyFilled = state.questions.some((q) => _isNonEmptyAnswer(q.id));
+            btn.disabled = state.isLocked;
+            _setHostCheckBtnState(btn, !state.isLocked && !anyFilled);
           }
         } else {
-          btn.disabled = state.isLocked || !_isNonEmptyAnswer();
+          const hasText = _isNonEmptyAnswer();
+          btn.disabled = state.isLocked;
+          _setHostCheckBtnState(btn, !state.isLocked && !hasText);
         }
       }
 
@@ -907,28 +959,12 @@
   }
 
   OpenAnswerUI.render = function render(container, taskDto) {
+    _resetState();
     state.taskDto = taskDto;
     state.container = container;
-    state.root = null;
-    state.textarea = null;
-    state.counter = null;
-    state.maxLength = null;
-    state.isLocked = false;
-    state.isMultiQuestion = false;
-    state.displayMode = "simultaneous";
-    state.questions = [];
-    state.currentStepIndex = 0;
-    state.textareas = {};
-    state.counters = {};
-    state.feedbackContainers = {};
-    state.stepCards = {};
-    state.stepAnswers = {};
-    state.stepResults = {};
-    state.stepLocked = {};
-    state.stepOverrides = {};
-    state.activeStepActionBtn = null;
 
     if (!container) return;
+    container.innerHTML = "";
 
     const root = _createEl("div", "mx-auto flex w-full max-w-4xl flex-col gap-4 py-2 sm:py-4", "");
 
@@ -992,6 +1028,112 @@
         .dark .oa-kw-chip-found {
           background-color: color-mix(in srgb, var(--color-success, #10b981) 18%, var(--color-surface-1, #1e293b) 82%);
         }
+        .oa-compare-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 12px;
+          width: 100%;
+          min-width: 0;
+        }
+        @media (max-width: 720px) {
+          .oa-compare-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        .oa-compare-pane {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          padding: 13px 16px;
+          border-radius: 12px;
+          border: 1px solid var(--color-border-subtle, #e2e8f0);
+          background-color: var(--color-surface-2, #f8fafc);
+          min-width: 0;
+          box-sizing: border-box;
+        }
+        .dark .oa-compare-pane {
+          border-color: var(--color-border-strong, #334155);
+          background-color: var(--color-surface-2, #1e293b);
+        }
+        .oa-compare-pane--ref {
+          background-color: color-mix(in srgb, var(--color-success-light, #dcfce7) 48%, var(--color-surface-1, #ffffff) 52%);
+          border-color: color-mix(in srgb, var(--color-success, #10b981) 30%, var(--color-border-subtle, #e2e8f0) 70%);
+        }
+        .dark .oa-compare-pane--ref {
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 14%, var(--color-surface-1, #1e293b) 86%);
+          border-color: color-mix(in srgb, var(--color-success, #10b981) 34%, var(--color-border-strong, #334155) 66%);
+        }
+        .oa-compare-head {
+          font-size: 0.72rem;
+          font-weight: 800;
+          letter-spacing: 0.05em;
+          text-transform: uppercase;
+          color: var(--color-text-secondary, #64748b);
+        }
+        .oa-compare-pane--ref .oa-compare-head {
+          color: var(--color-success-text, #065f46);
+        }
+        .dark .oa-compare-pane--ref .oa-compare-head {
+          color: var(--color-success-light, #6ee7b7);
+        }
+        .oa-ref-missing-emph {
+          font-weight: 700;
+          color: inherit;
+          background-color: color-mix(in srgb, var(--color-success, #10b981) 20%, transparent);
+          border-radius: 4px;
+          padding: 0 3px;
+          text-decoration: underline;
+          text-decoration-color: var(--color-success, #059669);
+          text-underline-offset: 3px;
+        }
+        .oa-ref-fallback-keys {
+          margin-top: auto;
+          padding-top: 8px;
+          border-top: 1px dashed color-mix(in srgb, var(--color-success, #10b981) 28%, transparent);
+          font-size: 0.78rem;
+          color: var(--color-text-secondary, #475569);
+        }
+        .oa-judgement-bar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px 14px;
+          padding-top: 12px;
+          border-top: 1px solid var(--color-border-subtle, #e2e8f0);
+        }
+        .dark .oa-judgement-bar {
+          border-top-color: var(--color-border-strong, #334155);
+        }
+        .oa-kbd {
+          font-size: 0.72rem;
+          font-weight: 700;
+          padding: 1px 5px;
+          border-radius: 5px;
+          background: rgba(15, 23, 42, 0.12);
+        }
+        .dark .oa-kbd {
+          background: rgba(255, 255, 255, 0.16);
+        }
+        .oa-judgement-accept-btn {
+          background-color: var(--color-success, #15803d);
+          border: 1px solid var(--color-success, #15803d);
+          color: #ffffff;
+        }
+        .oa-judgement-accept-btn .oa-kbd {
+          background: rgba(255, 255, 255, 0.22);
+          color: #ffffff;
+        }
+        .oa-judgement-reject-btn {
+          background-color: var(--color-surface-1, #ffffff);
+          border: 1px solid var(--color-border-strong, #cbd5e1);
+          color: var(--color-text-main, #0f172a);
+        }
+        .dark .oa-judgement-reject-btn {
+          background-color: var(--color-surface-2, #1e293b);
+          border-color: var(--color-border-strong, #475569);
+          color: var(--color-text-on-dark, #f1f5f9);
+        }
       `;
       document.head.appendChild(style);
     }
@@ -1020,9 +1162,17 @@
     state.stepLocked = {};
     state.stepAnswers = {};
     state.singleFeedbackContainer = null;
+    const normalizedDisplayMode = String(content.display_mode || "").trim().toLowerCase();
+    const hasPartialRetryMeta = rawQuestions.some(
+      (q) => q && typeof q === "object" && q._partial_retry_original_index != null
+    );
     const hasMultipleQuestions =
       rawQuestions.length > 1 ||
-      (rawQuestions.length === 1 && (!!content.case_text || retryContextSteps.length > 0));
+      (rawQuestions.length === 1 &&
+        (!!content.case_text ||
+          retryContextSteps.length > 0 ||
+          normalizedDisplayMode === "sequential" ||
+          hasPartialRetryMeta));
 
     const imgRaw = _getImagePath(taskDto);
     const imgUrl = _resolveImageUrl(imgRaw);
@@ -1279,16 +1429,20 @@
           window.TaskRenderer.reclaimActionBar();
         }
         seqMount.innerHTML = "";
-        const priorContext = Array.isArray(state.retryContextSteps) ? state.retryContextSteps : [];
+        const allPriorContext = Array.isArray(state.retryContextSteps) ? state.retryContextSteps : [];
         const totalActive = state.questions.length;
         const currentIdx = Math.min(state.currentStepIndex, totalActive - 1);
         const currentQ = state.questions[currentIdx];
         const currentQid = String(currentQ.id);
         const isStepChecked = !!state.stepLocked[currentQid];
         const currentStepRes = state.stepResults[currentQid] || null;
-        const displayTotal = priorContext.length + totalActive;
-        const currentDisplayNum = Number(currentQ.original_step_number || (priorContext.length + currentIdx + 1));
-        const completedStepsCount = priorContext.length + currentIdx + (isStepChecked ? 1 : 0);
+        const displayTotal = allPriorContext.length + totalActive;
+        const currentDisplayNum = Number(currentQ.original_step_number || (allPriorContext.length + currentIdx + 1));
+        const priorContext = allPriorContext.filter((ctx) => {
+          const stepNum = Number(ctx && ctx.step_number);
+          return !Number.isFinite(stepNum) || stepNum < currentDisplayNum;
+        });
+        const completedStepsCount = allPriorContext.length + currentIdx + (isStepChecked ? 1 : 0);
 
         // Step Indicator Header
         const indicatorCard = _createEl(
@@ -1594,7 +1748,8 @@
                     user_judgement_choice: normalized,
                   },
                 };
-                renderSequentialStep();
+                state.renderSequentialStepFn = renderSequentialStep;
+      renderSequentialStep();
                 _syncCheckButtonState();
               },
             });
@@ -1612,7 +1767,8 @@
               advanceBtn.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "arrow_forward"));
               advanceBtn.addEventListener("click", () => {
                 state.currentStepIndex = currentIdx + 1;
-                renderSequentialStep();
+                state.renderSequentialStepFn = renderSequentialStep;
+      renderSequentialStep();
                 _syncCheckButtonState();
               });
               state.activeStepActionBtn = advanceBtn;
@@ -1638,26 +1794,36 @@
               stepBtn.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "arrow_forward"));
             }
 
-            stepBtn.disabled = textarea.value.trim().length === 0;
+            const dontKnowStepLabel = wt("openanswerui.dont_know_step_btn", "Не знаю");
+            const syncStepBtnVisual = () => {
+              const hasVal = textarea.value.trim().length > 0;
+              const lbl = hasVal ? stepBtnLabel : dontKnowStepLabel;
+              stepBtnText.textContent = lbl;
+              stepBtn.setAttribute("aria-label", lbl);
+              if (hasVal) {
+                stepBtn.removeAttribute("data-openanswer-empty");
+              } else {
+                stepBtn.setAttribute("data-openanswer-empty", "true");
+              }
+            };
+
+            stepBtn.disabled = false;
+            syncStepBtnVisual();
             state.activeStepActionBtn = stepBtn;
 
             textarea.addEventListener("input", () => {
-              stepBtn.disabled = textarea.value.trim().length === 0;
+              syncStepBtnVisual();
               _syncCheckButtonState();
             });
 
             let checkingInFlight = false;
             stepBtn.addEventListener("click", async () => {
               if (checkingInFlight) return;
-              const val = textarea.value.trim();
-              if (!val) {
-                textarea.focus();
-                return;
-              }
               state.stepAnswers[currentQid] = textarea.value;
               if (!canServerCheckStep) {
                 state.currentStepIndex = currentIdx + 1;
-                renderSequentialStep();
+                state.renderSequentialStepFn = renderSequentialStep;
+      renderSequentialStep();
                 _syncCheckButtonState();
                 return;
               }
@@ -1675,7 +1841,8 @@
                 if (resp && resp.status === 200 && stepResult) {
                   state.stepResults[currentQid] = stepResult;
                   state.stepLocked[currentQid] = true;
-                  renderSequentialStep();
+                  state.renderSequentialStepFn = renderSequentialStep;
+      renderSequentialStep();
                   _syncCheckButtonState();
                   return;
                 }
@@ -1684,8 +1851,8 @@
               } finally {
                 checkingInFlight = false;
               }
-              stepBtnText.textContent = stepBtnLabel;
-              stepBtn.disabled = textarea.value.trim().length === 0;
+              stepBtn.disabled = false;
+              syncStepBtnVisual();
             });
 
             actionsRow.appendChild(stepBtn);
@@ -1728,6 +1895,7 @@
         }
       }
 
+      state.renderSequentialStepFn = renderSequentialStep;
       renderSequentialStep();
     } else {
       // -----------------------------------------------------------------------
@@ -1866,6 +2034,111 @@
     return { answer: _getTextareaValue() };
   };
 
+  function _buildEmphasizedReferenceNodes(container, rawRefText, missingKeywords) {
+    const text = String(rawRefText || "");
+    const keywords = Array.isArray(missingKeywords)
+      ? missingKeywords.map((k) => String(k || "").trim()).filter(Boolean)
+      : [];
+    if (!text || !keywords.length) {
+      container.textContent = text;
+      return keywords;
+    }
+
+    const ranges = [];
+    const unmatched = [];
+    const lowerText = text.toLowerCase();
+
+    function buildWordStemPattern(word) {
+      const clean = String(word || "").trim();
+      if (!clean) return null;
+      const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (clean.length >= 5) {
+        const stemLen = Math.max(4, clean.length - 2);
+        const stem = clean.slice(0, stemLen).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(?<![\\p{L}\\p{N}])${stem}[\\p{L}\\p{N}]*`, "giu");
+      }
+      return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu");
+    }
+
+    keywords.forEach((kw) => {
+      let matched = false;
+      const kwLower = kw.toLowerCase();
+      const directIdx = lowerText.indexOf(kwLower);
+      if (directIdx !== -1) {
+        ranges.push({ start: directIdx, end: directIdx + kw.length });
+        matched = true;
+      } else {
+        const words = kw.split(/\s+/).filter(Boolean);
+        if (words.length > 1) {
+          const phrasePattern = words
+            .map((w) => {
+              const stemLen = w.length >= 5 ? Math.max(4, w.length - 2) : w.length;
+              const stem = w.slice(0, stemLen).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+              return w.length >= 5 ? `${stem}[\\p{L}\\p{N}]*` : stem;
+            })
+            .join("[\\s\\-,/]+");
+          try {
+            const re = new RegExp(`(?<![\\p{L}\\p{N}])${phrasePattern}(?![\\p{L}\\p{N}])`, "giu");
+            const m = re.exec(text);
+            if (m) {
+              ranges.push({ start: m.index, end: m.index + m[0].length });
+              matched = true;
+            }
+          } catch (_) {
+            // ignore regex fallback
+          }
+        }
+        if (!matched) {
+          for (const w of words) {
+            if (w.length < 3) continue;
+            try {
+              const re = buildWordStemPattern(w);
+              const m = re && re.exec(text);
+              if (m) {
+                ranges.push({ start: m.index, end: m.index + m[0].length });
+                matched = true;
+              }
+            } catch (_) {
+              // ignore regex fallback
+            }
+          }
+        }
+      }
+      if (!matched) {
+        unmatched.push(kw);
+      }
+    });
+
+    if (!ranges.length) {
+      container.textContent = text;
+      return unmatched;
+    }
+
+    ranges.sort((a, b) => a.start - b.start || b.end - a.end);
+    const merged = [];
+    for (const r of ranges) {
+      if (!merged.length || r.start > merged[merged.length - 1].end) {
+        merged.push({ start: r.start, end: r.end });
+      } else if (r.end > merged[merged.length - 1].end) {
+        merged[merged.length - 1].end = r.end;
+      }
+    }
+
+    let cursor = 0;
+    merged.forEach((r) => {
+      if (r.start > cursor) {
+        container.appendChild(document.createTextNode(text.slice(cursor, r.start)));
+      }
+      const mark = _createEl("mark", "oa-ref-missing-emph", text.slice(r.start, r.end));
+      container.appendChild(mark);
+      cursor = r.end;
+    });
+    if (cursor < text.length) {
+      container.appendChild(document.createTextNode(text.slice(cursor)));
+    }
+    return unmatched;
+  }
+
   function _renderInlineShellFeedback(container, fb, overallResult, options) {
     if (!container) return;
     const opts = options || {};
@@ -1924,8 +2197,18 @@
       !!data.tolerance_explanation ||
       (!!tolType && tolType !== "exact");
 
+    const refAnswer =
+      data.reference_answer ||
+      (state.questions && state.questions.length === 1 ? state.questions[0].reference_answer : null) ||
+      state.taskDto?.reference_answer ||
+      state.taskDto?.task_data?.reference_answer ||
+      state.taskDto?.task_data?.content?.reference_answer;
+
+    const useSideBySideCompare = Boolean(!keepEditable && textarea && refAnswer);
+
     if (shell) {
       shell.classList.remove(
+        "hidden",
         "border-border-strong",
         "border-emerald-500",
         "border-amber-400",
@@ -1934,13 +2217,16 @@
         "focus-within:ring-2",
         "focus-within:ring-primary/20"
       );
-      shell.classList.add(isSuccess ? "border-emerald-500" : found.length > 0 ? "border-amber-400" : "border-rose-500");
 
       const prevInline = shell.querySelector(".oa-inline-evaluated-text");
       if (prevInline) prevInline.remove();
       const hintBar = (shell.parentElement || shell).querySelector(".oa-shell-hint-bar");
 
-      if (!keepEditable && textarea) {
+      if (useSideBySideCompare) {
+        shell.classList.add("hidden");
+        if (hintBar) hintBar.classList.add("hidden");
+      } else if (!keepEditable && textarea) {
+        shell.classList.add(isSuccess ? "border-emerald-500" : found.length > 0 ? "border-amber-400" : "border-rose-500");
         textarea.classList.add("hidden");
         if (hintBar) hintBar.classList.add("hidden");
         const isSimInline = Boolean(opts.isMulti && state.displayMode !== "sequential");
@@ -1958,6 +2244,7 @@
           shell.appendChild(inlineEl);
         }
       } else if (textarea) {
+        shell.classList.add(isSuccess ? "border-emerald-500" : found.length > 0 ? "border-amber-400" : "border-rose-500");
         textarea.classList.remove("hidden");
         if (keepEditable && !isSuccess) {
           textarea.classList.remove("resize-y");
@@ -1969,13 +2256,6 @@
         if (hintBar) hintBar.classList.remove("hidden");
       }
     }
-
-    const refAnswer =
-      data.reference_answer ||
-      (state.questions && state.questions.length === 1 ? state.questions[0].reference_answer : null) ||
-      state.taskDto?.reference_answer ||
-      state.taskDto?.task_data?.reference_answer ||
-      state.taskDto?.task_data?.content?.reference_answer;
 
     const explanationText = [
       data.explanation,
@@ -2022,143 +2302,216 @@
       ""
     );
 
-    if (!keepEditable && found.length > 0) {
-      const legendRow = _createEl(
-        "div",
-        "oa-found-legend flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted",
-        ""
-      );
-      const swatch = _createEl(
-        "span",
-        "w-3.5 h-2.5 rounded bg-emerald-500/30 inline-block shrink-0",
-        ""
-      );
-      swatch.setAttribute("aria-hidden", "true");
-      legendRow.appendChild(swatch);
-      legendRow.appendChild(
-        _createEl("span", "", wt("openanswerui.found_highlight_legend", "Зелёным отмечены найденные ключевые понятия"))
-      );
-      box.appendChild(legendRow);
-    }
+    if (useSideBySideCompare) {
+      const compareGrid = _createEl("div", "oa-compare-grid", "");
+      compareGrid.setAttribute("data-openanswerui", "compare-grid");
 
-    if (needsStatusRow) {
-      const statusText = isSuccess
-        ? wt("openanswerui.step_passed", "Ответ принят")
-        : isSequenceViolation
-          ? wt("openanswerui.sequence_violation", "Нарушена требуемая последовательность ключевых слов")
-          : missing.length === 1
-            ? wt("openanswerui.step_retry_hint_single", "В ответе отсутствует необходимое ключевое понятие")
-            : wt("openanswerui.step_retry_hint", "В ответе отсутствуют необходимые ключевые слова");
-      if (isMulti) {
-        const statusRow = _createEl(
-          "div",
-          `flex items-center gap-1.5 text-xs font-semibold ${
-            isSuccess ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
-          }`,
-          ""
-        );
-        const icon = _createEl(
+      const userPane = _createEl("div", "oa-compare-pane", "");
+      userPane.setAttribute("data-openanswerui", "user-answer-pane");
+      const userHead = _createEl("div", "oa-compare-head flex items-center justify-between gap-2", "");
+      userHead.appendChild(_createEl("span", "", wt("openanswerui.your_answer_label", "Ваш ответ")));
+      if (isMulti && isSuccess) {
+        const okBadge = _createEl(
           "span",
-          `material-symbols-outlined text-[16px] ${
-            isSuccess ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
-          }`,
-          isSuccess ? "check_circle" : "cancel"
+          "inline-flex items-center gap-1 normal-case tracking-normal text-xs font-semibold text-emerald-700 dark:text-emerald-400",
+          `✓ ${wt("openanswerui.step_passed", "Ответ принят")}`
         );
-        statusRow.appendChild(icon);
-        statusRow.appendChild(_createEl("span", "", statusText));
-        box.appendChild(statusRow);
+        userHead.appendChild(okBadge);
+      }
+      userPane.appendChild(userHead);
+      const userBody = _createEl(
+        "div",
+        "oa-inline-evaluated-text text-sm leading-6 text-text-main dark:text-text-on-dark whitespace-pre-wrap",
+        ""
+      );
+      if (String(textarea.value || "").trim().length === 0) {
+        const emptyNote = _createEl(
+          "span",
+          "italic text-text-secondary dark:text-text-muted",
+          wt("openanswerui.no_answer_given", "Ответ не указан")
+        );
+        userBody.appendChild(emptyNote);
       } else {
-        // Single-question mode uses subtle "error" icon (not "cancel") beside diagnostic line
-        const reasonRow = _createEl(
+        _buildHighlightedAnswerNodes(userBody, textarea.value, found, tolMatches);
+      }
+      userPane.appendChild(userBody);
+
+      const refPane = _createEl("div", "oa-compare-pane oa-compare-pane--ref", "");
+      refPane.setAttribute("data-openanswerui", "reference-answer");
+      refPane.appendChild(
+        _createEl(
           "div",
-          "flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400",
-          ""
-        );
-        const errIcon = _createEl("span", "material-symbols-outlined text-[16px] shrink-0 select-none", "error");
-        errIcon.setAttribute("aria-hidden", "true");
-        reasonRow.appendChild(errIcon);
-        reasonRow.appendChild(_createEl("span", "", statusText));
-        box.appendChild(reasonRow);
-      }
-    }
-
-    if (isSuccess && hasTolerance) {
-      const toleranceRow = _createEl(
-        "div",
-        "flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300",
-        ""
-      );
-      toleranceRow.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "info"));
-      const defaultTolMsg =
-        tolType === "ending"
-          ? wt("s1.tolerance_ending", "Ответ засчитан с учетом формы слова.")
-          : tolType === "both"
-            ? wt("s1.tolerance_both", "Ответ засчитан с учетом формы слова и опечатки.")
-            : wt("s1.tolerance_typo", "Ответ засчитан с учётом опечатки.");
-      const tolMsg = data.tolerance_explanation || defaultTolMsg;
-      toleranceRow.appendChild(_createEl("span", "", tolMsg));
-      box.appendChild(toleranceRow);
-    }
-
-    // For editable retry questions in multi-mode, also show matched keyword chips if textarea stays visible
-    const showFoundChips = isMulti && keepEditable && found.length > 0;
-    if (showFoundChips || showMissingChips) {
-      const chipsRow = _createEl("div", "flex flex-wrap items-center gap-1.5", "");
-      if (showFoundChips) {
-        found.forEach((kw) => {
-          chipsRow.appendChild(
-            _createEl(
-              "span",
-              "oa-kw-chip-found inline-flex items-center gap-1 rounded-md px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300",
-              `✓ ${kw}`
-            )
-          );
-        });
-      }
-      if (showMissingChips) {
-        missing.forEach((kw) => {
-          chipsRow.appendChild(
-            _createEl(
-              "span",
-              "oa-kw-chip-missing inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold text-rose-800 dark:text-rose-300",
-              kw
-            )
-          );
-        });
-      }
-      box.appendChild(chipsRow);
-    }
-
-    if (refAnswer) {
-      const refEl = _createEl(
-        "div",
-        isCompactSimMulti
-          ? "oa-reference-callout rounded-xl px-3.5 py-2 space-y-0.5"
-          : "oa-reference-callout rounded-xl px-4 py-3 space-y-1",
-        ""
-      );
-      refEl.setAttribute("data-openanswerui", "reference-answer");
-      const refTitle = _createEl(
-        "div",
-        "text-xs font-semibold text-emerald-800 dark:text-emerald-300",
-        wt("openanswerui.reference_revealed", "Эталонный ответ:").replace(/:\s*$/, "")
+          "oa-compare-head",
+          wt("openanswerui.reference_revealed", "Эталонный ответ:").replace(/:\s*$/, "")
+        )
       );
       const refBody = _createEl(
         "div",
-        isCompactSimMulti
-          ? "text-sm leading-5 text-text-main dark:text-text-on-dark"
-          : "text-sm leading-6 text-text-main dark:text-text-on-dark",
-        _safeText(refAnswer)
+        "text-sm leading-6 text-text-main dark:text-text-on-dark whitespace-pre-wrap",
+        ""
       );
-      refEl.appendChild(refTitle);
-      refEl.appendChild(refBody);
-      box.appendChild(refEl);
+      const unmatchedMissing = _buildEmphasizedReferenceNodes(
+        refBody,
+        _safeText(refAnswer),
+        !isSuccess ? missing : []
+      );
+      refPane.appendChild(refBody);
+
+      if (!isSuccess && unmatchedMissing.length > 0) {
+        const fallbackKeys = _createEl(
+          "div",
+          "oa-ref-fallback-keys",
+          `${wt("openanswerui.key_concepts_label", "Ключевые понятия")}: ${unmatchedMissing.join(", ")}`
+        );
+        refPane.appendChild(fallbackKeys);
+      }
+
+      compareGrid.appendChild(userPane);
+      compareGrid.appendChild(refPane);
+      box.appendChild(compareGrid);
+
+      if (isSequenceViolation && !isSuccess) {
+        const seqRow = _createEl(
+          "div",
+          "flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400",
+          wt("openanswerui.sequence_violation", "Нарушена требуемая последовательность ключевых слов")
+        );
+        box.appendChild(seqRow);
+      }
+      if (isSuccess && hasTolerance) {
+        const toleranceRow = _createEl(
+          "div",
+          "flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300",
+          ""
+        );
+        toleranceRow.appendChild(_createEl("span", "material-symbols-outlined text-[16px]", "info"));
+        const defaultTolMsg =
+          tolType === "ending"
+            ? wt("s1.tolerance_ending", "Ответ засчитан с учетом формы слова.")
+            : tolType === "both"
+              ? wt("s1.tolerance_both", "Ответ засчитан с учетом формы слова и опечатки.")
+              : wt("s1.tolerance_typo", "Ответ засчитан с учётом опечатки.");
+        toleranceRow.appendChild(_createEl("span", "", data.tolerance_explanation || defaultTolMsg));
+        box.appendChild(toleranceRow);
+      }
+    } else {
+      if (needsStatusRow) {
+        const statusText = isSuccess
+          ? wt("openanswerui.step_passed", "Ответ принят")
+          : isSequenceViolation
+            ? wt("openanswerui.sequence_violation", "Нарушена требуемая последовательность ключевых слов")
+            : missing.length === 1
+              ? wt("openanswerui.step_retry_hint_single", "В ответе отсутствует необходимое ключевое понятие")
+              : wt("openanswerui.step_retry_hint", "В ответе отсутствуют необходимые ключевые слова");
+        if (isMulti) {
+          const statusRow = _createEl(
+            "div",
+            `flex items-center gap-1.5 text-xs font-semibold ${
+              isSuccess ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
+            }`,
+            ""
+          );
+          const icon = _createEl(
+            "span",
+            `material-symbols-outlined text-[16px] ${
+              isSuccess ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+            }`,
+            isSuccess ? "check_circle" : "cancel"
+          );
+          statusRow.appendChild(icon);
+          statusRow.appendChild(_createEl("span", "", statusText));
+          box.appendChild(statusRow);
+        } else {
+          const reasonRow = _createEl(
+            "div",
+            "flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400",
+            ""
+          );
+          const errIcon = _createEl("span", "material-symbols-outlined text-[16px] shrink-0 select-none", "error");
+          errIcon.setAttribute("aria-hidden", "true");
+          reasonRow.appendChild(errIcon);
+          reasonRow.appendChild(_createEl("span", "", statusText));
+          box.appendChild(reasonRow);
+        }
+      }
+
+      if (isSuccess && hasTolerance) {
+        const toleranceRow = _createEl(
+          "div",
+          "flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300",
+          ""
+        );
+        toleranceRow.appendChild(_createEl("span", "material-symbols-outlined text-[18px]", "info"));
+        const defaultTolMsg =
+          tolType === "ending"
+            ? wt("s1.tolerance_ending", "Ответ засчитан с учетом формы слова.")
+            : tolType === "both"
+              ? wt("s1.tolerance_both", "Ответ засчитан с учетом формы слова и опечатки.")
+              : wt("s1.tolerance_typo", "Ответ засчитан с учётом опечатки.");
+        const tolMsg = data.tolerance_explanation || defaultTolMsg;
+        toleranceRow.appendChild(_createEl("span", "", tolMsg));
+        box.appendChild(toleranceRow);
+      }
+
+      const showFoundChips = isMulti && keepEditable && found.length > 0;
+      if (showFoundChips || showMissingChips) {
+        const chipsRow = _createEl("div", "flex flex-wrap items-center gap-1.5", "");
+        if (showFoundChips) {
+          found.forEach((kw) => {
+            chipsRow.appendChild(
+              _createEl(
+                "span",
+                "oa-kw-chip-found inline-flex items-center gap-1 rounded-md px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300",
+                `✓ ${kw}`
+              )
+            );
+          });
+        }
+        if (showMissingChips) {
+          missing.forEach((kw) => {
+            chipsRow.appendChild(
+              _createEl(
+                "span",
+                "oa-kw-chip-missing inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold text-rose-800 dark:text-rose-300",
+                kw
+              )
+            );
+          });
+        }
+        box.appendChild(chipsRow);
+      }
+
+      if (refAnswer) {
+        const refEl = _createEl(
+          "div",
+          isCompactSimMulti
+            ? "oa-reference-callout rounded-xl px-3.5 py-2 space-y-0.5"
+            : "oa-reference-callout rounded-xl px-4 py-3 space-y-1",
+          ""
+        );
+        refEl.setAttribute("data-openanswerui", "reference-answer");
+        const refTitle = _createEl(
+          "div",
+          "text-xs font-semibold text-emerald-800 dark:text-emerald-300",
+          wt("openanswerui.reference_revealed", "Эталонный ответ:").replace(/:\s*$/, "")
+        );
+        const refBody = _createEl(
+          "div",
+          isCompactSimMulti
+            ? "text-sm leading-5 text-text-main dark:text-text-on-dark"
+            : "text-sm leading-6 text-text-main dark:text-text-on-dark",
+          _safeText(refAnswer)
+        );
+        refEl.appendChild(refTitle);
+        refEl.appendChild(refBody);
+        box.appendChild(refEl);
+      }
     }
 
     if (pendingUserJudgement) {
       const judgeBox = _createEl(
         "div",
-        "s1-feedback-enter rounded-xl border border-border-subtle bg-surface-1 px-4 py-3 space-y-2.5 dark:border-border-strong dark:bg-surface-2",
+        "oa-judgement-bar s1-feedback-enter",
         ""
       );
       judgeBox.setAttribute("data-openanswerui", "manual-judgement");
@@ -2167,8 +2520,8 @@
         "div",
         "text-xs font-medium text-text-secondary dark:text-text-muted leading-relaxed",
         wt(
-          "openanswerui.manual_judgement_prompt",
-          "Сверьте ответ с эталоном. Если формулировка верна по смыслу, вы можете засчитать ответ."
+          "openanswerui.manual_judgement_prompt_short",
+          "Сверьте с эталоном: засчитать ответ по смыслу?"
         )
       );
       judgeBox.appendChild(judgePrompt);
@@ -2176,19 +2529,23 @@
       const judgeActions = _createEl("div", "flex flex-wrap items-center gap-2", "");
       const acceptBtn = _createEl(
         "button",
-        "inline-flex items-center justify-center gap-1.5 rounded-lg border border-success bg-success-light px-3.5 py-2 text-xs font-semibold text-success-text hover:bg-success-light/80 actra-color-smooth cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-        wt("openanswerui.manual_judgement_accept", "Засчитать как верное")
+        "oa-judgement-accept-btn inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:opacity-95 actra-color-smooth cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        ""
       );
       acceptBtn.type = "button";
       acceptBtn.setAttribute("data-openanswerui", "judgement-accept");
+      acceptBtn.appendChild(_createEl("span", "", wt("openanswerui.manual_judgement_accept", "Засчитать как верное")));
+      acceptBtn.appendChild(_createEl("span", "oa-kbd", "1"));
 
       const rejectBtn = _createEl(
         "button",
-        "inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface-1 px-3.5 py-2 text-xs font-semibold text-text-main hover:bg-bg-hover actra-color-smooth cursor-pointer dark:bg-surface-1 dark:text-text-on-dark disabled:opacity-50 disabled:cursor-not-allowed",
-        wt("openanswerui.manual_judgement_reject", "На закрепление")
+        "oa-judgement-reject-btn inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold hover:bg-bg-hover actra-color-smooth cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        ""
       );
       rejectBtn.type = "button";
       rejectBtn.setAttribute("data-openanswerui", "judgement-reject");
+      rejectBtn.appendChild(_createEl("span", "", wt("openanswerui.manual_judgement_reject", "На закрепление")));
+      rejectBtn.appendChild(_createEl("span", "oa-kbd", "2"));
 
       const submitJudgement = (choice) => {
         acceptBtn.disabled = true;
@@ -2323,18 +2680,15 @@
   OpenAnswerUI.isAnswerValid = function isAnswerValid() {
     if (state.isMultiQuestion && state.questions.length > 0) {
       if (state.displayMode === "sequential") {
+        // Still block full-task submit on intermediate sequential steps
         if (state.currentStepIndex < state.questions.length - 1) {
           return false;
         }
-        return state.questions.every((q) => {
-          const qid = String(q.id);
-          const ans = _getTextareaValue(qid) || state.stepAnswers[qid] || "";
-          return ans.trim().length > 0;
-        });
+        return true;
       }
-      return state.questions.every((q) => _isNonEmptyAnswer(q.id));
+      return true;
     }
-    return _isNonEmptyAnswer();
+    return true;
   };
 
   OpenAnswerUI.handlePrimaryShortcut = function handlePrimaryShortcut(ev) {
@@ -2376,6 +2730,16 @@
         const answers = (draft.answers && typeof draft.answers === "object") ? draft.answers : null;
         const singleAnswer = draft.answer != null ? String(draft.answer) : "";
 
+        if (draft.question_overrides && typeof draft.question_overrides === "object") {
+          state.stepOverrides = { ...draft.question_overrides };
+        }
+        if (draft.step_results && typeof draft.step_results === "object") {
+          state.stepResults = { ...draft.step_results };
+        }
+        if (draft.step_locked && typeof draft.step_locked === "object") {
+          state.stepLocked = { ...draft.step_locked };
+        }
+
         state.questions.forEach((q, idx) => {
           const qid = String(q.id);
           let val = "";
@@ -2393,7 +2757,21 @@
           }
         });
 
-        if (state.textarea) {
+        if (state.displayMode === "sequential") {
+          if (draft.current_step_index != null && Number.isFinite(Number(draft.current_step_index))) {
+            state.currentStepIndex = Math.max(
+              0,
+              Math.min(Math.trunc(Number(draft.current_step_index)), state.questions.length - 1)
+            );
+          }
+          if (typeof state.renderSequentialStepFn === "function") {
+            state.renderSequentialStepFn();
+          } else if (state.textarea) {
+            const activeQ = state.questions[state.currentStepIndex] || state.questions[0];
+            const activeQid = String(activeQ.id);
+            state.textarea.value = state.stepAnswers[activeQid] || _getTextareaValue(activeQid) || "";
+          }
+        } else if (state.textarea) {
           const firstQid = String(state.questions[0].id);
           state.textarea.value = _getTextareaValue(firstQid) || singleAnswer;
         }
@@ -2415,34 +2793,13 @@
   };
 
   OpenAnswerUI.cleanup = function cleanup() {
-    state.taskDto = null;
-    state.container = null;
-    state.root = null;
-    state.textarea = null;
-    state.answerShell = null;
-    state.answerShells = {};
-    state.counter = null;
-    state.maxLength = null;
-    state.isLocked = false;
-    state.isMultiQuestion = false;
-    state.displayMode = "simultaneous";
-    state.questions = [];
-    state.currentStepIndex = 0;
-    state.textareas = {};
-    state.counters = {};
-    state.feedbackContainers = {};
-    state.card = null;
-    state.singleFeedbackContainer = null;
-    state.stepCards = {};
-    state.stepAnswers = {};
-    state.stepResults = {};
-    state.stepLocked = {};
-    state.stepOverrides = {};
-    state.activeStepActionBtn = null;
-    state.stepResults = {};
-    state.stepLocked = {};
-    state.retryContextSteps = [];
-    state.originalTotalSteps = null;
+    if (typeof document !== "undefined") {
+      const btn = document.getElementById("check-answer-btn");
+      if (btn && btn.hasAttribute("data-openanswer-empty")) {
+        _setHostCheckBtnState(btn, false);
+      }
+    }
+    _resetState();
   };
 
   global.OpenAnswerUI = OpenAnswerUI;

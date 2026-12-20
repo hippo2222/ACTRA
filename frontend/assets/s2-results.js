@@ -754,23 +754,49 @@
     }
 
     const answersWrap = document.createElement("div");
-    answersWrap.className = "s2-review-answers";
+    const uClick = Array.isArray(review.userItems)
+      ? review.userItems.find(function (it) { return it && it.type === "click_comparison" && (it.imageUrl || it.image_url); })
+      : null;
+    const rClick = Array.isArray(review.referenceItems)
+      ? review.referenceItems.find(function (it) { return it && it.type === "click_comparison" && (it.imageUrl || it.image_url); })
+      : null;
+    if (
+      (uClick || rClick) &&
+      window.ActraReviewClickMedia &&
+      typeof window.ActraReviewClickMedia.createUnifiedClickComparisonReviewMediaItem === "function"
+    ) {
+      answersWrap.className = "s2-review-answers s2-review-answers--unified";
+      answersWrap.appendChild(
+        window.ActraReviewClickMedia.createUnifiedClickComparisonReviewMediaItem(uClick, rClick, {
+          cardClassName: "s2-review-media-card s2-review-media-card--image s2-review-media-card--full w-full max-w-full",
+          scopeSelectors: [".s2-review-answers", ".s2-inline-review-card"],
+          wt: wt,
+          createZoomButton: function (imgUrl, zoomTitle) {
+            return createReviewImageZoomButton(function () {
+              openSharedReviewImageLightbox(imgUrl, zoomTitle);
+            });
+          },
+        })
+      );
+    } else {
+      answersWrap.className = "s2-review-answers";
 
-    appendReviewAnswerContent(
-      answersWrap,
-      review.userLabel || wt('s2.user_label', 'Твоё решение'),
-      Array.isArray(review.userLines) ? review.userLines : [],
-      Array.isArray(review.userItems) ? review.userItems : [],
-      review.status === "correct" ? "s2-review-answer--success" : "s2-review-answer--error"
-    );
+      appendReviewAnswerContent(
+        answersWrap,
+        review.userLabel || wt('s2.user_label', 'Твоё решение'),
+        Array.isArray(review.userLines) ? review.userLines : [],
+        Array.isArray(review.userItems) ? review.userItems : [],
+        review.status === "correct" ? "s2-review-answer--success" : "s2-review-answer--error"
+      );
 
-    appendReviewAnswerContent(
-      answersWrap,
-      review.referenceLabel || wt('s2.reference_label', 'Эталон'),
-      Array.isArray(review.referenceLines) ? review.referenceLines : [],
-      Array.isArray(review.referenceItems) ? review.referenceItems : [],
-      "s2-review-answer--success"
-    );
+      appendReviewAnswerContent(
+        answersWrap,
+        review.referenceLabel || wt('s2.reference_label', 'Эталон'),
+        Array.isArray(review.referenceLines) ? review.referenceLines : [],
+        Array.isArray(review.referenceItems) ? review.referenceItems : [],
+        "s2-review-answer--success"
+      );
+    }
 
     target.appendChild(answersWrap);
   }
@@ -1143,6 +1169,12 @@
 
     setText("complex-name", summary.complexName);
     setText("iteration-number-label", summary.iteration);
+    if (typeof document !== "undefined") {
+      const iterPrefix = wt('s2.title_iteration_prefix', 'Итерация');
+      const iterNum = summary.iteration ? ` ${summary.iteration}` : "";
+      const cName = summary.complexName ? `: ${summary.complexName}` : "";
+      document.title = `${iterPrefix}${iterNum}${cName} — ACTRA`;
+    }
     setText("hero-summary", outcome.summary);
     setText("stat-total-tasks", summary.total);
     setText("stat-total-tasks-main", summary.total);
@@ -2243,23 +2275,49 @@
       }
 
       const answersWrap = document.createElement("div");
-      answersWrap.className = "s2-review-answers";
+      const uClick = task.review && Array.isArray(task.review.userItems)
+        ? task.review.userItems.find(function (it) { return it && it.type === "click_comparison" && (it.imageUrl || it.image_url); })
+        : null;
+      const rClick = task.review && Array.isArray(task.review.referenceItems)
+        ? task.review.referenceItems.find(function (it) { return it && it.type === "click_comparison" && (it.imageUrl || it.image_url); })
+        : null;
+      if (
+        (uClick || rClick) &&
+        window.ActraReviewClickMedia &&
+        typeof window.ActraReviewClickMedia.createUnifiedClickComparisonReviewMediaItem === "function"
+      ) {
+        answersWrap.className = "s2-review-answers s2-review-answers--unified";
+        answersWrap.appendChild(
+          window.ActraReviewClickMedia.createUnifiedClickComparisonReviewMediaItem(uClick, rClick, {
+            cardClassName: "s2-review-media-card s2-review-media-card--image s2-review-media-card--full w-full max-w-full",
+            scopeSelectors: [".s2-review-answers", ".s2-inline-review-card"],
+            wt: wt,
+            createZoomButton: function (imgUrl, zoomTitle) {
+              return createReviewImageZoomButton(function () {
+                openSharedReviewImageLightbox(imgUrl, zoomTitle);
+              });
+            },
+          })
+        );
+      } else {
+        answersWrap.className = "s2-review-answers";
 
-      appendReviewAnswerContent(
-        answersWrap,
-        task.review && task.review.userLabel ? task.review.userLabel : wt('s2.user_label', 'Твоё решение'),
-        task.review && Array.isArray(task.review.userLines) ? task.review.userLines : [],
-        task.review && Array.isArray(task.review.userItems) ? task.review.userItems : [],
-        "s2-review-answer--error"
-      );
+        appendReviewAnswerContent(
+          answersWrap,
+          task.review && task.review.userLabel ? task.review.userLabel : wt('s2.user_label', 'Твоё решение'),
+          task.review && Array.isArray(task.review.userLines) ? task.review.userLines : [],
+          task.review && Array.isArray(task.review.userItems) ? task.review.userItems : [],
+          "s2-review-answer--error"
+        );
 
-      appendReviewAnswerContent(
-        answersWrap,
-        task.review && task.review.referenceLabel ? task.review.referenceLabel : wt('s2.reference_label', 'Эталон'),
-        task.review && Array.isArray(task.review.referenceLines) ? task.review.referenceLines : [],
-        task.review && Array.isArray(task.review.referenceItems) ? task.review.referenceItems : [],
-        "s2-review-answer--success"
-      );
+        appendReviewAnswerContent(
+          answersWrap,
+          task.review && task.review.referenceLabel ? task.review.referenceLabel : wt('s2.reference_label', 'Эталон'),
+          task.review && Array.isArray(task.review.referenceLines) ? task.review.referenceLines : [],
+          task.review && Array.isArray(task.review.referenceItems) ? task.review.referenceItems : [],
+          "s2-review-answer--success"
+        );
+      }
 
       card.appendChild(answersWrap);
 

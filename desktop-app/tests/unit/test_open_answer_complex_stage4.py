@@ -598,3 +598,102 @@ class TestSessionAPIOpenAnswerIntegration:
         assert served_retry["retry_context_steps"][0]["step_number"] == 1
         assert served_retry["retry_context_steps"][0]["reference_answer"] == "Вода выходит из клетки."
 
+    def test_level_filtered_open_answer_evaluator_and_step_check_consistency(self):
+        from services.difficulty_manager import DifficultyManager
+        from services.task_evaluator_service import TaskEvaluatorService
+        from api.session_api import SessionAPI
+
+        task_ref = "radio/chest/oa_levels_seq"
+        raw_task_data = {
+            "id": "oa_levels_seq",
+            "type": "open_answer",
+            "settings": {"difficulty": 2},
+            "content": {
+                "display_mode": "sequential",
+                "questions": [
+                    {
+                        "id": "q1",
+                        "question": "Вопрос L1+L2",
+                        "levels": [1, 2],
+                        "keywords": ["альфа"],
+                        "reference_answer": "Альфа.",
+                    },
+                    {
+                        "id": "q2",
+                        "question": "Вопрос только L2",
+                        "levels": [2],
+                        "keywords": ["бета"],
+                        "reference_answer": "Бета.",
+                    },
+                    {
+                        "id": "q3",
+                        "question": "Второй вопрос только L2",
+                        "levels": [2],
+                        "keywords": ["гамма"],
+                        "reference_answer": "Гамма.",
+                    },
+                ],
+            },
+        }
+        raw_answer_key = copy.deepcopy(raw_task_data["content"])
+
+        dm = DifficultyManager()
+        ev = TaskEvaluatorService()
+
+        # 1) On Level 1, only q1 is shown; evaluator MUST read _difficulty_level=1
+        # and NOT fail because hidden L2 questions q2/q3 have empty answers.
+        td_l1 = dm.enhance_task_for_level(raw_task_data, 1, task_ref=task_ref)
+        assert len(td_l1["content"]["questions"]) == 1
+        assert td_l1["content"]["questions"][0]["_original_question_index"] == 0
+
+        res_l1 = ev.evaluate_open_answer_task(
+            {"answers": {"q1": "альфа"}},
+            raw_answer_key,
+            td_l1,
+        )
+        assert res_l1.success is True
+        assert res_l1.details["total_questions"] == 1
+        assert res_l1.details["failed_subtests"] == []
+
+        # 2) check_open_answer_step applies level filtering identically to get_current_task
+        storage_service = MagicMock()
+        storage_service.load_task.return_value = {
+            "task_data": copy.deepcopy(raw_task_data),
+            "answer_key": copy.deepcopy(raw_answer_key),
+        }
+        session_l1 = ComplexSession(
+            id="sess_oa_lvl1",
+            complex_id="comp_1",
+            user_id="user_1",
+            start_time=datetime.utcnow(),
+            iteration=1,
+            current_task_index=0,
+            queue=[QueuedTask(task_ref=task_ref, difficulty=1, is_retry=False)],
+            completed_tasks=[],
+        )
+        session_manager = MagicMock()
+        session_manager.get_session.return_value = session_l1
+        controller = MagicMock()
+        controller.current_session_id = "sess_oa_lvl1"
+        controller.task_controller = MagicMock()
+        controller.task_controller.evaluator_service = ev
+
+        api = SessionAPI(
+            session_controller=controller,
+            adaptive_session_manager=session_manager,
+            complex_service=MagicMock(),
+            storage_service=storage_service,
+            statistics_service=MagicMock(),
+        )
+
+        step_resp = api.check_open_answer_step(
+            "sess_oa_lvl1",
+            question_id="q1",
+            question_index=0,
+            answer="альфа",
+        )
+        assert step_resp is not None and step_resp["ok"] is True
+        assert step_resp["result"]["success"] is True
+        assert step_resp["result"]["details"]["question_id"] == "q1"
+
+

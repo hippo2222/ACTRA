@@ -6,14 +6,14 @@
   <script src="/assets/ThemeManager.js"></script>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title data-i18n="s3.page_title">Итоговые результаты комплекса</title>
+  <title data-i18n="s3.page_title">Итоговые результаты — ACTRA</title>
 
   <link href="/assets/tailwind.css" rel="stylesheet" />
   <link href="/assets/fonts.css" rel="stylesheet" />
   <link href="/assets/lightB-variables.css" rel="stylesheet" />
   <link href="/assets/lightB-components.css" rel="stylesheet" />
   <link href="/assets/animations.css" rel="stylesheet" />
-  <link href="/assets/s3-results.css" rel="stylesheet" />
+  <link href="/assets/s3-results.css?v=20261220-1" rel="stylesheet" />
   <link href="/assets/onboarding-tour.css?v=ltm-onboarding-1" rel="stylesheet" />
 </head>
 
@@ -212,7 +212,7 @@
 
   <!-- ── SCRIPTS ───────────────────────────────────────── -->
   <script src="/assets/i18n.js"></script>
-  <script src="/assets/review-click-media.js?v=20261218-1"></script>
+  <script src="/assets/review-click-media.js?v=20261220-1"></script>
   <script>
 
     function wt(key, fallback) {
@@ -1956,7 +1956,7 @@
           state.complexMeta?.displayName ||
           buildDisplayLabel(summary.complexName || wt('s3.fallback_complex', "Комплекс"), wt('s3.fallback_complex', "Комплекс"), 84);
         complexNameEl.textContent = name;
-        document.title = `${wt('s3.title_results_prefix', 'Итоги:')} ${name}`;
+        document.title = `${wt('s3.title_results_prefix', 'Итоги:')} ${name} — ACTRA`;
       }
 
       // Stats
@@ -2345,22 +2345,43 @@
               }
 
               const answers = document.createElement("div");
-              answers.className = "s3-review-answers";
+              const uClick = Array.isArray(reviewEntry.userItems)
+                ? reviewEntry.userItems.find((it) => it && it.type === "click_comparison" && (it.imageUrl || it.image_url))
+                : null;
+              const rClick = Array.isArray(reviewEntry.referenceItems)
+                ? reviewEntry.referenceItems.find((it) => it && it.type === "click_comparison" && (it.imageUrl || it.image_url))
+                : null;
+              if (
+                (uClick || rClick) &&
+                window.ActraReviewClickMedia &&
+                typeof window.ActraReviewClickMedia.createUnifiedClickComparisonReviewMediaItem === "function"
+              ) {
+                answers.className = "s3-review-answers s3-review-answers--unified";
+                answers.appendChild(
+                  window.ActraReviewClickMedia.createUnifiedClickComparisonReviewMediaItem(uClick, rClick, {
+                    cardClassName: "s3-review-media-card s3-review-media-card--image s3-review-media-card--full w-full max-w-full",
+                    scopeSelectors: [".s3-review-answers", ".s3-review-card", ".s3-review-item"],
+                    wt: wt,
+                  })
+                );
+              } else {
+                answers.className = "s3-review-answers";
 
-              appendProblemReviewAnswerContent(
-                answers,
-                reviewEntry.userLabel || wt('s3.review_user_label', 'Твоё решение'),
-                reviewEntry.userLines || [],
-                reviewEntry.userItems || [],
-                reviewEntry.status === "correct" ? "s3-review-answer--reference" : "s3-review-answer--user"
-              );
-              appendProblemReviewAnswerContent(
-                answers,
-                reviewEntry.referenceLabel || wt('s3.review_reference_label', 'Референс'),
-                reviewEntry.referenceLines || [],
-                reviewEntry.referenceItems || [],
-                "s3-review-answer--reference"
-              );
+                appendProblemReviewAnswerContent(
+                  answers,
+                  reviewEntry.userLabel || wt('s3.review_user_label', 'Твоё решение'),
+                  reviewEntry.userLines || [],
+                  reviewEntry.userItems || [],
+                  reviewEntry.status === "correct" ? "s3-review-answer--reference" : "s3-review-answer--user"
+                );
+                appendProblemReviewAnswerContent(
+                  answers,
+                  reviewEntry.referenceLabel || wt('s3.review_reference_label', 'Референс'),
+                  reviewEntry.referenceLines || [],
+                  reviewEntry.referenceItems || [],
+                  "s3-review-answer--reference"
+                );
+              }
 
               section.appendChild(answers);
             });
@@ -2383,22 +2404,43 @@
           }
 
           const answers = document.createElement("div");
-          answers.className = "s3-review-answers";
+          const uClick = Array.isArray(entry.review?.userItems)
+            ? entry.review.userItems.find((it) => it && it.type === "click_comparison" && (it.imageUrl || it.image_url))
+            : null;
+          const rClick = Array.isArray(entry.review?.referenceItems)
+            ? entry.review.referenceItems.find((it) => it && it.type === "click_comparison" && (it.imageUrl || it.image_url))
+            : null;
+          if (
+            (uClick || rClick) &&
+            window.ActraReviewClickMedia &&
+            typeof window.ActraReviewClickMedia.createUnifiedClickComparisonReviewMediaItem === "function"
+          ) {
+            answers.className = "s3-review-answers s3-review-answers--unified";
+            answers.appendChild(
+              window.ActraReviewClickMedia.createUnifiedClickComparisonReviewMediaItem(uClick, rClick, {
+                cardClassName: "s3-review-media-card s3-review-media-card--image s3-review-media-card--full w-full max-w-full",
+                scopeSelectors: [".s3-review-answers", ".s3-review-card", ".s3-review-item"],
+                wt: wt,
+              })
+            );
+          } else {
+            answers.className = "s3-review-answers";
 
-          appendProblemReviewAnswerContent(
-            answers,
-            entry.review?.userLabel || wt('s3.review_user_label', 'Твоё решение'),
-            entry.review?.userLines || [],
-            entry.review?.userItems || [],
-            "s3-review-answer--user"
-          );
-          appendProblemReviewAnswerContent(
-            answers,
-            entry.review?.referenceLabel || wt('s3.review_reference_label', 'Референс'),
-            entry.review?.referenceLines || [],
-            entry.review?.referenceItems || [],
-            "s3-review-answer--reference"
-          );
+            appendProblemReviewAnswerContent(
+              answers,
+              entry.review?.userLabel || wt('s3.review_user_label', 'Твоё решение'),
+              entry.review?.userLines || [],
+              entry.review?.userItems || [],
+              "s3-review-answer--user"
+            );
+            appendProblemReviewAnswerContent(
+              answers,
+              entry.review?.referenceLabel || wt('s3.review_reference_label', 'Референс'),
+              entry.review?.referenceLines || [],
+              entry.review?.referenceItems || [],
+              "s3-review-answer--reference"
+            );
+          }
 
           section.appendChild(answers);
           card.appendChild(section);

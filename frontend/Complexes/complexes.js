@@ -1718,19 +1718,124 @@ function wt(key, fallback) {
             return compareComplexNames(a, b, 'asc');
           }
 
+          function isComplexItemPinned(item) {
+            const id = normalizeComplexId(item && (item.id || item.complex_id));
+            return !!(id && pinnedComplexIds.has(id));
+          }
+
           function sortComplexItems(items, sortKey) {
             const arr = items.slice();
-            switch (normalizeComplexSortKey(sortKey)) {
-              case 'name-desc':
-                return arr.sort((a, b) => compareComplexNames(a, b, 'desc'));
-              case 'date-desc':
-                return arr.sort((a, b) => compareComplexTimestamps(a, b, 'desc'));
-              case 'date-asc':
-                return arr.sort((a, b) => compareComplexTimestamps(a, b, 'asc'));
-              case 'tasks-desc':
-                return arr.sort((a, b) => compareComplexTaskCounts(a, b));
-              default: // 'name-asc'
-                return arr.sort((a, b) => compareComplexNames(a, b, 'asc'));
+            const key = normalizeComplexSortKey(sortKey);
+            return arr.sort((a, b) => {
+              const pinnedDiff = (isComplexItemPinned(b) ? 1 : 0) - (isComplexItemPinned(a) ? 1 : 0);
+              if (pinnedDiff !== 0) return pinnedDiff;
+              switch (key) {
+                case 'name-desc':
+                  return compareComplexNames(a, b, 'desc');
+                case 'date-desc':
+                  return compareComplexTimestamps(a, b, 'desc');
+                case 'date-asc':
+                  return compareComplexTimestamps(a, b, 'asc');
+                case 'tasks-desc':
+                  return compareComplexTaskCounts(a, b);
+                default: // 'name-asc'
+                  return compareComplexNames(a, b, 'asc');
+              }
+            });
+          }
+
+          function reorderComplexCardsInDom() {
+            const listEl = document.getElementById("complexes-list");
+            if (!listEl || !Array.isArray(allComplexItems) || !allComplexItems.length) return;
+            const cardMap = new Map();
+            listEl.querySelectorAll("[data-complex-card-id]").forEach((card) => {
+              const cid = normalizeComplexId(card.getAttribute("data-complex-card-id"));
+              if (cid) cardMap.set(cid, card);
+            });
+            if (!cardMap.size) return;
+            const sorted = sortComplexItems(allComplexItems, activeComplexSort);
+            sorted.forEach((item) => {
+              const cid = normalizeComplexId(item && (item.id || item.complex_id));
+              const card = cardMap.get(cid);
+              if (card) {
+                listEl.appendChild(card);
+              }
+            });
+          }
+
+          async function handleComplexPinToggle(btn) {
+            const complexId = btn && btn.getAttribute("data-complex-id");
+            if (!complexId) return;
+            const normalizedId = normalizeComplexId(complexId);
+            const currentlyPinned = pinnedComplexIds.has(normalizedId || complexId);
+            btn.setAttribute("disabled", "true");
+            try {
+              const userId = await resolveCurrentComplexesUserId();
+              const endpoint = currentlyPinned
+                ? "/api/ui/quick-access/unpin"
+                : "/api/ui/quick-access/pin";
+              const resp = await fetch(endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(withUserIdPayload({ complex_id: complexId }, userId)),
+              });
+              const data = await resp.json().catch(() => ({}));
+              if (data.ok) {
+                const card = btn.closest("[data-complex-card-id]");
+                if (currentlyPinned) {
+                  pinnedComplexIds.delete(normalizedId || complexId);
+                  pinnedComplexIds.delete(complexId);
+                  if (card) card.setAttribute("data-complex-pinned", "false");
+                  btn.classList.remove("is-pinned", "border-primary-light", "bg-primary-lighter", "text-primary");
+                  const pinTitle = wt('complexes.pin_title', 'Закрепить в быстром доступе');
+                  btn.setAttribute("title", pinTitle);
+                  btn.setAttribute("aria-label", pinTitle);
+                  reorderComplexCardsInDom();
+                  applyComplexFilters();
+                  showComplexVoiceToast({
+                    severity: "success",
+                    what: wt('complexes.unpin_success_what', 'Комплекс откреплён.'),
+                    impact: wt('complexes.unpin_success_impact', 'Он возвращён на обычное место в списке.'),
+                    next: wt('complexes.pin_success_next', 'Продолжайте работу с комплексом как обычно.'),
+                  });
+                } else {
+                  pinnedComplexIds.add(normalizedId || complexId);
+                  if (card) card.setAttribute("data-complex-pinned", "true");
+                  btn.classList.add("is-pinned", "border-primary-light", "bg-primary-lighter", "text-primary");
+                  const unpinTitle = wt('complexes.unpin_title', 'Убрать из закреплённых');
+                  btn.setAttribute("title", unpinTitle);
+                  btn.setAttribute("aria-label", unpinTitle);
+                  reorderComplexCardsInDom();
+                  applyComplexFilters();
+                  showComplexVoiceToast({
+                    severity: "success",
+                    what: wt('complexes.pin_success_what', 'Комплекс закреплён в быстром доступе.'),
+                    impact: wt('complexes.pin_success_impact', 'Он появится в быстрых переходах на главном экране.'),
+                    next: wt('complexes.pin_success_next', 'Продолжайте работу с комплексом как обычно.'),
+                  });
+                }
+              } else {
+                showComplexVoiceToast({
+                  severity: "error",
+                  what: currentlyPinned
+                    ? wt('complexes.unpin_fail_what', 'Не удалось открепить комплекс.')
+                    : wt('complexes.pin_fail_what', 'Закрепление не выполнено.'),
+                  impact: currentlyPinned
+                    ? wt('complexes.unpin_fail_impact', 'Комплекс остался закреплённым.')
+                    : wt('complexes.pin_fail_impact', 'Комплекс не добавлен в быстрый доступ.'),
+                  next: data?.error ? `${wt('complexes.check_reason_prefix', 'Проверьте причину')} (${data.error}) ${wt('complexes.and_retry', 'и повторите.')}.` : wt('complexes.retry_later', 'Повторите попытку позже.'),
+                });
+              }
+            } catch (err) {
+              console.error("Error toggling complex pin", err);
+              showComplexVoiceToast({
+                severity: "error",
+                what: wt('complexes.pin_net_fail_what', 'Закрепление недоступно из-за сетевой ошибки.'),
+                impact: wt('complexes.pin_net_fail_impact', 'Список быстрого доступа не изменился.'),
+                next: wt('complexes.check_network_retry_action', 'Проверьте сеть и повторите действие.'),
+              });
+            } finally {
+              btn.removeAttribute("disabled");
             }
           }
 
@@ -4559,7 +4664,7 @@ function wt(key, fallback) {
                 card.innerHTML = `
             <div data-complex-card-shell class="cx-card-shell ltm-card-shell card-elevated relative flex flex-col items-stretch justify-start rounded-lg border ${selectionMode ? "is-selection-mode" : ""} ${isSelected ? "border-primary ring-2 ring-primary-lighter" : (isTheoryFocused ? "border-primary-light ring-1 ring-primary-light" : "border-border-subtle")} ${isPremiumArchived ? "cx-card-shell--premium-archived" : ""} ${isLinkedUnavailable ? "cx-card-shell--linked-unavailable" : ""} cx-card-inner">
               <div class="cx-card-body flex w-full min-w-0 grow flex-col items-stretch justify-center">
-                <button type="button" class="pin-btn ltm-pin-corner-btn ${isPinned ? "is-pinned" : ""}" data-complex-id="${safeComplexId}" title="${isPinned ? wt('complexes.pin_already', 'Уже в быстром доступе') : wt('complexes.pin_title', 'Закрепить в быстром доступе')}" aria-label="${isPinned ? wt('complexes.pin_already', 'Уже в быстром доступе') : wt('complexes.pin_title', 'Закрепить в быстром доступе')}">
+                <button type="button" class="pin-btn ltm-pin-corner-btn ${isPinned ? "is-pinned" : ""}" data-complex-id="${safeComplexId}" title="${isPinned ? wt('complexes.unpin_title', 'Убрать из закреплённых') : wt('complexes.pin_title', 'Закрепить в быстром доступе')}" aria-label="${isPinned ? wt('complexes.unpin_title', 'Убрать из закреплённых') : wt('complexes.pin_title', 'Закрепить в быстром доступе')}">
                   <span class="material-symbols-outlined" aria-hidden="true">push_pin</span>
                 </button>
                 <div class="cx-card-menu-wrapper ltm-more-corner-wrap">
@@ -5012,54 +5117,7 @@ function wt(key, fallback) {
 
             const pinButtons = document.querySelectorAll("button.pin-btn[data-complex-id]");
             pinButtons.forEach((btn) => {
-              btn.addEventListener("click", async () => {
-                const complexId = btn.getAttribute("data-complex-id");
-                if (!complexId) return;
-                btn.setAttribute("disabled", "true");
-                try {
-                  const userId = await resolveCurrentComplexesUserId();
-                  const resp = await fetch("/api/ui/quick-access/pin", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(withUserIdPayload({ complex_id: complexId }, userId)),
-                  });
-                  const data = await resp.json().catch(() => ({}));
-                  if (data.ok) {
-                    pinnedComplexIds.add(complexId);
-                    const card = btn.closest("[data-complex-card-id]");
-                    if (card) {
-                      card.setAttribute("data-complex-pinned", "true");
-                    }
-                    btn.classList.add("is-pinned", "border-primary-light", "bg-primary-lighter", "text-primary");
-                    btn.setAttribute("title", wt('complexes.pin_already', 'Уже в быстром доступе'));
-                    btn.setAttribute("aria-label", wt('complexes.pin_already', 'Уже в быстром доступе'));
-                    applyComplexFilters();
-                    showComplexVoiceToast({
-                      severity: "success",
-                      what: wt('complexes.pin_success_what', 'Комплекс закреплён в быстром доступе.'),
-                      impact: wt('complexes.pin_success_impact', 'Он появится в быстрых переходах на главном экране.'),
-                      next: wt('complexes.pin_success_next', 'Продолжайте работу с комплексом как обычно.'),
-                    });
-                  } else {
-                    showComplexVoiceToast({
-                      severity: "error",
-                      what: wt('complexes.pin_fail_what', 'Закрепление не выполнено.'),
-                      impact: wt('complexes.pin_fail_impact', 'Комплекс не добавлен в быстрый доступ.'),
-                      next: data?.error ? `${wt('complexes.check_reason_prefix', 'Проверьте причину')} (${data.error}) ${wt('complexes.and_retry', 'и повторите.')}.` : wt('complexes.retry_later', 'Повторите попытку позже.'),
-                    });
-                  }
-                } catch (err) {
-                  console.error("Error pinning complex", err);
-                  showComplexVoiceToast({
-                    severity: "error",
-                    what: wt('complexes.pin_net_fail_what', 'Закрепление недоступно из-за сетевой ошибки.'),
-                    impact: wt('complexes.pin_net_fail_impact', 'Список быстрого доступа не изменился.'),
-                    next: wt('complexes.check_network_retry_action', 'Проверьте сеть и повторите действие.'),
-                  });
-                } finally {
-                  btn.removeAttribute("disabled");
-                }
-              });
+              btn.addEventListener("click", () => handleComplexPinToggle(btn));
             });
 
             const detailButtons = document.querySelectorAll("button.detail-toggle-btn[data-complex-id]");
@@ -5600,56 +5658,10 @@ function wt(key, fallback) {
                 }
               });
             });
-            // Pin to quick access
+            // Pin / unpin to quick access
             const pinButtons = document.querySelectorAll("button.pin-btn[data-complex-id]");
             pinButtons.forEach((btn) => {
-              btn.addEventListener("click", async () => {
-                const complexId = btn.getAttribute("data-complex-id");
-                if (!complexId) return;
-                btn.setAttribute("disabled", "true");
-                try {
-                  const userId = await resolveCurrentComplexesUserId();
-                  const resp = await fetch("/api/ui/quick-access/pin", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(withUserIdPayload({ complex_id: complexId }, userId)),
-                  });
-                  const data = await resp.json();
-                  if (data.ok) {
-                    pinnedComplexIds.add(complexId);
-                    const card = btn.closest("[data-complex-card-id]");
-                    if (card) {
-                      card.setAttribute("data-complex-pinned", "true");
-                    }
-                    btn.classList.remove("bg-transparent", "text-text-secondary", "hover:bg-bg-tertiary");
-                    btn.classList.add("bg-primary-lighter", "text-primary");
-                    btn.setAttribute("title", wt('complexes.pin_already', 'Уже в быстром доступе'));
-                    applyComplexFilters();
-                    showComplexVoiceToast({
-                      severity: "success",
-                      what: wt('complexes.pin_success_what', 'Комплекс закреплён в быстром доступе.'),
-                      impact: wt('complexes.pin_success_impact', 'Он появится в быстрых переходах на главном экране.'),
-                      next: wt('complexes.pin_success_next', 'Продолжайте работу с комплексом как обычно.'),
-                    });
-                  } else {
-                    showComplexVoiceToast({
-                      severity: "error",
-                      what: wt('complexes.pin_fail_what', 'Закрепление не выполнено.'),
-                      impact: wt('complexes.pin_fail_impact', 'Комплекс не добавлен в быстрый доступ.'),
-                      next: data?.error ? `${wt('complexes.check_reason_prefix', 'Проверьте причину')} (${data.error}) ${wt('complexes.and_retry', 'и повторите.')}.` : wt('complexes.retry_later', 'Повторите попытку позже.'),
-                    });
-                  }
-                } catch (err) {
-                  showComplexVoiceToast({
-                    severity: "error",
-                    what: wt('complexes.pin_net_fail_what', 'Закрепление недоступно из-за сетевой ошибки.'),
-                    impact: wt('complexes.pin_net_fail_impact', 'Список быстрого доступа не изменился.'),
-                    next: wt('complexes.check_network_retry_action', 'Проверьте сеть и повторите действие.'),
-                  });
-                } finally {
-                  btn.removeAttribute("disabled");
-                }
-              });
+              btn.addEventListener("click", () => handleComplexPinToggle(btn));
             });
             // Detail toggle
             const detailButtons = document.querySelectorAll("button.detail-toggle-btn[data-complex-id]");

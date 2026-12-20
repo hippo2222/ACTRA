@@ -44,18 +44,19 @@ describe("OpenAnswerUI Single-Question In-Workspace Feedback", () => {
 
     const shell = container.querySelector(".oa-answer-shell");
     expect(shell).toBeTruthy();
-    expect(shell.className).toContain("border-emerald-500");
-
-    const inlineEvaluated = shell.querySelector(".oa-inline-evaluated-text");
-    expect(inlineEvaluated).toBeTruthy();
-    expect(inlineEvaluated.textContent).toContain("плевральный");
-    expect(inlineEvaluated.textContent).toContain("выпот");
-    expect(inlineEvaluated.querySelectorAll("mark.oa-inline-mark-found").length).toBe(2);
+    expect(shell.classList.contains("hidden")).toBe(true);
 
     const feedbackContainer = container.querySelector(".oa-single-feedback-container");
     expect(feedbackContainer).toBeTruthy();
     expect(shell.contains(feedbackContainer)).toBe(false);
     expect(feedbackContainer.classList.contains("hidden")).toBe(false);
+    expect(feedbackContainer.querySelector('[data-openanswerui="compare-grid"]')).toBeTruthy();
+
+    const inlineEvaluated = feedbackContainer.querySelector(".oa-inline-evaluated-text");
+    expect(inlineEvaluated).toBeTruthy();
+    expect(inlineEvaluated.textContent).toContain("плевральный");
+    expect(inlineEvaluated.textContent).toContain("выпот");
+    expect(inlineEvaluated.querySelectorAll("mark.oa-inline-mark-found").length).toBe(2);
     expect(feedbackContainer.textContent).toContain("Плевральный выпот слева");
     expect(textarea.readOnly).toBe(true);
   });
@@ -234,16 +235,16 @@ describe("OpenAnswerUI Single-Question In-Workspace Feedback", () => {
     expect(inlineEval).toBeTruthy();
     expect(inlineEval.className).not.toContain("min-h-[120px]");
 
-    // Single-question failure omits duplicate circle-X icon and emphasizes reference answer
+    // A2: side-by-side compare without circle-X or red chip clutter; missing phrase emphasized in reference
     const footerIcons = Array.from(container.querySelectorAll(".oa-inline-footer .material-symbols-outlined"));
     expect(footerIcons.some((el) => el.textContent.trim() === "cancel")).toBe(false);
-    const refCallout = container.querySelector('[data-openanswerui="reference-answer"].oa-reference-callout');
+    const refCallout = container.querySelector('[data-openanswerui="reference-answer"]');
     expect(refCallout).toBeTruthy();
     expect(refCallout.textContent).toContain("Хлорофилл поглощает энергию света.");
-    const missingChip = container.querySelector(".oa-kw-chip-missing");
-    expect(missingChip).toBeTruthy();
-    expect(missingChip.textContent).toBe("энергию света");
-    expect(missingChip.querySelector(".material-symbols-outlined")).toBeNull();
+    const refEmph = refCallout.querySelector("mark.oa-ref-missing-emph");
+    expect(refEmph).toBeTruthy();
+    expect(refEmph.textContent.toLowerCase()).toContain("энергию света");
+    expect(container.querySelector(".oa-kw-chip-missing")).toBeNull();
   });
 
   it("renders solid opaque sticky simFooter in simultaneous multi-question mode", () => {

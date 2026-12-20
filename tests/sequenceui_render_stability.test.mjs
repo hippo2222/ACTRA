@@ -879,5 +879,54 @@ describe("SequenceUI render stability", () => {
     expect(ref.textContent).toContain("Правильный порядок");
     expect(ref.querySelectorAll("svg.text-success")).toHaveLength(0);
   });
+
+  it("uses matching CSS Grid columns and uniform min-height for long inline sequence slots, and disables fade mask when not scrollable", () => {
+    const longElements = Array.from({ length: 6 }, (_, i) => ({
+      id: `e${i + 1}`,
+      text: `Длинный диагностический шаг номер ${i + 1} с подробным описанием признаков на снимке`,
+    }));
+    const root = renderSequence({
+      task_data: {
+        content: {
+          prompt: "Алгоритм чтения",
+          settings: {
+            difficulty: 1,
+            level_order_matters: false,
+            sequence_within_level_matters: true,
+            shuffle_elements: false,
+          },
+          elements: longElements,
+          levels: [
+            { level_id: "alg", label: "Алгоритм", blocks: longElements.map((e) => e.id) },
+          ],
+        },
+      },
+    });
+
+    const style = root.querySelector("style");
+    expect(style?.textContent).toContain(".seq-available-list{");
+    expect(style?.textContent).toContain("mask-image:none");
+    expect(style?.textContent).toContain(".seq-available-list.seq-available-list--scrollable");
+
+    const availableList = root.querySelector('[data-sequenceui="available-list"]');
+    expect(availableList.classList.contains("seq-available-list--scrollable")).toBe(false);
+
+    const slots = Array.from(root.querySelectorAll('[data-sequenceui-slot="true"]'));
+    expect(slots).toHaveLength(6);
+    const gridParent = slots[0].parentElement.parentElement;
+    expect(gridParent.className).toContain("grid");
+    expect(gridParent.className).toContain("md:grid-cols-2");
+    slots.forEach((slot) => {
+      expect(slot.className).toContain("min-h-[4.75rem]");
+    });
+
+    // Place first long element and verify placed button keeps same min-height & grid column
+    root.querySelector('[data-sequenceui="available-item"]').click();
+    root.querySelector('[data-sequenceui-slot="true"]').click();
+    const placed = root.querySelector('[data-sequenceui-placed-item="true"]');
+    expect(placed).toBeTruthy();
+    expect(placed.className).toContain("min-h-[4.75rem]");
+    expect(placed.parentElement.parentElement.className).toBe(gridParent.className);
+  });
 });
 

@@ -689,27 +689,88 @@ class DifficultyManager:
         task_data["content"] = content
         return task_data
 
+    @staticmethod
+    def filter_open_answer_questions_for_level(
+        questions: List[Dict[str, Any]],
+        level: int,
+    ) -> List[Dict[str, Any]]:
+        """Фильтрует вопросы open_answer по уровню сложности, сохраняя _original_question_index."""
+        if not isinstance(questions, list) or not questions:
+            return []
+        try:
+            normalized_level = max(1, int(level))
+        except Exception:
+            normalized_level = 1
+
+        indexed_questions: List[Dict[str, Any]] = []
+        for idx, q in enumerate(questions):
+            if not isinstance(q, dict):
+                continue
+            q_copy = copy.deepcopy(q)
+            if q_copy.get("_original_question_index") is None:
+                raw_orig = q_copy.get("_partial_retry_original_index")
+                q_copy["_original_question_index"] = int(raw_orig) if raw_orig is not None else idx
+            indexed_questions.append(q_copy)
+
+        if not indexed_questions:
+            return []
+
+        filtered_questions: List[Dict[str, Any]] = []
+        for q_copy in indexed_questions:
+            q_levels = q_copy.get("levels")
+            if not isinstance(q_levels, list) or len(q_levels) == 0:
+                filtered_questions.append(q_copy)
+            else:
+                try:
+                    parsed_levels = [int(lvl) for lvl in q_levels]
+                except Exception:
+                    parsed_levels = []
+                if not parsed_levels or normalized_level in parsed_levels:
+                    filtered_questions.append(q_copy)
+
+        if not filtered_questions:
+            candidates = []
+            for q_copy in indexed_questions:
+                q_levels = q_copy.get("levels") or [1]
+                try:
+                    min_lvl = min(int(lvl) for lvl in q_levels)
+                except Exception:
+                    min_lvl = 1
+                if min_lvl <= normalized_level:
+                    candidates.append(q_copy)
+            filtered_questions = candidates or [indexed_questions[0]]
+
+        return filtered_questions
+
+    @classmethod
+    def sync_open_answer_key_for_level(
+        cls,
+        answer_key: Optional[Dict[str, Any]],
+        level: int,
+    ) -> Dict[str, Any]:
+        """Синхронизирует answer_key['questions'] с фильтрацией по уровню сложности."""
+        if not isinstance(answer_key, dict):
+            return {}
+        synced = copy.deepcopy(answer_key)
+        ak_questions = synced.get("questions")
+        if isinstance(ak_questions, list) and len(ak_questions) > 0:
+            filtered = cls.filter_open_answer_questions_for_level(ak_questions, level)
+            synced["questions"] = filtered
+            if filtered:
+                first_q = filtered[0]
+                if "reference_answer" in first_q:
+                    synced["reference_answer"] = first_q.get("reference_answer", "")
+                if "keywords" in first_q:
+                    synced["keywords"] = first_q.get("keywords", [])
+                if "sequence_matters" in first_q:
+                    synced["sequence_matters"] = first_q.get("sequence_matters", False)
+        return synced
+
     def _enhance_open_answer_task(self, task_data: Dict[str, Any], level: int) -> Dict[str, Any]:
         content = task_data.get("content", {})
         questions = content.get("questions")
         if isinstance(questions, list) and len(questions) > 0:
-            filtered_questions = []
-            for q in questions:
-                if not isinstance(q, dict):
-                    continue
-                q_levels = q.get("levels")
-                if not isinstance(q_levels, list) or len(q_levels) == 0:
-                    filtered_questions.append(copy.deepcopy(q))
-                elif level in q_levels:
-                    filtered_questions.append(copy.deepcopy(q))
-
-            if not filtered_questions:
-                candidates = [
-                    q for q in questions
-                    if isinstance(q, dict) and min(q.get("levels") or [1]) <= level
-                ]
-                filtered_questions = [copy.deepcopy(q) for q in (candidates or [questions[0]])]
-
+            filtered_questions = self.filter_open_answer_questions_for_level(questions, level)
             content["questions"] = filtered_questions
 
             first_q = filtered_questions[0]

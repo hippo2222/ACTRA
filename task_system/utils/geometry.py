@@ -68,6 +68,52 @@ def point_in_polygon(x, y, polygon):
     return inside
 
 
+def point_to_segment_distance(px, py, x1, y1, x2, y2):
+    """Return shortest Euclidean distance from point (px, py) to segment (x1, y1)-(x2, y2)."""
+    dx = x2 - x1
+    dy = y2 - y1
+    seg_len_sq = dx * dx + dy * dy
+    if seg_len_sq <= 0.0:
+        return ((px - x1) ** 2 + (py - y1) ** 2) ** 0.5
+    t = ((px - x1) * dx + (py - y1) * dy) / seg_len_sq
+    if t < 0.0:
+        t = 0.0
+    elif t > 1.0:
+        t = 1.0
+    proj_x = x1 + t * dx
+    proj_y = y1 + t * dy
+    return ((px - proj_x) ** 2 + (py - proj_y) ** 2) ** 0.5
+
+
+def distance_to_polygon_edges(x, y, polygon):
+    """Return shortest Euclidean distance from point (x, y) to any edge of polygon."""
+    n = len(polygon) if polygon else 0
+    if n == 0:
+        return float("inf")
+    if n == 1:
+        p0 = polygon[0]
+        return ((x - p0[0]) ** 2 + (y - p0[1]) ** 2) ** 0.5
+    min_dist = float("inf")
+    for i in range(n):
+        p1x, p1y = polygon[i]
+        p2x, p2y = polygon[(i + 1) % n]
+        dist = point_to_segment_distance(x, y, p1x, p1y, p2x, p2y)
+        if dist < min_dist:
+            min_dist = dist
+    return min_dist
+
+
+def point_in_polygon_with_tolerance(x, y, polygon, tolerance_px=0.0):
+    """Return True if point is strictly inside polygon OR within tolerance_px of any edge."""
+    if not polygon or len(polygon) < 3:
+        return False
+    if point_in_polygon(x, y, polygon):
+        return True
+    if tolerance_px is not None and tolerance_px > 0:
+        return distance_to_polygon_edges(x, y, polygon) <= float(tolerance_px)
+    return False
+
+
 def calculate_polygon_area(points):
     """
     Рассчитывает площадь полигона используя формулу Shoelace (метод трапеций)

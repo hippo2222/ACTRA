@@ -6,7 +6,7 @@
   <script src="/assets/ThemeManager.js"></script>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title data-i18n="s1.page_title">Комплексная сессия – S1</title>
+  <title data-i18n="s1.page_title">Сессия — ACTRA</title>
   <link href="/assets/onboarding-tour.css?v=ltm-onboarding-1" rel="stylesheet" />
   <style>
     :root {
@@ -524,6 +524,32 @@
     .s1-action-bar[data-docked="sidebar"] #next-task-btn {
       width: 100%;
       min-width: 0;
+    }
+
+    #toolbar-verdict-pill,
+    #toolbar-retry-cue {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .s1-action-bar[data-docked="sidebar"] #toolbar-verdict-pill,
+    .s1-action-bar[data-docked="sidebar"] #toolbar-retry-cue {
+      align-items: flex-start;
+    }
+
+    .s1-action-bar[data-docked="sidebar"] #toolbar-verdict-pill .verdict-icon,
+    .s1-action-bar[data-docked="sidebar"] #toolbar-retry-cue .material-symbols-outlined {
+      margin-top: 1px;
+      flex-shrink: 0;
+    }
+
+    .s1-action-bar[data-docked="sidebar"] #toolbar-verdict-pill .verdict-text,
+    .s1-action-bar[data-docked="sidebar"] #toolbar-retry-cue .retry-cue-text {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      line-height: 1.35;
+      overflow-wrap: break-word;
     }
 
     #check-answer-btn[data-test-incomplete="true"]:not([data-test-force-mode="true"]) {

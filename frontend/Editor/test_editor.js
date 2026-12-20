@@ -2115,13 +2115,14 @@ class TestEditor extends BaseEditor {
 
             const questionTitle = (q.text || `${wt('xt.k010', 'Вопрос ')}${index + 1}`).trim();
             const preview = questionTitle.length > 42 ? `${questionTitle.slice(0, 42).trim()}…` : questionTitle || `${wt('xt.k010', 'Вопрос ')}${index + 1}`;
+            const safeFullTitle = this.escapeHtml(questionTitle || `${wt('xt.k010', 'Вопрос ')}${index + 1}`);
             const safePreview = this.escapeHtml(preview);
             const safeMeta = this.escapeHtml(summary.meta);
             const questionIndex = String(index + 1).padStart(2, '0');
             const deleteDisabled = this.questions.length <= 1;
 
             item.innerHTML = `
-                <button type="button" class="question-nav-item__select" aria-current="${isActive ? 'true' : 'false'}" title="${wt('xt.k044', 'Открыть вопрос ')}${index + 1}">
+                <button type="button" class="question-nav-item__select" aria-current="${isActive ? 'true' : 'false'}" aria-label="${wt('xt.k044', 'Открыть вопрос ')}${index + 1}" title="${safeFullTitle}">
                     <span class="question-nav-item__index">${questionIndex}</span>
                     <span class="question-nav-item__body">
                         <span class="question-nav-item__title">${safePreview}</span>

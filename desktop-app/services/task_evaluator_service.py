@@ -24,7 +24,11 @@ import re
 
 # Импортируем geometry utils
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-from task_system.utils.geometry import point_in_polygon, calculate_polygon_coverage
+from task_system.utils.geometry import (
+    point_in_polygon,
+    point_in_polygon_with_tolerance,
+    calculate_polygon_coverage,
+)
 from task_system.core.exceptions import EvaluationError
 from task_system.core.hooks.hook_registry import hook_registry
 from task_system.core.hooks.evaluator_hooks import evaluator_hooks
@@ -867,8 +871,12 @@ class TaskEvaluatorService:
                         tolerance_px=target_tolerance or tolerance_px
                     )
                 elif target_shape == 'polygon':
-                    is_hit = self._check_polygon_target(click_x, click_y, target,
-                                                        scale_factor, offset_x, offset_y)
+                    edge_tol = self._resolve_polygon_edge_tolerance(target, task_data)
+                    is_hit = self._check_polygon_target(
+                        click_x, click_y, target,
+                        scale_factor, offset_x, offset_y,
+                        tolerance_px=edge_tol,
+                    )
                 elif target_shape == 'freehand':
                     # НОВОЕ: проверка попадания клика на freehand-линию
                     target_tolerance = target.get('tolerance_px')
@@ -991,9 +999,11 @@ class TaskEvaluatorService:
                     )
             
             elif target_shape == 'polygon':
-                # Проверка попадания в полигон
+                # Проверка попадания в полигон (с адаптивным допуском на границе)
+                edge_tol = self._resolve_polygon_edge_tolerance(target, task_data)
                 if self._check_polygon_target(click_x, click_y, target,
-                                             scale_factor, offset_x, offset_y):
+                                             scale_factor, offset_x, offset_y,
+                                             tolerance_px=edge_tol):
                     label = target.get('label', 'Цель')
                     return EvaluationResult(
                         success=True,
@@ -1104,6 +1114,7 @@ class TaskEvaluatorService:
         found_targets = set()
         targets_info = []
         candidate_clicks_by_target: List[List[int]] = []
+        strict_clicks_by_target: List[set] = []
 
         for idx, target in enumerate(targets):
             target_shape = target.get('shape') or target.get('type')
@@ -1136,6 +1147,8 @@ class TaskEvaluatorService:
                     target_shape = 'point'
 
             cands: List[int] = []
+            strict_cands: List[int] = []
+            edge_tol = self._resolve_polygon_edge_tolerance(target, task_data) if target_shape == 'polygon' else 0.0
             for click_idx, click in enumerate(clicks):
                 click_x = click['x']
                 click_y = click['y']
@@ -1144,7 +1157,15 @@ class TaskEvaluatorService:
                     if self._check_polygon_target(click_x, click_y, target,
                                                 click.get('scale_factor', 1.0),
                                                 click.get('offset_x', 0.0),
-                                                click.get('offset_y', 0.0)):
+                                                click.get('offset_y', 0.0),
+                                                tolerance_px=0.0):
+                        cands.append(click_idx)
+                        strict_cands.append(click_idx)
+                    elif self._check_polygon_target(click_x, click_y, target,
+                                                click.get('scale_factor', 1.0),
+                                                click.get('offset_x', 0.0),
+                                                click.get('offset_y', 0.0),
+                                                tolerance_px=edge_tol):
                         cands.append(click_idx)
                 elif target_shape == 'point':
                     target_tolerance = target.get('tolerance_px') or target.get('tolerancePx')
@@ -1170,6 +1191,7 @@ class TaskEvaluatorService:
                         cands.append(click_idx)
 
             candidate_clicks_by_target.append(cands)
+            strict_clicks_by_target.append(set(strict_cands))
 
         labels_clicks_for_match = user_input.get('labels_clicks', []) if requires_labels else []
         preferred_for_match = (
@@ -1177,6 +1199,8 @@ class TaskEvaluatorService:
             if requires_labels and isinstance(labels_clicks_for_match, list) and labels_clicks_for_match
             else None
         )
+        if preferred_for_match is None and any(strict_clicks_by_target):
+            preferred_for_match = strict_clicks_by_target
         matched_by_target = self._match_clicks_to_targets_optimal(
             candidate_clicks_by_target,
             preferred_clicks_by_target=preferred_for_match,
@@ -1615,6 +1639,7 @@ class TaskEvaluatorService:
         found_targets = set()
         click_results = []
         candidate_clicks_by_target: List[List[int]] = []
+        strict_clicks_by_target: List[set] = []
         target_shapes: List[Optional[str]] = []
 
         for idx, target in enumerate(targets):
@@ -1635,6 +1660,8 @@ class TaskEvaluatorService:
 
             target_shapes.append(target_shape)
             cands: List[int] = []
+            strict_cands: List[int] = []
+            edge_tol = self._resolve_polygon_edge_tolerance(target, task_data) if target_shape == 'polygon' else 0.0
 
             for click_idx, click in enumerate(clicks):
                 click_x = click['x']
@@ -1644,7 +1671,15 @@ class TaskEvaluatorService:
                     if self._check_polygon_target(click_x, click_y, target,
                                                 click.get('scale_factor', 1.0),
                                                 click.get('offset_x', 0.0),
-                                                click.get('offset_y', 0.0)):
+                                                click.get('offset_y', 0.0),
+                                                tolerance_px=0.0):
+                        cands.append(click_idx)
+                        strict_cands.append(click_idx)
+                    elif self._check_polygon_target(click_x, click_y, target,
+                                                click.get('scale_factor', 1.0),
+                                                click.get('offset_x', 0.0),
+                                                click.get('offset_y', 0.0),
+                                                tolerance_px=edge_tol):
                         cands.append(click_idx)
                 elif target_shape == 'point':
                     target_tolerance = target.get('tolerance_px')
@@ -1676,6 +1711,7 @@ class TaskEvaluatorService:
                         cands.append(click_idx)
 
             candidate_clicks_by_target.append(cands)
+            strict_clicks_by_target.append(set(strict_cands))
 
         labels_clicks_mixed = user_input.get('labels_clicks', [])
         preferred_mixed = (
@@ -1683,6 +1719,8 @@ class TaskEvaluatorService:
             if isinstance(labels_clicks_mixed, list) and labels_clicks_mixed
             else None
         )
+        if preferred_mixed is None and any(strict_clicks_by_target):
+            preferred_mixed = strict_clicks_by_target
         matched_by_target = self._match_clicks_to_targets_optimal(
             candidate_clicks_by_target,
             preferred_clicks_by_target=preferred_mixed,
@@ -2041,11 +2079,60 @@ class TaskEvaluatorService:
         
         return distance <= tolerance
     
+    @staticmethod
+    def _resolve_polygon_edge_tolerance(
+        target: Optional[Dict[str, Any]],
+        task_data: Optional[Dict[str, Any]] = None,
+    ) -> float:
+        """Compute adaptive edge tolerance (px) for polygon hit-testing.
+
+        Uses explicit target tolerance_px/tolerancePx if provided (>= 0).
+        Otherwise scales to 1.2% of max(image_width, image_height), clamped to [8.0, 24.0] px.
+        Falls back to 12.0 px when image dimensions are unavailable.
+        """
+        if isinstance(target, dict):
+            raw_tol = target.get('tolerance_px')
+            if raw_tol is None:
+                raw_tol = target.get('tolerancePx')
+            if raw_tol is not None and not isinstance(raw_tol, bool):
+                try:
+                    val = float(raw_tol)
+                    if val >= 0.0:
+                        return val
+                except (TypeError, ValueError):
+                    pass
+
+        img_w = 0.0
+        img_h = 0.0
+        if isinstance(task_data, dict):
+            content = task_data.get('content') if isinstance(task_data.get('content'), dict) else {}
+            meta = task_data.get('meta') if isinstance(task_data.get('meta'), dict) else {}
+            for src in (task_data, content, meta):
+                size = src.get('image_size')
+                if isinstance(size, (list, tuple)) and len(size) >= 2:
+                    try:
+                        img_w = max(img_w, float(size[0] or 0))
+                        img_h = max(img_h, float(size[1] or 0))
+                    except (TypeError, ValueError):
+                        pass
+                for wk, hk in (('image_width', 'image_height'), ('natural_width', 'natural_height'), ('width', 'height')):
+                    if src.get(wk) and src.get(hk):
+                        try:
+                            img_w = max(img_w, float(src[wk]))
+                            img_h = max(img_h, float(src[hk]))
+                        except (TypeError, ValueError):
+                            pass
+        max_dim = max(img_w, img_h)
+        if max_dim > 0.0:
+            return max(8.0, min(24.0, 0.012 * max_dim))
+        return 12.0
+
     def _check_polygon_target(self, click_x: float, click_y: float,
                              target: Dict, scale_factor: float,
-                             offset_x: float, offset_y: float) -> bool:
+                             offset_x: float, offset_y: float,
+                             tolerance_px: Optional[float] = None) -> bool:
         """
-        Проверка попадания клика в полигональную цель.
+        Проверка попадания клика в полигональную цель (с опциональным буфером границы).
         
         ВАЖНО: click_x и click_y уже в координатах оригинального изображения
         (преобразованы в _canvas_to_image_coords), поэтому координаты полигона
@@ -2057,9 +2144,9 @@ class TaskEvaluatorService:
         # Координаты полигона уже в координатах оригинального изображения
         # НЕ нужно применять scale_factor и offset!
         polygon_points = [(point[0], point[1]) for point in target['points']]
+        effective_tol = 0.0 if tolerance_px is None else float(tolerance_px)
         
-        # Используем утилиту из geometry.py
-        return point_in_polygon(click_x, click_y, polygon_points)
+        return point_in_polygon_with_tolerance(click_x, click_y, polygon_points, tolerance_px=effective_tol)
     
     # =========================================================================
     # HELPER METHODS для проверки labels (ФАЗА 2: Уровни сложности)
@@ -5918,28 +6005,51 @@ class TaskEvaluatorService:
             or (len(questions) == 1 and has_partial_retry_tag)
         )
         if has_multiple_questions:
-            # Фильтрация по уровням сложности (если задана)
+            # Фильтрация по уровням сложности (приоритет: _difficulty_level от DifficultyManager -> settings -> content)
             active_difficulty = None
             if isinstance(task_data, dict):
-                active_difficulty = task_data.get("settings", {}).get("difficulty")
+                active_difficulty = task_data.get("_difficulty_level")
+                if active_difficulty is None and isinstance(task_data.get("settings"), dict):
+                    active_difficulty = task_data["settings"].get("difficulty")
                 if active_difficulty is None and isinstance(task_data.get("content"), dict):
                     active_difficulty = task_data["content"].get("difficulty")
 
             active_questions = []
-            for q in questions:
+            for raw_idx, q in enumerate(questions):
                 if not isinstance(q, dict):
                     continue
-                q_levels = q.get("levels")
+                q_entry = dict(q)
+                if q_entry.get("_original_question_index") is None:
+                    raw_orig = q_entry.get("_partial_retry_original_index")
+                    q_entry["_original_question_index"] = int(raw_orig) if raw_orig is not None else raw_idx
+                q_levels = q_entry.get("levels")
                 if active_difficulty is not None and isinstance(q_levels, list) and q_levels:
                     try:
                         if int(active_difficulty) not in [int(lvl) for lvl in q_levels]:
                             continue
                     except (ValueError, TypeError):
                         pass
-                active_questions.append(q)
+                active_questions.append(q_entry)
 
             if not active_questions:
-                active_questions = questions
+                # Fallback аналогично DifficultyManager: берём вопросы с min(levels) <= active_difficulty или первый вопрос
+                fallback_candidates = []
+                for raw_idx, q in enumerate(questions):
+                    if not isinstance(q, dict):
+                        continue
+                    q_entry = dict(q)
+                    if q_entry.get("_original_question_index") is None:
+                        q_entry["_original_question_index"] = raw_idx
+                    if active_difficulty is not None:
+                        try:
+                            min_lvl = min(int(lvl) for lvl in (q_entry.get("levels") or [1]))
+                            if min_lvl <= int(active_difficulty):
+                                fallback_candidates.append(q_entry)
+                        except (ValueError, TypeError):
+                            fallback_candidates.append(q_entry)
+                    else:
+                        fallback_candidates.append(q_entry)
+                active_questions = fallback_candidates or [dict(questions[0], _original_question_index=0)]
 
             answers_in = user_input.get("answers")
             answers_dict = {}
@@ -5999,7 +6109,12 @@ class TaskEvaluatorService:
             mean_score = (sum(scores) / total_q) if total_q > 0 else 0.0
 
             def _oa_source_index(q_item: Dict[str, Any], fallback_idx: int) -> int:
-                raw_orig = q_item.get("_partial_retry_original_index") if isinstance(q_item, dict) else None
+                if isinstance(q_item, dict):
+                    raw_orig = q_item.get("_partial_retry_original_index")
+                    if raw_orig is None:
+                        raw_orig = q_item.get("_original_question_index")
+                else:
+                    raw_orig = None
                 try:
                     return int(raw_orig) if raw_orig is not None else fallback_idx
                 except (ValueError, TypeError):

@@ -2749,12 +2749,40 @@ class SessionAPI:
         task_ref: Optional[str] = None,
         task_index: Optional[int] = None,
         resume_target: Optional[Dict[str, Any]] = None,
+        pause_source: Optional[str] = None,
+        client_ts: Optional[float] = None,
     ) -> None:
         session = self.get_session(session_id, user_id=user_id)
         if not session:
             return
         if not self._restore_session_from_repository_if_needed(session_id, session):
             return
+        normalized_pause_source = str(pause_source or "manual_pause").strip() or "manual_pause"
+        if normalized_pause_source == "unload_beacon" and client_ts is not None:
+            try:
+                ts_num = float(client_ts)
+                if ts_num > 1e11:
+                    ts_num = ts_num / 1000.0
+                beacon_dt = datetime.utcfromtimestamp(ts_num)
+                last_resumed_raw = getattr(session, "last_resumed_at", None)
+                last_resumed_dt = self._coerce_session_datetime(last_resumed_raw)
+                if last_resumed_dt is not None:
+                    if last_resumed_dt.tzinfo is not None:
+                        last_resumed_dt = last_resumed_dt.replace(tzinfo=None)
+                    if beacon_dt < last_resumed_dt:
+                        logger.info(
+                            "[SessionAPI.pause_session] Ignoring stale unload_beacon session_id=%s beacon_dt=%s last_resumed_dt=%s",
+                            session_id,
+                            beacon_dt.isoformat(),
+                            last_resumed_dt.isoformat(),
+                        )
+                        return
+            except Exception:
+                logger.debug(
+                    "[SessionAPI.pause_session] Invalid client_ts for unload_beacon session_id=%s client_ts=%r",
+                    session_id,
+                    client_ts,
+                )
         try:
             explicit_resume_target = None
             if isinstance(resume_target, dict):
@@ -2837,6 +2865,10 @@ class SessionAPI:
             # iteration results) can incorrectly override a newer pause on a task screen.
             session.paused_resume_target = None
             session.paused_resume_target = explicit_resume_target or self.get_resume_target(session)
+            try:
+                session.pause_reason = normalized_pause_source
+            except Exception:
+                pass
         except Exception:
             logger.exception("[SessionAPI.pause_session] Failed to persist current task input before pause")
         self._session_manager.pause_session(session_id)
@@ -2857,7 +2889,17 @@ class SessionAPI:
         if not session:
             return {"ok": False, "error": "session_not_found"}
         if getattr(session, "paused", False):
-            return {"ok": False, "error": "session_paused"}
+            logger.info(
+                "[SessionAPI.save_task_ui_state] session %s is paused, auto-resuming before saving ui-state",
+                session_id,
+            )
+            session = self.resume_session(
+                session_id,
+                user_id=user_id,
+                source="ui_state_auto_resume",
+            )
+            if not session:
+                return {"ok": False, "error": "session_not_found"}
 
         active_task, active_index = self._resolve_active_queue_slot_from_progress(session)
         active_task_ref = getattr(active_task, "task_ref", None) if active_task is not None else None
@@ -2952,6 +2994,47 @@ class SessionAPI:
             except Exception:
                 logger.exception("[SessionAPI.resume_session] Failed to sync controller task_ref")
         return resumed
+
+    @staticmethod
+    def _build_queue_verdicts(session: Any, index_in_queue: Any) -> List[Optional[str]]:
+        """Build per-slot verdict list ('ok' | 'fail' | None) for already passed queue slots in current iteration."""
+        try:
+            limit = int(index_in_queue)
+        except (TypeError, ValueError):
+            return []
+        if limit <= 0:
+            return []
+        queue = getattr(session, "queue", None) or []
+        if not queue:
+            return []
+        completed_tasks = getattr(session, "completed_tasks", None) or []
+        current_iteration = getattr(session, "iteration", None)
+
+        by_ref: Dict[str, List[str]] = {}
+        for result in completed_tasks:
+            res_iter = getattr(result, "iteration_index", None)
+            if current_iteration is not None and res_iter is not None and res_iter != current_iteration:
+                continue
+            ref = getattr(result, "task_ref", None)
+            if not ref:
+                continue
+            verdict = "ok" if bool(getattr(result, "success", False)) else "fail"
+            by_ref.setdefault(str(ref), []).append(verdict)
+
+        ref_cursors: Dict[str, int] = {}
+        verdicts: List[Optional[str]] = []
+        for slot in queue[: min(limit, len(queue))]:
+            ref = getattr(slot, "task_ref", None)
+            ref_key = str(ref) if ref else ""
+            bucket = by_ref.get(ref_key)
+            if bucket:
+                cursor = ref_cursors.get(ref_key, 0)
+                if cursor < len(bucket):
+                    verdicts.append(bucket[cursor])
+                    ref_cursors[ref_key] = cursor + 1
+                    continue
+            verdicts.append(None)
+        return verdicts
 
     @_hosted_controller_serialized
     def get_current_task(
@@ -3862,10 +3945,19 @@ class SessionAPI:
                         )
                         if isinstance(questions, list) and questions and not already_filtered:
                             has_orig_indices = (
-                                task_type == "test"
-                                and any(
-                                    isinstance(q, dict) and q.get("_orig_question_index") is not None
-                                    for q in questions
+                                (
+                                    task_type == "test"
+                                    and any(
+                                        isinstance(q, dict) and q.get("_orig_question_index") is not None
+                                        for q in questions
+                                    )
+                                )
+                                or (
+                                    task_type == "open_answer"
+                                    and any(
+                                        isinstance(q, dict) and q.get("_original_question_index") is not None
+                                        for q in questions
+                                    )
                                 )
                             )
                             failed_orig_set = set()
@@ -3877,17 +3969,29 @@ class SessionAPI:
                                     except Exception:
                                         continue
                             filtered = []
+                            matched_visible_positions = []
                             for i, q in enumerate(questions):
-                                if has_orig_indices and isinstance(q, dict) and q.get("_orig_question_index") is not None:
+                                if (
+                                    has_orig_indices
+                                    and isinstance(q, dict)
+                                    and (
+                                        (task_type == "test" and q.get("_orig_question_index") is not None)
+                                        or (task_type == "open_answer" and q.get("_original_question_index") is not None)
+                                    )
+                                ):
+                                    raw_orig_key = "_orig_question_index" if task_type == "test" else "_original_question_index"
                                     try:
-                                        orig_qi = int(q.get("_orig_question_index"))
+                                        orig_qi = int(q.get(raw_orig_key))
                                     except Exception:
                                         orig_qi = i
                                     if orig_qi in failed_orig_set:
                                         q_copy = dict(q)
                                         q_copy["_partial_retry_original_index"] = orig_qi
-                                        q_copy["_orig_question_index"] = orig_qi
+                                        q_copy[raw_orig_key] = orig_qi
+                                        if task_type == "open_answer":
+                                            q_copy["original_step_number"] = i + 1
                                         filtered.append(q_copy)
+                                        matched_visible_positions.append(i)
                                 elif i in failed_positions:
                                     if isinstance(q, dict):
                                         q_copy = dict(q)
@@ -3895,17 +3999,20 @@ class SessionAPI:
                                         if task_type == "open_answer":
                                             q_copy["original_step_number"] = i + 1
                                         filtered.append(q_copy)
+                                        matched_visible_positions.append(i)
                                     else:
                                         filtered.append(q)
+                                        matched_visible_positions.append(i)
                             if filtered:
                                 if (
                                     task_type == "open_answer"
                                     and str(content.get("display_mode") or "").strip().lower() == "sequential"
                                 ):
-                                    first_failed_pos = min(failed_positions)
+                                    matched_pos_set = set(matched_visible_positions or failed_positions)
+                                    first_failed_pos = min(matched_pos_set)
                                     retry_context_steps = []
                                     for i, q in enumerate(questions):
-                                        if i < first_failed_pos and i not in failed_positions and isinstance(q, dict):
+                                        if i < first_failed_pos and i not in matched_pos_set and isinstance(q, dict):
                                             retry_context_steps.append({
                                                 "step_number": i + 1,
                                                 "id": str(q.get("id") or f"q_{i + 1}"),
@@ -4079,6 +4186,7 @@ class SessionAPI:
             "queue": {
                 "index": index_in_queue,
                 "total": total_in_queue,
+                "verdicts": self._build_queue_verdicts(session, index_in_queue),
             },
             "order_meta": order_meta,
             "available_levels": available_levels,
@@ -4139,6 +4247,23 @@ class SessionAPI:
         task_type = task_data.get("type") or task_data.get("task_type")
         if task_type != "open_answer":
             return {"error": "not_open_answer_task", "status_code": 400}
+
+        # Apply the same level filtering to both task_data and answer_key as get_current_task
+        step_difficulty = getattr(queued_task, "difficulty", None)
+        if step_difficulty is not None:
+            try:
+                from services.difficulty_manager import DifficultyManager
+                dm = DifficultyManager()
+                task_data = dm.enhance_task_for_level(task_data, int(step_difficulty), task_ref=current_task_ref)
+                answer_key = dm.sync_open_answer_key_for_level(answer_key, int(step_difficulty))
+                task_data_full["task_data"] = task_data
+                task_data_full["answer_key"] = answer_key
+            except Exception:
+                logger.exception(
+                    "[SessionAPI.check_open_answer_step] Failed to apply difficulty level %s for %s",
+                    step_difficulty,
+                    current_task_ref,
+                )
 
         # Apply partial-retry filtering identically to ComplexSessionController / get_current_task
         if is_retry:
@@ -6409,6 +6534,15 @@ class SessionAPI:
 
             if task_type == "open_answer":
                 questions = content.get("questions") if isinstance(content.get("questions"), list) else []
+                attempt_diff = item.get("difficulty") or details.get("difficulty")
+                if questions and attempt_diff is not None:
+                    try:
+                        from services.difficulty_manager import DifficultyManager
+                        questions = DifficultyManager.filter_open_answer_questions_for_level(
+                            questions, int(attempt_diff)
+                        )
+                    except Exception:
+                        pass
                 if questions and len(questions) > 1:
                     evaluator_details = (
                         details.get("evaluator_result", {}).get("details", {})

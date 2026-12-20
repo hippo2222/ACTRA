@@ -1753,6 +1753,9 @@
     }
     shell._fadeScrollHandler = updateScrollFades;
     shell._fadeScrollTarget = listSection;
+    if (listSection.style && "scrollbarGutter" in listSection.style) {
+      listSection.style.scrollbarGutter = "stable";
+    }
     listSection.addEventListener("scroll", updateScrollFades, { passive: true });
 
     if (shell._fadeRO && typeof shell._fadeRO.disconnect === "function") {
@@ -6584,8 +6587,8 @@
 
     const hasReviewLabels = Boolean(userLabelsBlock || refLabelsBlock);
     const sbsViewportHeight = hasReviewLabels
-      ? "clamp(240px, calc(100vh - 420px), 460px)"
-      : "clamp(340px, calc(100vh - 270px), 620px)";
+      ? "clamp(260px, calc(100dvh - 380px), 680px)"
+      : "clamp(380px, calc(100dvh - 236px), 860px)";
 
     const viewportUser = _createEl(
       "div",
@@ -6739,7 +6742,7 @@
       "relative overflow-hidden rounded-xl bg-surface-2 select-none cursor-grab",
       ""
     );
-    viewportTab.style.height = "clamp(400px, calc(100vh - 236px), 680px)";
+    viewportTab.style.height = "clamp(420px, calc(100dvh - 210px), 920px)";
     viewportTab.setAttribute("data-clickui", "viewport-tab");
 
     const contentLayerTab = _createEl("div", "absolute left-0 top-0", "");
@@ -7415,12 +7418,12 @@
         if (anchorPanel) {
           anchorPanel.classList.add("shrink-0");
           anchorPanel.classList.remove("max-h-full");
-          anchorPanel.insertAdjacentElement("afterend", expCard);
+          anchorPanel.insertAdjacentElement("beforebegin", expCard);
         } else {
           state.sideColumnEl.prepend(expCard);
         }
       } else {
-        section.appendChild(expCard);
+        section.prepend(expCard);
       }
     }
 
@@ -9241,9 +9244,13 @@
       _s.textContent =
         "@keyframes cuiSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }" +
         ".cui-layout-enter { animation: cuiSlideUp 250ms ease-out forwards; }" +
+        "@media (min-width: 1024px) {" +
+        "  .clickui-layout-row, .clickui-main-column { min-height: clamp(440px, calc(100vh - 176px), 920px); min-height: clamp(440px, calc(100dvh - 176px), 920px); }" +
+        "  .clickui-canvas-frame, [data-clickui=\"viewport\"] { min-height: clamp(420px, calc(100vh - 176px), 920px); min-height: clamp(420px, calc(100dvh - 176px), 920px); }" +
+        "}" +
         "@media (max-height: 760px) and (min-width: 1024px) {" +
         "  .clickui-layout-row, .clickui-main-column { min-height: 0 !important; }" +
-        "  .clickui-canvas-frame, [data-clickui=\"viewport\"] { min-height: 400px !important; height: clamp(400px, calc(100vh - 216px), 520px) !important; }" +
+        "  .clickui-canvas-frame, [data-clickui=\"viewport\"] { min-height: 400px !important; height: clamp(400px, calc(100vh - 208px), 560px) !important; height: clamp(400px, calc(100dvh - 208px), 560px) !important; }" +
         "}";
       document.head.appendChild(_s);
     }
@@ -9269,12 +9276,12 @@
 
     const layout = _createEl(
       "div",
-      "clickui-layout-row flex min-h-[68vh] flex-col gap-3 lg:flex-row lg:items-start lg:gap-4",
+      "clickui-layout-row flex min-h-[430px] flex-col gap-3 lg:flex-row lg:items-start lg:gap-4",
       ""
     );
     const mainColumn = _createEl(
       "div",
-      "clickui-main-column relative flex min-h-[68vh] flex-1 min-w-0 flex-col gap-3",
+      "clickui-main-column relative flex min-h-[430px] flex-1 min-w-0 flex-col gap-3",
       ""
     );
     const sideColumnShell = _createEl(
@@ -9294,6 +9301,9 @@
       ""
     );
     sideColumn.style.scrollPaddingBlock = "48px";
+    if (sideColumn.style && "scrollbarGutter" in sideColumn.style) {
+      sideColumn.style.scrollbarGutter = "stable";
+    }
     sideColumn.setAttribute("data-clickui", "side-column");
     const sideFadeTop = _createEl("div", "pointer-events-none absolute left-0 top-0 z-20", "");
     sideFadeTop.setAttribute("data-clickui", "side-scroll-fade-top");
@@ -9338,6 +9348,7 @@
       try {
         const sideRo = new ResizeObserver(_updateSideColumnScrollFades);
         sideRo.observe(sideColumn);
+        state._sideColumnResizeObserver = sideRo;
       } catch (_) {}
     }
 
@@ -9659,6 +9670,7 @@
       sizeClass: "text-[20px]",
       kind: "tool",
       onClick: () => {
+        if (!_hasAnyUserMarks() || state.locked) return;
         state.showUserMarks = !(state.showUserMarks !== false);
         _applyUserMarksVisibility();
       },
@@ -9676,7 +9688,12 @@
     wrapper.appendChild(marksHiddenBadge);
 
     state._syncPrecheckMarksToggle = function _syncPrecheckMarksToggle() {
+      const hasMarks = _hasAnyUserMarks();
+      if (!hasMarks && state.showUserMarks === false) {
+        state.showUserMarks = true;
+      }
       const isOn = state.showUserMarks !== false;
+      const isDisabled = !hasMarks || state.locked === true;
       const iconEl = toggleMarksBtn.querySelector(".material-symbols-outlined");
       if (iconEl) iconEl.textContent = isOn ? "visibility" : "visibility_off";
       const hideTitle = _requiresDrawing()
@@ -9688,10 +9705,13 @@
       toggleMarksBtn.title = isOn ? hideTitle : showTitle;
       toggleMarksBtn.setAttribute("aria-label", isOn ? hideTitle : showTitle);
       toggleMarksBtn.setAttribute("aria-pressed", isOn ? "false" : "true");
-      toggleMarksBtn.className = isOn
+      toggleMarksBtn.disabled = isDisabled;
+      toggleMarksBtn.style.opacity = isDisabled ? "0.38" : "1";
+      toggleMarksBtn.style.pointerEvents = isDisabled ? "none" : "auto";
+      toggleMarksBtn.className = isOn || isDisabled
         ? toolbarButtonIdleClass
         : `${toolbarButtonBaseClass} bg-warning-lighter text-warning-darker dark:bg-warning-light dark:text-warning-lighter`;
-      marksHiddenBadge.classList.toggle("hidden", isOn || state.locked === true);
+      marksHiddenBadge.classList.toggle("hidden", !hasMarks || isOn || state.locked === true);
     };
     state._syncPrecheckMarksToggle();
 
@@ -10052,40 +10072,37 @@
       }
     };
 
-    window.addEventListener(
-      "scroll",
-      () => {
-        if (typeof state._updateLabelsIndicator === "function") state._updateLabelsIndicator();
-      },
-      { passive: true }
-    );
-    window.addEventListener(
-      "resize",
-      () => {
-        if (typeof state._updateLabelsIndicator === "function") state._updateLabelsIndicator();
-      },
-      { passive: true }
-    );
+    const _labelsIndicatorViewportHandler = () => {
+      if (typeof state._updateLabelsIndicator === "function") state._updateLabelsIndicator();
+    };
+    state._labelsIndicatorViewportHandler = _labelsIndicatorViewportHandler;
+    window.addEventListener("scroll", _labelsIndicatorViewportHandler, { passive: true });
+    window.addEventListener("resize", _labelsIndicatorViewportHandler, { passive: true });
+
+    let _sideColumnMaxHeightRaf = 0;
+    let _lastSideColumnMaxHeight = "";
 
     function _updateSideColumnMaxHeight() {
       try {
         if (!sideColumn) return;
         const vw = window.innerWidth || document.documentElement.clientWidth || 0;
         if (vw < 1024) {
-          sideColumn.style.maxHeight = "";
-          sideColumn.style.height = "";
+          if (sideColumn.style.maxHeight !== "") sideColumn.style.maxHeight = "";
+          if (sideColumn.style.height !== "") sideColumn.style.height = "";
+          _lastSideColumnMaxHeight = "";
           return;
         }
         if (!sideColumnShell.classList.contains("lg:sticky")) {
-          sideColumn.style.maxHeight = "";
-          sideColumn.style.height = "";
+          if (sideColumn.style.maxHeight !== "") sideColumn.style.maxHeight = "";
+          if (sideColumn.style.height !== "") sideColumn.style.height = "";
+          _lastSideColumnMaxHeight = "";
           _updateSideColumnScrollFades();
           return;
         }
-        // Clear inline constraints first so measurements reflect natural layout.
-        sideColumn.style.maxHeight = "";
-        sideColumn.style.height = "";
-        const rect = sideColumn.getBoundingClientRect();
+        // Measure the sticky shell without clearing maxHeight so we never collapse
+        // sideColumn and reset its scrollTop during page scroll.
+        const measureEl = sideColumnShell || sideColumn;
+        const rect = measureEl.getBoundingClientRect();
         const vh = window.innerHeight || document.documentElement.clientHeight || 0;
         const s1ActionBar = document.getElementById("s1-action-bar");
         const isS1BarFloating = Boolean(
@@ -10102,10 +10119,16 @@
         const top = Math.max(12, rect.top);
         const avail = vh - top - footerReserve;
         const boundedHeight = Math.max(240, Math.floor(avail));
-        // Constrain maxHeight to viewport space above the bottom action bar without
-        // forcing fixed height or clipping against a shorter mainColumn.
-        sideColumn.style.maxHeight = `${boundedHeight}px`;
-        sideColumn.style.height = "";
+        const nextMaxHeight = `${boundedHeight}px`;
+        if (_lastSideColumnMaxHeight !== nextMaxHeight || sideColumn.style.maxHeight !== nextMaxHeight) {
+          const prevScrollTop = sideColumn.scrollTop;
+          sideColumn.style.maxHeight = nextMaxHeight;
+          sideColumn.style.height = "";
+          _lastSideColumnMaxHeight = nextMaxHeight;
+          if (prevScrollTop > 0 && sideColumn.scrollTop === 0) {
+            sideColumn.scrollTop = prevScrollTop;
+          }
+        }
         _updateSideColumnScrollFades();
         if (typeof state._updateTargetsScrollFades === "function") {
           requestAnimationFrame(() => {
@@ -10120,22 +10143,42 @@
       }
     }
 
+    function _scheduleSideColumnMaxHeight() {
+      if (_sideColumnMaxHeightRaf) return;
+      if (typeof requestAnimationFrame === "function") {
+        _sideColumnMaxHeightRaf = requestAnimationFrame(() => {
+          _sideColumnMaxHeightRaf = 0;
+          _updateSideColumnMaxHeight();
+        });
+      } else {
+        _updateSideColumnMaxHeight();
+      }
+    }
+
     state._updateSideColumnMaxHeight = _updateSideColumnMaxHeight;
+    state._scheduleSideColumnMaxHeight = _scheduleSideColumnMaxHeight;
+    state._cancelSideColumnMaxHeightRaf = () => {
+      if (_sideColumnMaxHeightRaf && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(_sideColumnMaxHeightRaf);
+        _sideColumnMaxHeightRaf = 0;
+      }
+    };
     setTimeout(_updateSideColumnMaxHeight, 100);
 
     if (typeof ResizeObserver === "function" && mainColumn) {
       try {
         const ro = new ResizeObserver(() => {
-          _updateSideColumnMaxHeight();
+          _scheduleSideColumnMaxHeight();
         });
         ro.observe(mainColumn);
+        state._mainColumnResizeObserver = ro;
       } catch (e) {
         // ignore
       }
     }
 
-    window.addEventListener("scroll", _updateSideColumnMaxHeight, { passive: true });
-    window.addEventListener("resize", _updateSideColumnMaxHeight, { passive: true });
+    window.addEventListener("scroll", _scheduleSideColumnMaxHeight, { passive: true });
+    window.addEventListener("resize", _scheduleSideColumnMaxHeight, { passive: true });
 
     if (!document.getElementById("clickui-style")) {
       const style = document.createElement("style");
@@ -10811,6 +10854,9 @@
         clearBtn.style.opacity = hasMarks && !state.locked ? "1" : "0.38";
         clearBtn.style.pointerEvents = hasMarks && !state.locked ? "auto" : "none";
       }
+      if (typeof state._syncPrecheckMarksToggle === "function") {
+        state._syncPrecheckMarksToggle();
+      }
       if (!state.locked && typeof document !== "undefined") {
         const hostCheckBtn = document.getElementById("check-answer-btn");
         if (hostCheckBtn) {
@@ -11450,6 +11496,23 @@
       window.removeEventListener("scroll", state._updateSideColumnMaxHeight);
       window.removeEventListener("resize", state._updateSideColumnMaxHeight);
     }
+    if (state._scheduleSideColumnMaxHeight) {
+      window.removeEventListener("scroll", state._scheduleSideColumnMaxHeight);
+      window.removeEventListener("resize", state._scheduleSideColumnMaxHeight);
+    }
+    if (state._cancelSideColumnMaxHeightRaf) {
+      try { state._cancelSideColumnMaxHeightRaf(); } catch (_) {}
+    }
+    if (state._labelsIndicatorViewportHandler) {
+      window.removeEventListener("scroll", state._labelsIndicatorViewportHandler);
+      window.removeEventListener("resize", state._labelsIndicatorViewportHandler);
+    }
+    if (state._sideColumnResizeObserver) {
+      try { state._sideColumnResizeObserver.disconnect(); } catch (_) {}
+    }
+    if (state._mainColumnResizeObserver) {
+      try { state._mainColumnResizeObserver.disconnect(); } catch (_) {}
+    }
     if (state.targetsAttentionTimer) {
       clearTimeout(state.targetsAttentionTimer);
     }
@@ -11526,6 +11589,11 @@
       _themeListener: null,
       _i18nListener: null,
       _updateSideColumnMaxHeight: null,
+      _scheduleSideColumnMaxHeight: null,
+      _cancelSideColumnMaxHeightRaf: null,
+      _labelsIndicatorViewportHandler: null,
+      _sideColumnResizeObserver: null,
+      _mainColumnResizeObserver: null,
       _viewportResizeObserver: null,
       _userInteractedWithViewport: false,
       _fitViewportImage: null,

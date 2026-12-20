@@ -1057,6 +1057,13 @@ textarea {
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 16px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.s2-review-answers--unified {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .s2-review-answer {

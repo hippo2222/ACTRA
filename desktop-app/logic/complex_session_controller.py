@@ -83,7 +83,14 @@ class ComplexSessionController:
                 return raw_questions
 
             filtered_questions = []
-            for original_index, question in enumerate(raw_questions):
+            for pos_index, question in enumerate(raw_questions):
+                if isinstance(question, dict) and question.get("_original_question_index") is not None:
+                    try:
+                        original_index = int(question.get("_original_question_index"))
+                    except Exception:
+                        original_index = pos_index
+                else:
+                    original_index = pos_index
                 if original_index not in failed_index_set:
                     continue
 
@@ -110,10 +117,10 @@ class ComplexSessionController:
                     if isinstance(q_item, dict) and q_item.get("_partial_retry_original_index") is not None:
                         q_item["original_step_number"] = int(q_item["_partial_retry_original_index"]) + 1
                 if str(content.get("display_mode") or "").strip().lower() == "sequential":
-                    first_failed = min(failed_index_set)
+                    last_failed = max(failed_index_set)
                     retry_context_steps = []
                     for orig_i, orig_q in enumerate(raw_content_questions):
-                        if orig_i < first_failed and orig_i not in failed_index_set and isinstance(orig_q, dict):
+                        if orig_i < last_failed and orig_i not in failed_index_set and isinstance(orig_q, dict):
                             retry_context_steps.append({
                                 "step_number": orig_i + 1,
                                 "id": str(orig_q.get("id") or f"q_{orig_i + 1}"),

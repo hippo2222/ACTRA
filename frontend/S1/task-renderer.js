@@ -805,8 +805,7 @@
                 SessionState.sessionId || "",
                 task && task.iteration != null ? task.iteration : "",
                 task && task.part_index != null ? task.part_index : "",
-                isWarmup ? "w" : "m",
-                total
+                isWarmup ? "w" : "m"
             ].join("|");
             if (SessionState.progressSegmentKey !== iterKey) {
                 SessionState.progressSegmentKey = iterKey;
@@ -814,6 +813,17 @@
             }
             if (!SessionState.progressVerdicts || typeof SessionState.progressVerdicts !== "object") {
                 SessionState.progressVerdicts = {};
+            }
+            const serverVerdicts = task && task.queue && Array.isArray(task.queue.verdicts)
+                ? task.queue.verdicts
+                : null;
+            if (serverVerdicts) {
+                for (let i = 0; i < serverVerdicts.length; i += 1) {
+                    const sv = serverVerdicts[i];
+                    if ((sv === "ok" || sv === "fail") && !SessionState.progressVerdicts[i]) {
+                        SessionState.progressVerdicts[i] = sv;
+                    }
+                }
             }
             if (checked && verdict) {
                 SessionState.progressVerdicts[safeIndex] = verdict;
@@ -1078,9 +1088,13 @@
             verdictPill.className = "s1-feedback-enter flex items-center gap-1.5 text-xs font-semibold transition-colors duration-150 ";
             verdictPill.setAttribute("role", "status");
             if (pendingUserJudgement) {
-                verdictPill.className += "text-amber-800 dark:text-amber-300";
-                if (pillIcon) pillIcon.textContent = "help";
-                if (pillText) pillText.textContent = wt("s1.verdict_pending_pill", "Требуется оценка");
+                if (currentTaskType === "open_answer") {
+                    verdictPill.className = "hidden";
+                } else {
+                    verdictPill.className += "text-amber-800 dark:text-amber-300";
+                    if (pillIcon) pillIcon.textContent = "help";
+                    if (pillText) pillText.textContent = wt("s1.verdict_pending_pill", "Требуется оценка");
+                }
             } else if (multiTestScore && multiTestScore.total > 1) {
                 if (success) {
                     verdictPill.className += "text-emerald-700 dark:text-emerald-400";

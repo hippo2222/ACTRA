@@ -1647,3 +1647,106 @@ def test_get_final_results_tracks_iteration_durations_unique_tasks_and_resolved_
     assert result["problem_tasks"][0]["resolved_in_iteration"] == 3
 
 
+def test_pause_session_ignores_stale_unload_beacon():
+    from datetime import datetime
+
+    t_resumed = datetime(2026, 12, 20, 12, 0, 10)
+    stale_beacon_ms = (datetime(2026, 12, 20, 12, 0, 5) - datetime(1970, 1, 1)).total_seconds() * 1000.0
+    session = _build_session(current_task_index=0, queue=[], ui_state={})
+    session.paused = False
+    session.last_resumed_at = t_resumed
+    api, _, session_manager, _ = _build_api(session)
+
+    api.pause_session(
+        session.id,
+        user_id="u1",
+        pause_source="unload_beacon",
+        client_ts=stale_beacon_ms,
+    )
+
+    session_manager.pause_session.assert_not_called()
+
+
+def test_pause_session_allows_fresh_unload_beacon():
+    from datetime import datetime
+
+    t_resumed = datetime(2026, 12, 20, 12, 0, 10)
+    fresh_beacon_ms = (datetime(2026, 12, 20, 12, 0, 15) - datetime(1970, 1, 1)).total_seconds() * 1000.0
+    session = _build_session(current_task_index=0, queue=[], ui_state={})
+    session.paused = False
+    session.last_resumed_at = t_resumed
+    api, _, session_manager, _ = _build_api(session)
+
+    api.pause_session(
+        session.id,
+        user_id="u1",
+        pause_source="unload_beacon",
+        client_ts=fresh_beacon_ms,
+    )
+
+    assert session.pause_reason == "unload_beacon"
+    session_manager.pause_session.assert_called_once_with(session.id)
+
+
+def test_save_task_ui_state_auto_resumes_paused_session():
+    session = _build_session(
+        current_task_index=0,
+        queue=[SimpleNamespace(task_ref="m/t/task_1", task_id="task_1")],
+        ui_state={},
+    )
+    session.paused = True
+    api, _, session_manager, _ = _build_api(session)
+
+    def _resume(sid, uid, source=None):
+        session.paused = False
+        session.last_resume_source = source
+        return session
+
+    session_manager.resume_session.side_effect = _resume
+    api._persist_task_ui_state = MagicMock(return_value=True)
+    api._resolve_active_queue_slot_from_progress = MagicMock(
+        return_value=(session.queue[0], 0)
+    )
+
+    res = api.save_task_ui_state(
+        session.id,
+        task_ref="m/t/task_1",
+        task_index=0,
+        user_input={"selected_option": 1},
+        user_id="u1",
+    )
+
+    assert res.get("ok") is True
+    session_manager.resume_session.assert_called_once_with(
+        session.id,
+        "u1",
+        source="ui_state_auto_resume",
+    )
+
+
+def test_build_queue_verdicts_preserves_per_slot_retries_and_filters_iteration():
+    from api.session_api import SessionAPI
+
+    session = SimpleNamespace(
+        iteration=2,
+        queue=[
+            SimpleNamespace(task_ref="m/t/a"),
+            SimpleNamespace(task_ref="m/t/b"),
+            SimpleNamespace(task_ref="m/t/a"),
+            SimpleNamespace(task_ref="m/t/c"),
+        ],
+        completed_tasks=[
+            # Previous iteration attempt must be ignored
+            SimpleNamespace(task_ref="m/t/a", iteration_index=1, success=True),
+            # Current iteration attempts
+            SimpleNamespace(task_ref="m/t/a", iteration_index=2, success=False),
+            SimpleNamespace(task_ref="m/t/b", iteration_index=2, success=True),
+            SimpleNamespace(task_ref="m/t/a", iteration_index=2, success=True),
+        ],
+    )
+
+    assert SessionAPI._build_queue_verdicts(session, 4) == ["fail", "ok", "ok", None]
+    assert SessionAPI._build_queue_verdicts(session, 2) == ["fail", "ok"]
+    assert SessionAPI._build_queue_verdicts(session, 0) == []
+
+

@@ -56,16 +56,18 @@ describe("OpenAnswerUI Stage 3 Multi-Question & Progression", () => {
     expect(textareas[0].getAttribute("data-qid")).toBe("q1");
     expect(textareas[1].getAttribute("data-qid")).toBe("q2");
 
-    // Initially check button disabled
+    // Initially check button stays enabled with "Не знаю · Показать ответ"
     const checkBtn = document.getElementById("check-answer-btn");
-    expect(checkBtn.disabled).toBe(true);
-    expect(OpenAnswerUI.isAnswerValid()).toBe(false);
+    expect(checkBtn.disabled).toBe(false);
+    expect(checkBtn.getAttribute("data-openanswer-empty")).toBe("true");
+    expect(OpenAnswerUI.isAnswerValid()).toBe(true);
 
-    // Fill only first question
+    // Fill first question -> switches to standard "Проверить"
     textareas[0].value = "Правое легкое";
     textareas[0].dispatchEvent(new window.Event("input"));
-    expect(checkBtn.disabled).toBe(true);
-    expect(OpenAnswerUI.isAnswerValid()).toBe(false);
+    expect(checkBtn.disabled).toBe(false);
+    expect(checkBtn.hasAttribute("data-openanswer-empty")).toBe(false);
+    expect(OpenAnswerUI.isAnswerValid()).toBe(true);
 
     // Fill second question
     textareas[1].value = "Пневмония или туберкулез";
@@ -134,12 +136,15 @@ describe("OpenAnswerUI Stage 3 Multi-Question & Progression", () => {
 
     const nextBtn = container.querySelector(".oa-next-step-btn");
     expect(nextBtn).toBeTruthy();
-    expect(nextBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+    expect(nextBtn.getAttribute("data-openanswer-empty")).toBe("true");
+    expect(nextBtn.textContent).toContain("Не знаю");
 
-    // Type answer for step 1
+    // Type answer for step 1 -> switches out of empty mode
     ta1.value = "Круглая тень в верхней доле";
     ta1.dispatchEvent(new window.Event("input"));
     expect(nextBtn.disabled).toBe(false);
+    expect(nextBtn.hasAttribute("data-openanswer-empty")).toBe(false);
 
     // Advance to step 2
     nextBtn.click();
@@ -222,7 +227,7 @@ describe("OpenAnswerUI Stage 3 Multi-Question & Progression", () => {
     expect(q1Feedback.closest(".oa-answer-shell")).toBeNull();
     const q1Shell = q1Feedback.previousElementSibling;
     expect(q1Shell && q1Shell.classList.contains("oa-answer-shell")).toBe(true);
-    const q1InlineEval = q1Shell.querySelector(".oa-inline-evaluated-text");
+    const q1InlineEval = q1Feedback.querySelector(".oa-inline-evaluated-text") || q1Shell.querySelector(".oa-inline-evaluated-text");
     expect(q1InlineEval).not.toBeNull();
     expect(q1InlineEval.textContent).toContain("пневмония");
     expect(Array.from(q1InlineEval.querySelectorAll("mark")).map((m) => m.textContent)).toContain("пневмония");

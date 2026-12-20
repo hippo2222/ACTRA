@@ -704,14 +704,18 @@
                 pendingUnloadPauseRestore &&
                 status === 200 &&
                 data &&
-                data.ok === true &&
-                data.paused === true
+                data.ok === true
             ) {
                 try {
                     const resumeResponse = await api.resumeSession(sessionId, {
                         source: 's1_reload_restore',
                     });
-                    if (resumeResponse.status === 200 && resumeResponse.data && resumeResponse.data.ok === true) {
+                    if (
+                        data.paused === true &&
+                        resumeResponse.status === 200 &&
+                        resumeResponse.data &&
+                        resumeResponse.data.ok === true
+                    ) {
                         const refreshedTask = await api.getCurrentTask(sessionId);
                         status = refreshedTask.status;
                         data = refreshedTask.data;
@@ -778,6 +782,20 @@
 
             const theoryContext = await resolveTheorySessionContext(response.task);
             renderTheorySessionContext(theoryContext);
+            if (typeof document !== 'undefined') {
+                const rawComplexTitle =
+                    (theoryContext && theoryContext.complexTitle) ||
+                    (response.task && (response.task.complex_name || response.task.complex_title)) ||
+                    '';
+                const cleanComplexTitle = String(rawComplexTitle || '').trim();
+                if (state.isPreview) {
+                    document.title = wt('s1.page_title_preview', 'Предпросмотр — ACTRA');
+                } else if (cleanComplexTitle && cleanComplexTitle !== String(response.task && response.task.complex_id || '').trim()) {
+                    document.title = `${cleanComplexTitle} — ACTRA`;
+                } else {
+                    document.title = wt('s1.page_title', 'Сессия — ACTRA');
+                }
+            }
             if (typeof resetUiStateAutosaveTracking === 'function') {
                 resetUiStateAutosaveTracking();
             }

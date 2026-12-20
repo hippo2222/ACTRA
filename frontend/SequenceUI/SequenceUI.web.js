@@ -817,11 +817,17 @@ const SequenceUI = (function () {
       "overscroll-behavior:contain;" +
       "--mask-top-size:0px;" +
       "--mask-bottom-size:0px;" +
+      "mask-image:none;" +
+      "-webkit-mask-image:none;" +
+      "}" +
+      ".seq-available-list.seq-available-list--scrollable{" +
       "mask-image:linear-gradient(to bottom,transparent 0px,black var(--mask-top-size,0px),black calc(100% - var(--mask-bottom-size,0px)),transparent 100%);" +
       "-webkit-mask-image:linear-gradient(to bottom,transparent 0px,black var(--mask-top-size,0px),black calc(100% - var(--mask-bottom-size,0px)),transparent 100%);" +
       "transition:--mask-top-size 150ms ease,--mask-bottom-size 150ms ease;" +
       "}" +
-      ".seq-available-list--inline-capped{max-height:clamp(128px,24.5vh,225px);}" +
+      ".seq-available-list--inline-capped{max-height:clamp(150px,36vh,420px);}" +
+      ".seq-available-list--inline-capped-multi{max-height:clamp(140px,28vh,300px);}" +
+      ".seq-slot-long{min-height:4.75rem;}" +
       "@media (prefers-reduced-motion:reduce){" +
       ".seq-available-item,.seq-slot-target,.seq-element-entry,.seq-level-entry,.seq-drag-avatar,.seq-placed-item{transition:none!important;transform:none!important;}" +
       "}";
@@ -923,7 +929,7 @@ const SequenceUI = (function () {
 
     const availableList = document.createElement("div");
     availableList.className = useInlineAvailableDock
-      ? `${isCompactThreePlusInline ? "seq-available-list mt-1" : (isMultiLevelInline ? "seq-available-list mt-1.5" : "seq-available-list mt-2")} seq-available-list--inline-capped overflow-y-auto sequenceui-scrollbar overscroll-contain p-0.5`
+      ? `${isCompactThreePlusInline ? "seq-available-list mt-1" : (isMultiLevelInline ? "seq-available-list mt-1.5" : "seq-available-list mt-2")} ${isMultiLevelInline ? "seq-available-list--inline-capped-multi" : "seq-available-list--inline-capped"} overflow-y-auto sequenceui-scrollbar overscroll-contain p-0.5`
       : "seq-available-list mt-3 min-h-0 flex-1 overflow-y-auto sequenceui-scrollbar overscroll-contain";
     availableList.dataset.sequenceui = "available-list";
 
@@ -943,21 +949,34 @@ const SequenceUI = (function () {
       const isScrollable = scrollHeight > clientHeight + 2;
       const distFromBottom = Math.max(0, scrollHeight - scrollTop - clientHeight);
 
-      if (useInlineAvailableDock) {
-        availableList.classList.toggle("seq-available-list--scrollable", isScrollable);
-        if (availableCount) {
-          availableCount.classList.toggle("hidden", !isScrollable);
-          availableCount.classList.toggle("inline-flex", isScrollable);
-        }
+      availableList.classList.toggle("seq-available-list--scrollable", isScrollable);
+      if (useInlineAvailableDock && availableCount) {
+        availableCount.classList.toggle("hidden", !isScrollable);
+        availableCount.classList.toggle("inline-flex", isScrollable);
+      }
+
+      if (!isScrollable) {
+        availableList.style.setProperty("--mask-top-size", "0px");
+        availableList.style.setProperty("--mask-bottom-size", "0px");
+        return;
       }
 
       // Top fade: subtle 10px edge cue
-      const topSize = isScrollable ? Math.min(10, Math.max(0, scrollTop * 0.8)) : 0;
+      const topSize = Math.min(10, Math.max(0, scrollTop * 0.8));
       // Bottom fade: subtle 10px edge cue so last visible card never looks disabled
-      const bottomSize = isScrollable ? Math.min(10, Math.max(0, distFromBottom * 0.8)) : 0;
+      const bottomSize = Math.min(10, Math.max(0, distFromBottom * 0.8));
 
       availableList.style.setProperty("--mask-top-size", `${Math.round(topSize)}px`);
       availableList.style.setProperty("--mask-bottom-size", `${Math.round(bottomSize)}px`);
+    }
+
+    let availableScrollFadeRO = null;
+    if (typeof ResizeObserver === "function") {
+      try {
+        availableScrollFadeRO = new ResizeObserver(updateAvailableScrollMask);
+        availableScrollFadeRO.observe(availableList);
+        availableScrollFadeRO.observe(availableInner);
+      } catch (_) {}
     }
 
     availableList.addEventListener("scroll", updateAvailableScrollMask, { passive: true });
@@ -3302,8 +3321,50 @@ const SequenceUI = (function () {
           });
         }
 
+        const useGridSlots = useInlineAvailableDock && !userCreatesLevels;
+        const slotMinHeightClass = levels.length >= 3
+          ? "min-h-[2rem] px-2.5 py-1"
+          : (levels.length >= 2
+              ? "min-h-[2.5rem] px-2.5 py-1.5"
+              : (isLongOptionPool ? "seq-slot-long min-h-[4.75rem] px-3 py-2" : "min-h-[3.5rem] px-3 py-2"));
         const slotsWrap = document.createElement("div");
-        slotsWrap.className = `flex flex-wrap items-stretch ${levels.length >= 3 ? "gap-2" : "gap-2.5"}`;
+        slotsWrap.className = useGridSlots
+          ? ((isLongOptionPool || isMediumOptionPool)
+              ? `grid grid-cols-1 md:grid-cols-2 items-stretch ${levels.length >= 3 ? "gap-2" : "gap-2.5"}`
+              : `grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 items-stretch ${levels.length >= 3 ? "gap-2" : "gap-2.5"}`)
+          : `flex flex-wrap items-stretch ${levels.length >= 3 ? "gap-2" : "gap-2.5"}`;
+
+        const appendSlotNode = (node, slotIndex, totalSlots) => {
+          const hasArrowAfter = sequenceWithinLevelMatters && totalSlots > 1 && !userCreatesLevels && slotIndex < totalSlots - 1;
+          if (useGridSlots) {
+            const cell = document.createElement("div");
+            cell.className = "flex items-stretch gap-2 min-w-0";
+            cell.appendChild(node);
+            if (hasArrowAfter) {
+              const arrow = document.createElement("span");
+              arrow.className = "material-symbols-outlined text-[15px] text-text-muted self-center hidden sm:inline-flex shrink-0 select-none";
+              arrow.textContent = "arrow_forward";
+              arrow.setAttribute("aria-hidden", "true");
+              cell.appendChild(arrow);
+            } else if (sequenceWithinLevelMatters && totalSlots > 1 && !userCreatesLevels) {
+              const spacer = document.createElement("span");
+              spacer.className = "hidden sm:inline-flex shrink-0 select-none";
+              spacer.style.width = "15px";
+              spacer.setAttribute("aria-hidden", "true");
+              cell.appendChild(spacer);
+            }
+            slotsWrap.appendChild(cell);
+            return;
+          }
+          slotsWrap.appendChild(node);
+          if (hasArrowAfter) {
+            const arrow = document.createElement("span");
+            arrow.className = "material-symbols-outlined text-[15px] text-text-muted self-center hidden sm:inline-flex shrink-0 select-none";
+            arrow.textContent = "arrow_forward";
+            arrow.setAttribute("aria-hidden", "true");
+            slotsWrap.appendChild(arrow);
+          }
+        };
 
         const totalSlotsToRender = Math.max(expectedCount || 0, blocks.length || 0, 1);
         for (let i = 0; i < totalSlotsToRender; i++) {
@@ -3383,7 +3444,7 @@ const SequenceUI = (function () {
             btn.dataset.sequenceuiSlotIdx = String(i);
 
             const basePlaced =
-              `seq-element-entry seq-placed-item ${levels.length >= 3 ? "min-h-[2rem] px-2.5 py-1" : (levels.length >= 2 ? "min-h-[2.5rem] px-2.5 py-1.5" : "min-h-[3.5rem] px-3 py-2")} h-auto flex-1 min-w-[180px] rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 dark:focus-visible:ring-offset-surface-2 relative overflow-hidden `;
+              `seq-element-entry seq-placed-item ${slotMinHeightClass} h-auto flex-1 ${useGridSlots ? "min-w-0" : "min-w-[180px]"} rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 dark:focus-visible:ring-offset-surface-2 relative overflow-hidden `;
 
             if (verdict === "correct") {
               btn.className =
@@ -3486,10 +3547,10 @@ const SequenceUI = (function () {
               }));
             }
 
-            slotsWrap.appendChild(btn);
+            appendSlotNode(btn, i, totalSlotsToRender);
           } else {
             const slotBase =
-              `seq-slot-target ${levels.length >= 3 ? "min-h-[2rem] px-2.5 py-1" : (levels.length >= 2 ? "min-h-[2.5rem] px-2.5 py-1.5" : "min-h-[3.5rem] px-3 py-2")} h-auto flex-1 min-w-[160px] rounded-lg flex items-center justify-center gap-2 text-xs font-normal transition-colors `;
+              `seq-slot-target ${slotMinHeightClass} h-auto flex-1 ${useGridSlots ? "min-w-0" : "min-w-[160px]"} rounded-lg flex items-center justify-center gap-2 text-xs font-normal transition-colors `;
 
             const slot = document.createElement("button");
             slot.type = "button";
@@ -3526,15 +3587,7 @@ const SequenceUI = (function () {
               slot.textContent = stepText;
             }
 
-            slotsWrap.appendChild(slot);
-          }
-
-          if (sequenceWithinLevelMatters && totalSlotsToRender > 1 && !userCreatesLevels && i < totalSlotsToRender - 1) {
-            const arrow = document.createElement("span");
-            arrow.className = "material-symbols-outlined text-[15px] text-text-muted self-center hidden sm:inline-flex shrink-0 select-none";
-            arrow.textContent = "arrow_forward";
-            arrow.setAttribute("aria-hidden", "true");
-            slotsWrap.appendChild(arrow);
+            appendSlotNode(slot, i, totalSlotsToRender);
           }
         }
 
@@ -6565,6 +6618,10 @@ const SequenceUI = (function () {
           hierarchyState.hintTimer = null;
         }
         window.removeEventListener("resize", onResize);
+        if (availableScrollFadeRO && typeof availableScrollFadeRO.disconnect === "function") {
+          try { availableScrollFadeRO.disconnect(); } catch (_) {}
+          availableScrollFadeRO = null;
+        }
         if (availableList) {
           availableList.removeEventListener("scroll", updateAvailableScrollMask);
         }

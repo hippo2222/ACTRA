@@ -40,7 +40,10 @@ describe("OpenAnswerUI restoreInput", () => {
     OpenAnswerUI.restoreInput({ answer: "" });
 
     expect(textarea.value).toBe("");
-    expect(document.getElementById("check-answer-btn").disabled).toBe(true);
+    const checkBtn = document.getElementById("check-answer-btn");
+    expect(checkBtn.disabled).toBe(false);
+    expect(checkBtn.getAttribute("data-openanswer-empty")).toBe("true");
+    expect(checkBtn.textContent).toContain("Не знаю");
     expect(container.textContent).toContain("0/5");
   });
 
@@ -168,5 +171,62 @@ describe("OpenAnswerUI restoreInput", () => {
     const image = container.querySelector(".group.relative img");
     expect(image).toBeTruthy();
     expect(image.getAttribute("src")).toBe("/api/assets/asset_open_answer_43/content");
+  });
+
+  it("keeps single active sequential question in multi mode, restores sequential step state, and resets cleanly across renders", () => {
+    const container = document.getElementById("open-answer-root");
+
+    // 1) Sequential task with 1 active question (e.g. after level filtering) stays in multi-question branch
+    OpenAnswerUI.render(container, {
+      task_data: {
+        content: {
+          display_mode: "sequential",
+          questions: [{ id: "q1", question: "Единственный шаг L1" }],
+        },
+      },
+    });
+    const q1Input = container.querySelector('textarea[data-qid="q1"]');
+    expect(q1Input).toBeTruthy();
+    q1Input.value = "Ответ L1";
+    expect(OpenAnswerUI.getUserAnswerPayload()).toEqual({
+      answers: { q1: "Ответ L1" },
+      answer: "Ответ L1",
+    });
+
+    // 2) Sequential restoreInput restores step index, answers, locked status, and overrides
+    OpenAnswerUI.render(container, {
+      task_data: {
+        content: {
+          display_mode: "sequential",
+          retry_context_steps: [{ step_number: 1, id: "q0", question: "Контекст", reference_answer: "Реф" }],
+          questions: [
+            { id: "q1", question: "Шаг 1" },
+            { id: "q2", question: "Шаг 2" },
+          ],
+        },
+      },
+    });
+    OpenAnswerUI.restoreInput({
+      answers: { q1: "Ответ 1", q2: "Ответ 2" },
+      current_step_index: 1,
+      step_locked: { q1: true },
+      step_results: { q1: { success: true, details: { success: true } } },
+      question_overrides: { q1: "accept" },
+    });
+    const q2Input = container.querySelector('textarea[data-qid="q2"]');
+    expect(q2Input).toBeTruthy();
+    expect(q2Input.value).toBe("Ответ 2");
+    expect(OpenAnswerUI.getUserAnswerPayload().question_overrides).toEqual({ q1: "accept" });
+
+    // 3) Re-rendering a fresh single task does not leak retryContextSteps or stepOverrides
+    OpenAnswerUI.render(container, {
+      task_data: {
+        content: {
+          question: "Новый одиночный вопрос",
+        },
+      },
+    });
+    expect(container.querySelector('[data-openanswerui="retry-context-step"]')).toBeNull();
+    expect(OpenAnswerUI.getUserAnswerPayload().question_overrides).toBeUndefined();
   });
 });

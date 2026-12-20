@@ -804,6 +804,20 @@
         showResumeModal();
     }
 
+    async function handleTaskMismatchConflict() {
+        showStatus(
+            wt('s1.task_mismatch_sync', 'Задание обновилось в другой вкладке или сессии. Синхронизируем экран…'),
+            "error"
+        );
+        const reloadTask =
+            (window.Main && typeof window.Main.loadInitialTask === "function")
+                ? window.Main.loadInitialTask.bind(window.Main)
+                : (typeof window.loadInitialTask === "function" ? window.loadInitialTask : null);
+        if (reloadTask) {
+            await reloadTask();
+        }
+    }
+
     async function handleResumeConfirm() {
         if (!SessionState.sessionId) return;
         const spinner = document.getElementById("resume-spinner");
@@ -875,7 +889,7 @@
                 buildPausePayload(payload, viewState)
             );
             const resp = data;
-            if (status === 409) {
+            if (status === 409 && resp && resp.error === "session_paused") {
                 await handlePausedConflict();
                 return;
             }
@@ -1078,8 +1092,12 @@
                 submitOpts
             );
 
-            if (status === 409) {
+            if (status === 409 && data && data.error === "session_paused") {
                 await handlePausedConflict();
+                return;
+            }
+            if (status === 409 && data && data.error === "task_id_mismatch") {
+                await handleTaskMismatchConflict();
                 return;
             }
 
@@ -1472,8 +1490,12 @@
                 answer
             );
 
-            if (status === 409) {
+            if (status === 409 && data && data.error === "session_paused") {
                 await handlePausedConflict();
+                return;
+            }
+            if (status === 409 && data && data.error === "task_id_mismatch") {
+                await handleTaskMismatchConflict();
                 return;
             }
 
@@ -1865,7 +1887,10 @@
                 ? SessionRoutes.API.PAUSE(SessionState.sessionId)
                 : null;
         if (!pauseUrl) return false;
-        const requestBody = buildPauseRequestBody(userInput, viewState);
+        const basePayload = buildPausePayload(userInput, viewState);
+        basePayload.pause_source = "unload_beacon";
+        basePayload.client_ts = Date.now();
+        const requestBody = JSON.stringify(basePayload);
 
         let requested = false;
         try {
@@ -1972,6 +1997,18 @@
                 tryPauseSessionOnUnload(payload, viewState);
             } catch (err) {
                 // best-effort
+            }
+        });
+        window.addEventListener("pageshow", (e) => {
+            if (!e || !e.persisted) return;
+            if (!SessionState || !SessionState.sessionId || !SessionState.paused) return;
+            SessionState.paused = false;
+            const reloadTask =
+                (window.Main && typeof window.Main.loadInitialTask === "function")
+                    ? window.Main.loadInitialTask.bind(window.Main)
+                    : (typeof window.loadInitialTask === "function" ? window.loadInitialTask : null);
+            if (reloadTask) {
+                void reloadTask();
             }
         });
     }

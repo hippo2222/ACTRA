@@ -2135,13 +2135,18 @@
 
     const wrapper = _createEl(
       "div",
-      "relative flex-1 min-h-[320px] overflow-hidden rounded-xl border-2 border-border-strong bg-surface-2 shadow-inner dark:border-border-strong dark:bg-surface-2 group select-none",
+      "relative flex-1 min-h-[420px] overflow-hidden rounded-xl border-2 border-border-strong bg-surface-2 shadow-inner dark:border-border-strong dark:bg-surface-2 group select-none",
       ""
     );
+    const _dvhUnit =
+      typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("height", "100dvh")
+        ? "100dvh"
+        : "100vh";
+    wrapper.style.height = `clamp(420px, calc(${_dvhUnit} - 184px), 920px)`;
 
     const viewport = _createEl(
       "div",
-      "relative w-full h-full min-h-[400px] overflow-hidden flex items-center justify-center bg-surface-2 dark:bg-surface-2",
+      "relative w-full h-full min-h-[420px] overflow-hidden flex items-center justify-center bg-surface-2 dark:bg-surface-2",
       ""
     );
     const contentLayer = _createEl("div", "absolute left-0 top-0", "");

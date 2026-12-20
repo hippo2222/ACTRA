@@ -765,24 +765,33 @@ describe("ClickUI Result Registry (Stage 4)", () => {
 
     dom.window.ClickUI.render(container, task, { runtimeMode: true });
 
-    // Pre-check eye toggle hides markerLayer and shows hidden badge
+    // Pre-check eye toggle is disabled when there are 0 clicks
     const eyeBtn = container.querySelector('[data-clickui="toolbar-toggle-marks"]');
     const hiddenBadge = container.querySelector('[data-clickui="marks-hidden-badge"]');
     expect(eyeBtn).toBeTruthy();
+    expect(eyeBtn?.disabled).toBe(true);
     expect(hiddenBadge?.classList.contains("hidden")).toBe(true);
 
     eyeBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-    expect(dom.window.ClickUI.getState().showUserMarks).toBe(false);
-    expect(eyeBtn?.getAttribute("aria-pressed")).toBe("true");
-    expect(hiddenBadge?.classList.contains("hidden")).toBe(false);
+    expect(dom.window.ClickUI.getState().showUserMarks).toBe(true);
+    expect(hiddenBadge?.classList.contains("hidden")).toBe(true);
 
-    // Placing a new click auto-reveals markers
+    // Placing a click enables eye toggle; clicking it hides markers and shows hidden badge
     const img = container.querySelector("img");
     Object.defineProperty(img, "naturalWidth", { configurable: true, value: 100 });
     Object.defineProperty(img, "naturalHeight", { configurable: true, value: 100 });
     img.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 });
     const viewport = container.querySelector('[data-clickui="viewport"]');
     viewport?.dispatchEvent(new dom.window.MouseEvent("click", { clientX: 20, clientY: 20, bubbles: true }));
+
+    expect(eyeBtn?.disabled).toBe(false);
+    eyeBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(dom.window.ClickUI.getState().showUserMarks).toBe(false);
+    expect(eyeBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(hiddenBadge?.classList.contains("hidden")).toBe(false);
+
+    // Placing a new click auto-reveals markers
+    viewport?.dispatchEvent(new dom.window.MouseEvent("click", { clientX: 30, clientY: 30, bubbles: true }));
 
     expect(dom.window.ClickUI.getState().showUserMarks).toBe(true);
     expect(hiddenBadge?.classList.contains("hidden")).toBe(true);
@@ -1083,8 +1092,11 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     Object.defineProperty(dom.window, "innerHeight", { configurable: true, value: 720 });
 
     dom.window.ClickUI.render(container, task, { runtimeMode: true });
+    const sideColumnShell = container.querySelector('[data-clickui="side-column-shell"]');
     const sideColumn = container.querySelector('[data-clickui="side-column"]');
-    sideColumn.getBoundingClientRect = () => ({ top: 80, bottom: 500, left: 850, right: 1226, width: 376, height: 420 });
+    const shellRect = () => ({ top: 80, bottom: 500, left: 850, right: 1226, width: 376, height: 420 });
+    sideColumnShell.getBoundingClientRect = shellRect;
+    sideColumn.getBoundingClientRect = shellRect;
 
     const st = dom.window.ClickUI.getState();
     st._updateSideColumnMaxHeight();
@@ -1092,6 +1104,27 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     // 720 - 80 - (60 + 28) = 552px maxHeight, and height must remain empty (auto)
     expect(sideColumn.style.maxHeight).toBe("552px");
     expect(sideColumn.style.height).toBe("");
+
+    // Regression: calling _updateSideColumnMaxHeight on scroll must never clear
+    // maxHeight or reset sideColumn.scrollTop.
+    sideColumn.scrollTop = 140;
+    const maxHeightWrites = [];
+    const origSetMaxHeight = Object.getOwnPropertyDescriptor(dom.window.CSSStyleDeclaration.prototype, "maxHeight");
+    if (origSetMaxHeight && origSetMaxHeight.set) {
+      Object.defineProperty(sideColumn.style, "maxHeight", {
+        configurable: true,
+        get() { return origSetMaxHeight.get.call(this); },
+        set(val) {
+          maxHeightWrites.push(val);
+          origSetMaxHeight.set.call(this, val);
+        },
+      });
+    }
+    st._updateSideColumnMaxHeight();
+    expect(maxHeightWrites).not.toContain("");
+    expect(sideColumn.scrollTop).toBe(140);
+    expect(sideColumn.style.maxHeight).toBe("552px");
+
     actionBar.remove();
   });
 
@@ -1270,8 +1303,13 @@ describe("ClickUI Result Registry (Stage 4)", () => {
     const sideColumn = container.querySelector('[data-clickui="side-column"]');
     const sideFadeTop = container.querySelector('[data-clickui="side-scroll-fade-top"]');
     const sideFadeBottom = container.querySelector('[data-clickui="side-scroll-fade-bottom"]');
+    const expCard = sideColumn?.querySelector('[data-clickui="explanation"]');
+    const reviewPanel = sideColumn?.querySelector('[data-clickui="summary-result"], [data-clickui="targets-panel"]');
 
     expect(sideShell).toBeTruthy();
+    expect(expCard).toBeTruthy();
+    expect(reviewPanel).toBeTruthy();
+    expect(Boolean(expCard.compareDocumentPosition(reviewPanel) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(sideColumn?.classList.contains("clickui-registry-scroll")).toBe(true);
     expect(sideColumn?.style.overflow).toBe("auto");
     expect(sideFadeTop?.style.height).toBe("42px");

@@ -669,7 +669,11 @@ class OpenAnswerEditor extends BaseEditor {
             const isL3 = (q.levels || [1, 2, 3]).includes(3);
 
             const cardTitle = wt('open_answer_editor.tab_question_n', 'Вопрос {n}').replace('{n}', idx + 1);
-            const snippetText = q.collapsed ? (q.question || '').slice(0, 50) : '';
+            const fullQuestionText = String(q.question || '').trim();
+            const snippetText = q.collapsed
+                ? (fullQuestionText.length > 50 ? `${fullQuestionText.slice(0, 50).trim()}…` : fullQuestionText)
+                : '';
+            const snippetTitleAttr = snippetText ? ` title="${this.escapeHtml(fullQuestionText)}"` : '';
 
             card.innerHTML = `
                 <div class="question-card-header">
@@ -680,7 +684,7 @@ class OpenAnswerEditor extends BaseEditor {
                             <span class="question-level-pill ${isL2 ? 'is-active' : ''}" title="${wt('open_answer_editor.level_label', 'Уровень {n}').replace('{n}', 2)}">L2</span>
                             <span class="question-level-pill ${isL3 ? 'is-active' : ''}" title="${wt('open_answer_editor.level_label', 'Уровень {n}').replace('{n}', 3)}">L3</span>
                         </div>
-                        <span class="question-snippet">${this.escapeHtml(snippetText)}</span>
+                        <span class="question-snippet"${snippetTitleAttr}>${this.escapeHtml(snippetText)}</span>
                     </div>
                     <div class="question-card-actions">
                         <button type="button" class="question-card-btn move-up-btn" title="${wt('open_answer_editor.move_up', 'Переместить вопрос выше')}" aria-label="${wt('open_answer_editor.move_up', 'Переместить вопрос выше')}" ${isFirst ? 'disabled' : ''}>

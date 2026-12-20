@@ -568,7 +568,14 @@ def submit_task(session_id: str) -> Any:
     if not session:
         return jsonify({"ok": False, "error": "session_not_found"}), 404
     if session.paused:
-        return jsonify({"ok": False, "error": "session_paused"}), 409
+        logger.info("[HTTP] submit_task: session %s is paused, auto-resuming before submit", session_id)
+        session = session_api.resume_session(
+            session_id,
+            user_id=current_user_id,
+            source="task_submit_auto_resume",
+        )
+        if not session:
+            return jsonify({"ok": False, "error": "session_not_found"}), 404
 
     if not task_id:
         return jsonify({"ok": False, "error": "task_id_required"}), 400
@@ -982,7 +989,14 @@ def check_task_step(session_id: str) -> Any:
     if not session:
         return jsonify({"ok": False, "error": "session_not_found"}), 404
     if session.paused:
-        return jsonify({"ok": False, "error": "session_paused"}), 409
+        logger.info("[HTTP] check_task_step: session %s is paused, auto-resuming before check-step", session_id)
+        session = session_api.resume_session(
+            session_id,
+            user_id=current_user_id,
+            source="check_step_auto_resume",
+        )
+        if not session:
+            return jsonify({"ok": False, "error": "session_not_found"}), 404
 
     question_id = payload.get("question_id")
     question_index = payload.get("question_index")
@@ -1191,6 +1205,15 @@ def pause_session(session_id: str) -> Any:
     task_ref = payload.get("task_ref") if isinstance(payload, dict) else None
     task_index = payload.get("task_index") if isinstance(payload, dict) else None
     resume_target = payload.get("resume_target") if isinstance(payload, dict) else None
+    pause_source = payload.get("pause_source") if isinstance(payload, dict) else None
+    raw_client_ts = payload.get("client_ts") if isinstance(payload, dict) else None
+    client_ts = None
+    if isinstance(raw_client_ts, (int, float)) and not isinstance(raw_client_ts, bool):
+        client_ts = float(raw_client_ts)
+    if not isinstance(pause_source, str) or not pause_source.strip():
+        pause_source = None
+    else:
+        pause_source = pause_source.strip()
     if not isinstance(user_input, dict):
         user_input = None
     if not isinstance(evaluation_result, dict):
@@ -1210,32 +1233,39 @@ def pause_session(session_id: str) -> Any:
         return jsonify({"ok": True, "paused": True, "paused_at": _json_safe(session.paused_at)})
 
     logger.info(
-        "[HTTP] pause_session session_id=%s task_ref=%s task_index=%s has_user_input=%s has_view_state=%s has_evaluation=%s",
+        "[HTTP] pause_session session_id=%s task_ref=%s task_index=%s source=%s has_user_input=%s has_view_state=%s has_evaluation=%s",
         session_id,
         task_ref,
         task_index,
+        pause_source or "manual_pause",
         bool(user_input),
         bool(view_state),
         bool(evaluation_result),
     )
 
     try:
-        session_api.pause_session(
-            session_id,
-            user_id=requested_user_id,
-            user_input=user_input,
-            evaluation_result=evaluation_result,
-            view_state=view_state,
-            task_ref=task_ref,
-            task_index=task_index,
-            resume_target=resume_target,
-        )
+        pause_kwargs = {
+            "user_id": requested_user_id,
+            "user_input": user_input,
+            "evaluation_result": evaluation_result,
+            "view_state": view_state,
+            "task_ref": task_ref,
+            "task_index": task_index,
+            "resume_target": resume_target,
+        }
+        if pause_source is not None:
+            pause_kwargs["pause_source"] = pause_source
+        if client_ts is not None:
+            pause_kwargs["client_ts"] = client_ts
+        session_api.pause_session(session_id, **pause_kwargs)
     except Exception as exc:
         degraded_response = _maybe_hosted_shadow_write_error_response(exc)
         if degraded_response is not None:
             return degraded_response
         raise
     session = session_api.get_session(session_id, user_id=requested_user_id)
+    if not session.paused:
+        return jsonify({"ok": True, "paused": False, "ignored_stale_beacon": True})
     return jsonify({"ok": True, "paused": True, "paused_at": _json_safe(session.paused_at)})
 
 
