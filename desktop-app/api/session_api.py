@@ -1982,11 +1982,11 @@ class SessionAPI:
             if isinstance(first_task_data.get("meta"), dict):
                 first_task_data["meta"]["full_name"] = task_name
 
-        if task_name and current_task_ref:
+        if task_name and first_source_ref:
             try:
                 if not hasattr(self, "_task_title_cache") or self._task_title_cache is None:
                     self._task_title_cache = {}
-                self._task_title_cache[str(current_task_ref)] = str(task_name).strip()
+                self._task_title_cache[str(first_source_ref)] = str(task_name).strip()
             except Exception:
                 pass
 
