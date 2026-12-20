@@ -3549,7 +3549,18 @@ class SessionAPI:
                         or resolved_queue_difficulty is None  # no queued difficulty — safe to reuse
                         or int(ctrl_difficulty) == int(resolved_queue_difficulty)
                     )
-                    if difficulty_matches:
+                    ctrl_content = ctrl_task_data.get("content") if isinstance(ctrl_task_data.get("content"), dict) else {}
+                    ctrl_questions = ctrl_content.get("questions") if isinstance(ctrl_content.get("questions"), list) else []
+                    ctrl_has_partial_retry = bool(
+                        ctrl_content.get("retry_context_steps")
+                        or any(
+                            isinstance(q, dict) and q.get("_partial_retry_original_index") is not None
+                            for q in ctrl_questions
+                        )
+                    )
+                    slot_is_retry = bool(getattr(queued_task_for_state, "is_retry", False)) if queued_task_for_state is not None else False
+                    retry_shape_matches = (not ctrl_has_partial_retry) or slot_is_retry
+                    if difficulty_matches and retry_shape_matches:
                         task_data = copy.deepcopy(ctrl_task_data)
                         reused_controller_task_data = True
                     else:

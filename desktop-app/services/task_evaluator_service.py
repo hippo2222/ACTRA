@@ -5973,7 +5973,7 @@ class TaskEvaluatorService:
                     if raw_rating is None:
                         raw_rating = ratings_map.get(str(idx))
                     if raw_rating is None:
-                        raw_rating = fallback_rating
+                        raw_rating = "forgot" if ratings_map else fallback_rating
                     q_know = str(raw_rating or "").strip().lower() in know_tokens
                     if q_know:
                         passed_count += 1

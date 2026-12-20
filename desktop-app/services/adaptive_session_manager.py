@@ -4032,6 +4032,16 @@ class AdaptiveSessionManager:
             session.iteration += 1
             session.current_task_index = 0
             session.skip_counts = {}  # Сброс счётчиков пропусков для новой итерации
+            if getattr(session, "test_failed_subtests", None):
+                deferred_refs = {
+                    getattr(dt, "task_ref", None)
+                    for dt in (deferred_retry_tasks or [])
+                    if getattr(dt, "task_ref", None)
+                }
+                session.test_failed_subtests = {
+                    k: v for k, v in session.test_failed_subtests.items()
+                    if k in deferred_refs
+                }
             
             # Инициализируем timestamps для новой итерации
             session.iteration_timestamps[session.iteration] = {

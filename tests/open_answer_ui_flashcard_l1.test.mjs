@@ -57,6 +57,12 @@ describe("OpenAnswerUI L1 Flashcard mode (Variant B-Top)", () => {
 
     const back = container.querySelector('[data-openanswerui="flashcard-back"]');
     expect(back.classList.contains("hidden")).toBe(true);
+    // Untouched flashcard must not produce a fake draft payload
+    expect(OpenAnswerUI.getUserAnswerPayload()).toBeNull();
+
+    // Key-repeat events must not accidentally reveal the answer
+    expect(OpenAnswerUI.handleFlashcardShortcut({ key: " ", repeat: true, preventDefault: vi.fn() })).toBe(false);
+    expect(back.classList.contains("hidden")).toBe(true);
 
     // Space reveals reference answer; static image stays untouched
     const handledReveal = OpenAnswerUI.handleFlashcardShortcut({ key: " ", preventDefault: vi.fn() });

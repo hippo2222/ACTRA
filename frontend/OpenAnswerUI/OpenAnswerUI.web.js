@@ -40,6 +40,7 @@
     flashcardRevealBtn: null,
     flashcardForgotBtn: null,
     flashcardKnowBtn: null,
+    renderFlashcardStepFn: null,
   };
 
   function _resetState() {
@@ -77,6 +78,7 @@
     state.flashcardRevealBtn = null;
     state.flashcardForgotBtn = null;
     state.flashcardKnowBtn = null;
+    state.renderFlashcardStepFn = null;
   }
 
   function _resolveSessionId() {
@@ -1412,176 +1414,7 @@
           to { opacity: 1; transform: translateY(0); }
         }
         @media (prefers-reduced-motion: reduce) {
-          .oa-fc-back.hidden,
-        .oa-fc-reveal-wrap.hidden {
-          display: none !important;
-        }
-        .oa-split-layout {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr);
-          gap: 16px;
-          align-items: start;
-          width: 100%;
-        }
-        .oa-split-media {
-          width: 100%;
-          min-width: 0;
-        }
-        .oa-split-media .oa-thumb-card {
-          max-width: none !important;
-          height: clamp(220px, 32vh, 320px) !important;
-        }
-        .oa-split-content {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          min-width: 0;
-          width: 100%;
-        }
-        @media (min-width: 1024px) {
-          .oa-split-layout {
-            grid-template-columns: minmax(320px, 44%) minmax(0, 1fr);
-            gap: 20px;
-          }
-          .oa-split-media {
-            position: sticky;
-            top: 16px;
-          }
-          .oa-split-media .oa-thumb-card {
-            height: clamp(360px, 62vh, 560px) !important;
-          }
-        }
-        .oa-fc-case-card {
-          border-radius: 14px;
-          border: 1px solid var(--color-border-subtle, #e2e8f0);
-          background-color: var(--color-surface-1, #ffffff);
-          padding: 14px 16px;
-        }
-        .dark .oa-fc-case-card {
-          background-color: var(--color-surface-2, #1e293b);
-          border-color: var(--color-border-strong, #334155);
-        }
-        .oa-fc-case-body {
-          font-size: 15px;
-          line-height: 1.6;
-          font-weight: 400;
-          color: var(--color-text-main, #0f172a);
-          white-space: pre-wrap;
-        }
-        .dark .oa-fc-case-body {
-          color: var(--color-text-on-dark, #f1f5f9);
-        }
-        .oa-fc-progress-bar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          border-radius: 12px;
-          border: 1px solid var(--color-border-subtle, #e2e8f0);
-          background-color: var(--color-surface-2, #f1f5f9);
-          padding: 8px 14px;
-          font-size: 12px;
-          font-weight: 600;
-          color: var(--color-text-secondary, #475569);
-        }
-        .dark .oa-fc-progress-bar {
-          background-color: var(--color-surface-2, #1e293b);
-          border-color: var(--color-border-strong, #334155);
-          color: var(--color-text-muted, #94a3b8);
-        }
-        .oa-fc-prior-step {
-          border-radius: 12px;
-          border: 1px solid color-mix(in srgb, var(--color-success, #10b981) 30%, var(--color-border-subtle, #e2e8f0));
-          background-color: color-mix(in srgb, var(--color-success-light, #dcfce7) 40%, var(--color-surface-1, #ffffff));
-          padding: 12px 16px;
-          font-size: 14px;
-          color: var(--color-text-main, #0f172a);
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-        .dark .oa-fc-prior-step {
-          background-color: color-mix(in srgb, var(--color-success, #10b981) 14%, var(--color-surface-2, #1e293b));
-          border-color: color-mix(in srgb, var(--color-success, #10b981) 35%, var(--color-border-strong, #334155));
-          color: var(--color-text-on-dark, #f1f5f9);
-        }
-        .oa-fc-prior-ans {
-          font-size: 14px;
-          line-height: 1.5;
-          color: #065f46;
-          white-space: pre-wrap;
-        }
-        .dark .oa-fc-prior-ans {
-          color: #6ee7b7;
-        }
-        .oa-fc-past-step {
-          border-radius: 12px;
-          border: 1px solid var(--color-border-subtle, #e2e8f0);
-          background-color: var(--color-surface-1, #ffffff);
-          padding: 12px 16px;
-          font-size: 14px;
-          color: var(--color-text-main, #0f172a);
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-        .dark .oa-fc-past-step {
-          background-color: var(--color-surface-2, #1e293b);
-          border-color: var(--color-border-strong, #334155);
-          color: var(--color-text-on-dark, #f1f5f9);
-        }
-        .oa-fc-badge-know {
-          flex-shrink: 0;
-          border-radius: 999px;
-          padding: 2px 10px;
-          font-size: 12px;
-          font-weight: 600;
-          background-color: color-mix(in srgb, var(--color-success, #10b981) 16%, var(--color-surface-1, #ffffff));
-          color: #065f46;
-        }
-        .dark .oa-fc-badge-know {
-          background-color: color-mix(in srgb, var(--color-success, #10b981) 24%, var(--color-surface-2, #1e293b));
-          color: #6ee7b7;
-        }
-        .oa-fc-badge-forgot {
-          flex-shrink: 0;
-          border-radius: 999px;
-          padding: 2px 10px;
-          font-size: 12px;
-          font-weight: 600;
-          background-color: color-mix(in srgb, var(--color-error, #dc2626) 14%, var(--color-surface-1, #ffffff));
-          color: #991b1b;
-        }
-        .dark .oa-fc-badge-forgot {
-          background-color: color-mix(in srgb, var(--color-error, #dc2626) 24%, var(--color-surface-2, #1e293b));
-          color: #fda4af;
-        }
-        .oa-fc-ref-heading {
-          font-size: 12px;
-          font-weight: 800;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
-          color: #065f46;
-        }
-        .dark .oa-fc-ref-heading {
-          color: #6ee7b7;
-        }
-        .oa-fc-exp-box {
-          border-radius: 8px;
-          border: 1px solid var(--color-border-subtle, #e2e8f0);
-          background-color: var(--color-surface-1, #ffffff);
-          padding: 8px 12px;
-          font-size: 12px;
-          line-height: 1.5;
-          color: var(--color-text-secondary, #475569);
-          white-space: pre-wrap;
-        }
-        .dark .oa-fc-exp-box {
-          background-color: var(--color-surface-2, #1e293b);
-          border-color: var(--color-border-strong, #334155);
-          color: var(--color-text-muted, #94a3b8);
-        }
-        .oa-fc-back { animation: none; }
+          .oa-fc-back { animation: none; }
         }
       `;
       document.head.appendChild(style);
@@ -1908,7 +1741,8 @@
           state.flashcardRatings[currentQ.id] = rating;
           if (currentIdx < totalActive - 1) {
             state.currentStepIndex = currentIdx + 1;
-            renderFlashcardStep();
+            state.renderFlashcardStepFn = renderFlashcardStep;
+      renderFlashcardStep();
           } else {
             triggerFlashcardSubmit();
           }
@@ -1926,6 +1760,7 @@
         fcMount.appendChild(fcCard);
       }
 
+      state.renderFlashcardStepFn = renderFlashcardStep;
       renderFlashcardStep();
       root.appendChild(fcOuter);
       container.appendChild(root);
@@ -2750,6 +2585,10 @@
 
   OpenAnswerUI.getUserAnswerPayload = function getUserAnswerPayload() {
     if (state.isFlashcardMode) {
+      const ratingsCount = state.flashcardRatings ? Object.keys(state.flashcardRatings).length : 0;
+      if (!state.flashcardRating && ratingsCount === 0) {
+        return null;
+      }
       if (state.isMultiQuestion && state.questions.length > 0) {
         return {
           mode: "flashcard",
@@ -3514,7 +3353,7 @@
   };
 
   OpenAnswerUI.handleFlashcardShortcut = function handleFlashcardShortcut(ev) {
-    if (!state.isFlashcardMode || state.isLocked) return false;
+    if (!state.isFlashcardMode || state.isLocked || (ev && ev.repeat)) return false;
     if (!state.flashcardRevealed) {
       if (ev.key === " " || ev.key === "Spacebar" || ev.key === "Enter") {
         if (state.flashcardRevealBtn && typeof state.flashcardRevealBtn.click === "function") {
@@ -3590,6 +3429,33 @@
   OpenAnswerUI.restoreInput = function restoreInput(draft) {
     try {
       if (!draft || typeof draft !== "object") return;
+
+      if (state.isFlashcardMode) {
+        const ratings = (draft.flashcard_ratings && typeof draft.flashcard_ratings === "object")
+          ? draft.flashcard_ratings
+          : null;
+        if (ratings) {
+          state.flashcardRatings = { ...ratings };
+        }
+        if (draft.self_rating) {
+          state.flashcardRating = String(draft.self_rating);
+        }
+        if (state.isMultiQuestion && state.questions.length > 0) {
+          let nextIdx = 0;
+          if (draft.current_step_index != null && Number.isFinite(Number(draft.current_step_index))) {
+            nextIdx = Math.max(0, Math.min(Math.trunc(Number(draft.current_step_index)), state.questions.length - 1));
+          } else if (ratings) {
+            while (nextIdx < state.questions.length - 1 && ratings[String(state.questions[nextIdx].id)] != null) {
+              nextIdx += 1;
+            }
+          }
+          state.currentStepIndex = nextIdx;
+          if (typeof state.renderFlashcardStepFn === "function") {
+            state.renderFlashcardStepFn();
+          }
+        }
+        return;
+      }
 
       if (state.isMultiQuestion && state.questions.length > 0) {
         _setInputLocked(false);

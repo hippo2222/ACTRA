@@ -1250,8 +1250,9 @@
         return true;
     }
 
-    function finalizeCheckedResult(result, currentTaskType, submittedAnswer = null) {
+    function finalizeCheckedResult(result, currentTaskType, submittedAnswer = null, options = null) {
         const isSuccess = !!result && result.success === true;
+        const silentAutoAdvance = Boolean(options && options.silentAutoAdvance === true);
 
         if (SessionState) {
             SessionState.pendingManualJudgement = false;
@@ -1262,21 +1263,31 @@
             else { SuccessEffects.recordFailure(); }
         }
 
-        showEvaluationResult(result);
+        if (!silentAutoAdvance) {
+            showEvaluationResult(result);
+        }
 
         if (SessionState) {
             SessionState.currentTaskChecked = true;
             SessionState.currentEvaluationResult = result || null;
         }
         captureHistorySnapshot(result, submittedAnswer);
-        setCanGoNext(true);
+        if (silentAutoAdvance) {
+            if (SessionState) {
+                SessionState.canGoNext = true;
+            }
+        } else {
+            setCanGoNext(true);
+        }
         void persistCurrentUiStateNow({ force: true, allowWhileLoading: true });
 
         if (typeof SuccessEffects !== 'undefined') {
             SuccessEffects.playResultEffects(isSuccess);
         }
 
-        applyTaskCheckFeedback(currentTaskType, result);
+        if (!silentAutoAdvance) {
+            applyTaskCheckFeedback(currentTaskType, result);
+        }
     }
 
     async function handleUserJudgementChoice(choice) {
@@ -1793,14 +1804,14 @@
             if (isPendingUserJudgementResult(response.result)) {
                 applyPendingUserJudgementState(response.result, currentTaskType);
             } else {
-                finalizeCheckedResult(response.result, currentTaskType, answer);
-                if (options && options.autoAdvance === true && SessionState.currentTaskChecked && SessionState.canGoNext) {
+                const willAutoAdvance = Boolean(options && options.autoAdvance === true);
+                finalizeCheckedResult(response.result, currentTaskType, answer, { silentAutoAdvance: willAutoAdvance });
+                if (willAutoAdvance && SessionState.currentTaskChecked && SessionState.canGoNext) {
                     clearTimeout(busyTimer);
                     if (busyTimerFired) {
                         setButtonBusy("check-answer-btn", false);
                     }
                     setLoading(false);
-                    refreshCheckButtonState();
                     void handleNextTask();
                     return;
                 }
@@ -2424,7 +2435,9 @@
 
             // L1 Flashcard shortcuts for OpenAnswer (Space/Enter reveal, 1/ArrowLeft forgot, 2/ArrowRight know)
             if (
+                !ev.repeat &&
                 !inEditable &&
+                !isNativeActionControl(target) &&
                 !hasMetaOrCtrl &&
                 !ev.shiftKey &&
                 !SessionState.currentTaskChecked &&
