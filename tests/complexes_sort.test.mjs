@@ -16,7 +16,8 @@ function loadComplexSortHelpers() {
     }
 
     const source = match[0].replace(/\n\s*function updateSortUi\(\) \{$/, '');
-    const factory = new Function(`${source}; return { normalizeComplexSortKey, sortComplexItems };`);
+    const shim = 'const pinnedComplexIds = new Set(); function normalizeComplexId(value) { return value === null || value === undefined ? "" : String(value); }';
+    const factory = new Function(`${shim}\n${source}; return { normalizeComplexSortKey, sortComplexItems };`);
     return factory();
 }
 

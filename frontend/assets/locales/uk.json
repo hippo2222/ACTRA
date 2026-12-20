@@ -3222,6 +3222,13 @@
     "zoom_image_aria": "Збільшити зображення"
   },
   "s2": {
+    "click_found_summary": "Знайдено",
+    "click_toggle_clicks_on": "Кліки: увімк",
+    "click_toggle_clicks_off": "Кліки: вимк",
+    "click_toggle_ref_full": "Еталон: 100%",
+    "click_toggle_ref_dim": "Еталон: 20%",
+    "click_toggle_ref_off": "Еталон: вимк",
+    "click_unified_alt": "Порівняння кліків та еталона",
     "eyebrow_pause": "Пауза",
     "pause_action_title": "Зробити паузу",
     "pause_action_copy": "Ви можете призупинити сесію та повернутися до неї пізніше.",
@@ -9422,7 +9429,18 @@
   },
   "openanswerui": {
     "sequence_violation": "Порушено порядок кроків",
-    "explanation_title": "Пояснення"
+    "explanation_title": "Пояснення",
+    "dont_know_show_btn": "Не знаю · Показати відповідь",
+    "step_progress": "Питання {current} із {total}",
+    "flashcard_l1_badge": "Картка · L1",
+    "step_label": "Крок",
+    "fc_know": "Пам'ятаю",
+    "fc_forgot": "Не пам'ятаю",
+    "fc_show_answer": "Показати відповідь",
+    "dont_know_step_btn": "Не знаю",
+    "your_answer_label": "Ваша відповідь",
+    "no_answer_given": "Відповідь не вказана",
+    "key_concepts_label": "Ключові поняття"
   },
   "imagelabel": {
     "zone_summary_title": "Зведення по зонах",

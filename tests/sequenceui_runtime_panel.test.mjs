@@ -718,7 +718,7 @@ describe("SequenceUI runtime panel", () => {
 
     const availableList = document.querySelector('[data-sequenceui="available-list"]');
     expect(availableList).toBeTruthy();
-    expect(availableList.classList.contains("seq-available-list--inline-capped")).toBe(true);
+    expect(availableList.classList.contains("seq-available-list--inline-capped-multi")).toBe(true);
     expect(availableList.className).toContain("overflow-y-auto");
 
     const inlineSection = document.querySelector('[data-sequenceui="available-inline"]');

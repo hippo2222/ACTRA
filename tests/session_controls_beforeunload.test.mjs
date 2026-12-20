@@ -128,16 +128,21 @@ describe("SessionControls beforeunload guard", () => {
 
     window.dispatchEvent(guardedEvent);
 
-    expect(global.fetch).toHaveBeenCalledWith("/api/session/sess-1/pause", {
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledOpts] = global.fetch.mock.calls[0];
+    expect(calledUrl).toBe("/api/session/sess-1/pause");
+    expect(calledOpts).toMatchObject({
       method: "POST",
       credentials: "same-origin",
       keepalive: true,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        task_ref: "module/topic/task-1",
-        task_index: 2,
-        user_input: { answer: "draft" },
-      }),
+    });
+    expect(JSON.parse(calledOpts.body)).toMatchObject({
+      task_ref: "module/topic/task-1",
+      task_index: 2,
+      user_input: { answer: "draft" },
+      pause_source: "unload_beacon",
+      client_ts: expect.any(Number),
     });
     expect(window.SessionState.paused).toBe(true);
     expect(guardedEvent.preventDefault).not.toHaveBeenCalled();

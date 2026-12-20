@@ -200,7 +200,7 @@ describe("S1 Motion & Stability Layer", () => {
       details: { reference_answer: "Liver", explanation: "Info", found_keywords: ["Liver"] },
     });
     expect(oaRoot.querySelector(".oa-inline-footer.s1-feedback-enter")).toBeTruthy();
-    expect(oaRoot.querySelector(".oa-inline-evaluated-text.s1-feedback-enter")).toBeTruthy();
+    expect(oaRoot.querySelector(".oa-inline-footer.s1-feedback-enter .oa-inline-evaluated-text")).toBeTruthy();
     window.OpenAnswerUI.cleanup();
 
     document.body.innerHTML = '<div id="m-root"></div>';

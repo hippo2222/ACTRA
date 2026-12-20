@@ -3222,6 +3222,13 @@
     "zoom_image_aria": "Увеличить изображение"
   },
   "s2": {
+    "click_found_summary": "Найдено",
+    "click_toggle_clicks_on": "Клики: вкл",
+    "click_toggle_clicks_off": "Клики: выкл",
+    "click_toggle_ref_full": "Эталон: 100%",
+    "click_toggle_ref_dim": "Эталон: 20%",
+    "click_toggle_ref_off": "Эталон: выкл",
+    "click_unified_alt": "Сравнение кликов и эталона",
     "eyebrow_pause": "Пауза",
     "pause_action_title": "Сделать паузу",
     "pause_action_copy": "Вы можете приостановить сессию и вернуться к ней позже.",
@@ -9422,7 +9429,18 @@
   },
   "openanswerui": {
     "sequence_violation": "Нарушен порядок шагов",
-    "explanation_title": "Пояснение"
+    "explanation_title": "Пояснение",
+    "dont_know_show_btn": "Не знаю · Показать ответ",
+    "step_progress": "Вопрос {current} из {total}",
+    "flashcard_l1_badge": "Карточка · L1",
+    "step_label": "Шаг",
+    "fc_know": "Помню",
+    "fc_forgot": "Не помню",
+    "fc_show_answer": "Показать ответ",
+    "dont_know_step_btn": "Не знаю",
+    "your_answer_label": "Ваш ответ",
+    "no_answer_given": "Ответ не указан",
+    "key_concepts_label": "Ключевые понятия"
   },
   "imagelabel": {
     "zone_summary_title": "Сводка по зонам",

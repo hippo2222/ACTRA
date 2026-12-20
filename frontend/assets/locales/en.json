@@ -3222,6 +3222,13 @@
     "zoom_image_aria": "Enlarge image"
   },
   "s2": {
+    "click_found_summary": "Found",
+    "click_toggle_clicks_on": "Clicks: on",
+    "click_toggle_clicks_off": "Clicks: off",
+    "click_toggle_ref_full": "Reference: 100%",
+    "click_toggle_ref_dim": "Reference: 20%",
+    "click_toggle_ref_off": "Reference: off",
+    "click_unified_alt": "Clicks and reference comparison",
     "eyebrow_pause": "Pause",
     "pause_action_title": "Take a break",
     "pause_action_copy": "You can pause the session and return to it later.",
@@ -9422,7 +9429,18 @@
   },
   "openanswerui": {
     "sequence_violation": "Step sequence violation",
-    "explanation_title": "Explanation"
+    "explanation_title": "Explanation",
+    "dont_know_show_btn": "I don't know · Show answer",
+    "step_progress": "Question {current} of {total}",
+    "flashcard_l1_badge": "Flashcard · L1",
+    "step_label": "Step",
+    "fc_know": "Know it",
+    "fc_forgot": "Don't recall",
+    "fc_show_answer": "Show answer",
+    "dont_know_step_btn": "I don't know",
+    "your_answer_label": "Your answer",
+    "no_answer_given": "No answer provided",
+    "key_concepts_label": "Key concepts"
   },
   "imagelabel": {
     "zone_summary_title": "Zones Summary",
