@@ -190,40 +190,8 @@ class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
             shutil.rmtree(str(theory_dir), ignore_errors=True)
 
     def _summarize_delta_payload(self, delta: Any) -> Dict[str, Any]:
-        """Return basic stats about the Delta content (images, text) from a dict payload."""
-        summary: Dict[str, Any] = {
-            "image_count": 0,
-            "text_chars": 0,
-            "has_text": False,
-            "ops_count": 0,
-        }
-        if not isinstance(delta, dict):
-            return summary
-
-        ops = delta.get("ops", [])
-        if not isinstance(ops, list):
-            return summary
-
-        summary["ops_count"] = len(ops)
-        image_paths = set()
-
-        for op in ops:
-            if not isinstance(op, dict):
-                continue
-            insert = op.get("insert")
-            if isinstance(insert, dict) and "image" in insert:
-                image_path = insert["image"]
-                if self._image_ref_exists(image_path):
-                    image_paths.add(image_path)
-                continue
-            if isinstance(insert, str):
-                stripped = insert.replace("\n", "").strip()
-                if stripped:
-                    summary["text_chars"] += len(stripped)
-
-        summary["image_count"] = len(image_paths)
-        summary["has_text"] = summary["text_chars"] > 0
-        return summary
+        """Return stats about the Delta content (images, text, rich blocks) from a dict payload."""
+        return self.summarize_delta_payload(delta)
 
     def list_theories(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
         try:
@@ -272,11 +240,12 @@ class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
                     "source_lineage": normalized_meta.get("source_lineage"),
                     "source_lineage_key": normalized_meta.get("source_lineage_key"),
                     "image_count": delta_summary.get("image_count", 0),
+                    "table_count": delta_summary.get("table_count", 0),
+                    "code_block_count": delta_summary.get("code_block_count", 0),
+                    "callout_count": delta_summary.get("callout_count", 0),
+                    "divider_count": delta_summary.get("divider_count", 0),
                     "has_text": bool(delta_summary.get("has_text")),
-                    "has_content": bool(
-                        delta_summary.get("has_text")
-                        or (delta_summary.get("image_count") or 0) > 0
-                    ),
+                    "has_content": bool(delta_summary.get("has_content")),
                     "text_chars": int(delta_summary.get("text_chars") or 0),
                     "ops_count": int(delta_summary.get("ops_count") or 0),
                 }

@@ -248,6 +248,12 @@
   }
 
   function deltaToHtml(delta) {
+    if (global.TheoryDeltaEngine && typeof global.TheoryDeltaEngine.renderDeltaToHtml === 'function') {
+      return global.TheoryDeltaEngine.renderDeltaToHtml(delta, {
+        mode: 'viewer',
+        emptyText: wt('catalog.theory_empty', 'Теория пуста.'),
+      });
+    }
     const blocks = [];
     const lines = deltaToLines(delta);
     let activeListType = null;
@@ -316,45 +322,68 @@
       }
 
       const html = deltaToHtml(theoryItem.delta);
-      const updatedAt = theoryItem.updated_at ? formatRelativeDate(theoryItem.updated_at) : '—';
+      const updatedAt = (() => {
+        if (!theoryItem.updated_at) return '—';
+        try {
+          const d = new Date(theoryItem.updated_at);
+          if (Number.isNaN(d.getTime())) return String(theoryItem.updated_at);
+          const lang = (global.i18n && typeof global.i18n.getLanguage === 'function') ? global.i18n.getLanguage() : 'ru';
+          const locale = lang === 'en' ? 'en-US' : (lang === 'uk' ? 'uk-UA' : 'ru-RU');
+          return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+        } catch (e) {
+          return formatRelativeDate(theoryItem.updated_at);
+        }
+      })();
 
       const dialog = global.document.createElement('dialog');
       dialog.id = 'theory-viewer-dialog';
-      dialog.className = 'theory-dialog';
-      dialog.style.cssText = `
-        border:none; padding:0; margin:auto; width:calc(100vw - 2rem); max-width:56rem;
-        max-height:calc(100dvh - 2rem); border-radius:2.5rem; overflow:hidden;
-        box-shadow:0 32px 80px -16px rgba(0,0,0,0.6); background:var(--color-surface-1,#fff);
-        border:2px solid var(--color-border-strong,#cbd5e1); display:flex; flex-direction:column;
-        transform:scale(0.92) translateY(20px); opacity:0;
-        transition:transform 0.35s cubic-bezier(0.34,1.56,0.64,1), opacity 0.25s ease;
-      `;
+      dialog.className = 'theory-dialog theory-reader-dialog';
+      dialog.style.cssText = 'transform:scale(0.95) translateY(14px);opacity:0;transition:transform 0.24s cubic-bezier(0.22,1,0.36,1),opacity 0.2s ease;';
+
+      const resolvedTitle = asString(theoryItem.title) || wt('catalog.theory_fallback_title', 'Теория');
+      const normalizedItemName = asString(itemName);
+      const showContextName = Boolean(normalizedItemName && normalizedItemName !== resolvedTitle);
 
       dialog.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:1.5rem;padding:1.5rem 2rem;border-bottom:2px solid var(--color-border-subtle);background:var(--color-bg-secondary);flex-shrink:0;">
-          <div style="min-width:0;flex:1;">
-            <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.2rem;">
-              <span class="material-symbols-outlined" style="font-size:17px;color:var(--color-primary);flex-shrink:0;">menu_book</span>
-              <p style="font-size:1.0625rem;font-weight:800;color:var(--color-text-main);margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.02em;">${escapeHtml(theoryItem.title || wt('catalog.theory_fallback_title', 'Теория'))}</p>
+        <div class="flex items-start justify-between gap-4 border-b border-border-subtle bg-surface-2 px-6 py-3.5 flex-shrink-0">
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-[20px] text-primary flex-shrink-0">menu_book</span>
+              <h3 class="text-lg font-extrabold text-text-main truncate tracking-tight m-0">${escapeHtml(resolvedTitle)}</h3>
             </div>
-            <p style="font-size:0.7rem;color:var(--color-text-secondary);margin:0;display:flex;align-items:center;gap:0.3rem;flex-wrap:wrap;">
-              <span class="material-symbols-outlined" style="font-size:13px;">inventory_2</span>
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px;">${escapeHtml(itemName || '—')}</span>
-              <span>•</span>
-              <span class="material-symbols-outlined" style="font-size:13px;">history</span>
-              <span>${wt('catalog.theory_modal_updated', 'Обновлено:')} ${escapeHtml(updatedAt)}</span>
-            </p>
+            <div class="flex items-center gap-2 text-xs text-text-secondary flex-wrap">
+              ${showContextName ? `<span class="inline-flex items-center gap-1 font-medium"><span class="material-symbols-outlined text-[14px]">folder</span><span class="truncate max-w-[260px]">${escapeHtml(normalizedItemName)}</span></span><span>•</span>` : ''}
+              <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">schedule</span>${wt('catalog.theory_modal_updated', 'Обновлено:')} ${escapeHtml(updatedAt)}</span>
+            </div>
           </div>
-          <button type="button" class="theory-dialog-close" style="display:flex;align-items:center;justify-content:center;width:2.1rem;height:2.1rem;border-radius:0.5rem;border:none;background:transparent;color:var(--color-text-secondary);cursor:pointer;">
-            <span class="material-symbols-outlined" style="font-size:24px;">close</span>
+          <button type="button" class="theory-dialog-close inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-3 hover:text-text-main transition-colors flex-shrink-0" aria-label="${escapeHtml(wt('s1.close_btn', 'Закрыть'))}">
+            <span class="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
-        <div style="padding:1.625rem 1.75rem;overflow-y:auto;flex:1;min-height:180px;color:var(--color-text-main);line-height:1.7;font-size:0.9375rem;">
-          ${html}
+        <div class="theory-scroll-wrap flex-1 min-h-0" data-reader-scroll-wrap>
+          <div class="theory-modal-scroll flex-1 px-6 py-5">
+            <div class="theory-rendered-view w-full leading-relaxed text-text-main text-[0.95rem]">${html}</div>
+          </div>
+          <span class="theory-scroll-hint-pill" aria-hidden="true"><span class="material-symbols-outlined text-[13px]">keyboard_arrow_down</span><span>${escapeHtml(wt('te.scroll_more', 'Scroll for more'))}</span></span>
         </div>
       `;
 
       global.document.body.appendChild(dialog);
+      if (global.TheoryDeltaEngine && typeof global.TheoryDeltaEngine.bindCopyCodeButtons === 'function') {
+        global.TheoryDeltaEngine.bindCopyCodeButtons(dialog);
+      }
+      const scrollBody = dialog.querySelector('.theory-modal-scroll');
+      const scrollWrap = dialog.querySelector('[data-reader-scroll-wrap]');
+      if (scrollBody && scrollWrap) {
+        const syncScrollHint = () => {
+          scrollWrap.classList.toggle('has-scroll-below', scrollBody.scrollHeight - scrollBody.scrollTop - scrollBody.clientHeight > 6);
+        };
+        scrollBody.querySelectorAll('img').forEach((img) => {
+          if (!img.complete) img.addEventListener('load', syncScrollHint, { once: true });
+        });
+        scrollBody.addEventListener('scroll', syncScrollHint, { passive: true });
+        requestAnimationFrame(syncScrollHint);
+      }
       dialog.showModal();
 
       requestAnimationFrame(() => {

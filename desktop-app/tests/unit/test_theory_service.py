@@ -169,3 +169,208 @@ def test_clone_theory_creates_independent_copy(theory_service: TheoryService):
 def test_get_missing_theory_raises(theory_service: TheoryService):
     with pytest.raises(TheoryNotFoundError):
         theory_service.get_theory("th_missing")
+
+
+def test_delta_v2_rich_blocks_roundtrip_and_sanitization(theory_service: TheoryService):
+    delta = {
+        "ops": [
+            {"insert": "Heading"},
+            {"insert": "\n", "attributes": {"header": 2, "align": "center"}},
+            {"insert": "Done"},
+            {"insert": "\n", "attributes": {"list": "checked", "indent": 1}},
+            {"insert": "Todo"},
+            {"insert": "\n", "attributes": {"list": "unchecked", "indent": 99}},
+            {
+                "insert": {
+                    "table": {
+                        "has_header": True,
+                        "align": ["left", "center", "invalid"],
+                        "headers": [
+                            [{"text": "Param", "attrs": {"bold": True, "link": "https://example.com"}}],
+                            [{"text": "Value", "attrs": {"link": "javascript:alert(1)"}}],
+                            [{"text": "Bad", "attrs": {"link": "data:text/html,<script>"}}],
+                        ],
+                        "rows": [
+                            [
+                                [{"text": "Line1\nLine2"}],
+                                [{"text": "42", "attrs": {"code": True, "color": "#112233"}}],
+                            ],
+                            [
+                                [{"text": "Extra"}],
+                                [{"text": "Val"}],
+                                [{"text": "Third"}],
+                                [{"text": "Fourth"}],
+                            ],
+                        ],
+                    }
+                },
+                "attributes": {"bold": True},
+            },
+            {"insert": "\n"},
+            {
+                "insert": {
+                    "code_block": {
+                        "language": "Python;drop!",
+                        "code": "def f(x):\r\n    return x * 2",
+                    }
+                }
+            },
+            {"insert": "\n"},
+            {
+                "insert": {
+                    "callout": {
+                        "kind": "warning",
+                        "title": "Watch out\nNow",
+                        "body": [{"text": "Careful ", "attrs": {"italic": True}}, {"text": "here"}],
+                    }
+                }
+            },
+            {"insert": "\n"},
+            {"insert": {"divider": True}},
+            {"insert": "\n"},
+            {"insert": {"raw_html": "<script>alert(1)</script>"}},
+        ]
+    }
+    created = theory_service.create_theory({"title": "Rich Delta", "delta": delta})
+    ops = created["delta"]["ops"]
+
+    # Unknown raw_html embed is dropped
+    assert not any(isinstance(op.get("insert"), dict) and "raw_html" in op["insert"] for op in ops)
+
+    # Header & checklist/indent validation
+    assert ops[1]["attributes"] == {"header": 2, "align": "center"}
+    assert ops[3]["attributes"] == {"list": "checked", "indent": 1}
+    assert ops[5]["attributes"] == {"list": "unchecked"}  # out-of-range indent stripped
+
+    # Table is rectangular, normalized, newline-in-cell -> \r, bad links stripped, op attrs stripped
+    table_op = next(op for op in ops if isinstance(op.get("insert"), dict) and "table" in op["insert"])
+    assert "attributes" not in table_op
+    table = table_op["insert"]["table"]
+    assert table["has_header"] is True
+    assert table["align"] == ["left", "center", "left", "left"]
+    assert len(table["headers"]) == 4
+    assert table["headers"][0][0]["attrs"] == {"bold": True, "link": "https://example.com"}
+    assert "attrs" not in table["headers"][1][0]
+    assert "attrs" not in table["headers"][2][0]
+    assert len(table["rows"]) == 2
+    assert len(table["rows"][0]) == 4
+    assert table["rows"][0][0][0]["text"] == "Line1\rLine2"
+    assert table["rows"][0][1][0]["attrs"] == {"code": True, "color": "#112233"}
+    assert table["rows"][0][2] == []
+
+    # Code block language sanitized and CRLF normalized
+    code_op = next(op for op in ops if isinstance(op.get("insert"), dict) and "code_block" in op["insert"])
+    assert code_op["insert"]["code_block"]["language"] == "pythondrop"
+    assert code_op["insert"]["code_block"]["code"] == "def f(x):\n    return x * 2"
+
+    # Callout preserved and title single-line
+    callout_op = next(op for op in ops if isinstance(op.get("insert"), dict) and "callout" in op["insert"])
+    assert callout_op["insert"]["callout"]["kind"] == "warning"
+    assert callout_op["insert"]["callout"]["title"] == "Watch out Now"
+    assert callout_op["insert"]["callout"]["body"][0]["attrs"] == {"italic": True}
+
+    # Divider preserved
+    assert any(isinstance(op.get("insert"), dict) and op["insert"].get("divider") is True for op in ops)
+
+    # Clone preserves rich blocks
+    cloned = theory_service.clone_theory(created["id"])
+    assert any(isinstance(op.get("insert"), dict) and "table" in op["insert"] for op in cloned["delta"]["ops"])
+    assert any(isinstance(op.get("insert"), dict) and "code_block" in op["insert"] for op in cloned["delta"]["ops"])
+    assert any(isinstance(op.get("insert"), dict) and "callout" in op["insert"] for op in cloned["delta"]["ops"])
+    assert any(isinstance(op.get("insert"), dict) and op["insert"].get("divider") is True for op in cloned["delta"]["ops"])
+
+
+def test_table_only_theory_has_content_and_limits(theory_service: TheoryService):
+    created = theory_service.create_theory(
+        {
+            "title": "Table Only",
+            "delta": {
+                "ops": [
+                    {
+                        "insert": {
+                            "table": {
+                                "has_header": True,
+                                "align": ["left", "right"],
+                                "headers": [[{"text": "A"}], [{"text": "B"}]],
+                                "rows": [[[{"text": "1"}], [{"text": "2"}]]],
+                            }
+                        }
+                    },
+                    {"insert": "\n"},
+                ]
+            },
+        }
+    )
+    items = theory_service.list_theories()
+    row = next(i for i in items if i["id"] == created["id"])
+    assert row["has_text"] is True
+    assert row["has_content"] is True
+    assert row["table_count"] == 1
+    assert row["text_chars"] == 4
+
+    # Divider-only theory also counts as having content (not "only_title")
+    divider_theory = theory_service.create_theory(
+        {
+            "title": "Divider Only",
+            "delta": {"ops": [{"insert": {"divider": True}}, {"insert": "\n"}]},
+        }
+    )
+    items2 = theory_service.list_theories()
+    div_row = next(i for i in items2 if i["id"] == divider_theory["id"])
+    assert div_row["has_content"] is True
+    assert div_row["divider_count"] == 1
+
+    # Stress table clamps cols to 20 and rows to 150
+    wide_rows = [[[{"text": f"r{r}c{c}"}] for c in range(25)] for r in range(180)]
+    stress = theory_service.create_theory(
+        {
+            "title": "Stress Table",
+            "delta": {"ops": [{"insert": {"table": {"has_header": False, "rows": wide_rows}}}, {"insert": "\n"}]},
+        }
+    )
+    stress_tbl = stress["delta"]["ops"][0]["insert"]["table"]
+    assert stress_tbl["has_header"] is False
+    assert stress_tbl["headers"] == []
+    assert len(stress_tbl["align"]) == 20
+    assert len(stress_tbl["rows"]) == 150
+    assert len(stress_tbl["rows"][0]) == 20
+
+    # Text inside table counts toward MAX_TOTAL_TEXT limit
+    from services.theory_service import TheoryValidationError
+    huge = "x" * (theory_service.MAX_TOTAL_TEXT + 10)
+    with pytest.raises(TheoryValidationError, match="delta_text_too_large"):
+        theory_service.create_theory(
+            {
+                "title": "Too Big Table",
+                "delta": {
+                    "ops": [
+                        {"insert": {"table": {"has_header": False, "rows": [[[{"text": huge}]]]}}},
+                        {"insert": "\n"},
+                    ]
+                },
+            }
+        )
+
+
+def test_sanitize_link_blocks_obfuscated_schemes(theory_service: TheoryService):
+    delta = {
+        "ops": [
+            {"insert": "a", "attributes": {"link": "java\tscript:alert(1)"}},
+            {"insert": "b", "attributes": {"link": "https://example.org/doc"}},
+            {"insert": "c", "attributes": {"link": "mailto:user@example.org"}},
+            {"insert": "d", "attributes": {"link": "#section-1"}},
+            {"insert": "e", "attributes": {"color": "red;background:url(x)"}},
+            {"insert": "f", "attributes": {"color": "var(--color-primary)"}},
+            {"insert": "g", "attributes": {"header": True}},
+            {"insert": "\n"},
+        ]
+    }
+    created = theory_service.create_theory({"title": "Security", "delta": delta})
+    ops = created["delta"]["ops"]
+    assert "attributes" not in ops[0]
+    assert ops[1]["attributes"]["link"] == "https://example.org/doc"
+    assert ops[2]["attributes"]["link"] == "mailto:user@example.org"
+    assert ops[3]["attributes"]["link"] == "#section-1"
+    assert "attributes" not in ops[4]
+    assert ops[5]["attributes"]["color"] == "var(--color-primary)"
+    assert "attributes" not in ops[6]

@@ -7,7 +7,8 @@
     <script src="/assets/NotificationUI.js"></script>
     <script src="/editor/undo_manager.js"></script>
     <script src="/assets/i18n.js" defer></script>
-    <script src="/editor/theory_editor.js?v=2" defer></script>
+    <script src="/assets/TheoryDeltaEngine.js?v=1" defer></script>
+    <script src="/editor/theory_editor.js?v=3" defer></script>
     <script src="/assets/ConnectionMonitor.js"></script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -19,6 +20,7 @@
     <link href="/assets/lightB-variables.css" rel="stylesheet" />
     <link href="/assets/lightB-components.css" rel="stylesheet" />
     <link href="/assets/animations.css" rel="stylesheet" />
+    <link href="/assets/theory-rich-content.css?v=1" rel="stylesheet" />
     <link href="/assets/onboarding-tour.css?v=theory-editor-onboarding-8" rel="stylesheet" />
     <script>
         (() => {
@@ -33,9 +35,8 @@
     <style>
         body {
             background:
-                radial-gradient(circle at top left, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 34%),
-                radial-gradient(circle at bottom right, color-mix(in srgb, var(--color-info) 10%, transparent), transparent 28%),
-                linear-gradient(180deg, color-mix(in srgb, var(--color-surface-1) 82%, white), color-mix(in srgb, var(--color-bg-main) 92%, white)),
+                radial-gradient(circle at top left, color-mix(in srgb, var(--color-primary) 12%, transparent), transparent 34%),
+                radial-gradient(circle at bottom right, color-mix(in srgb, var(--color-info) 8%, transparent), transparent 28%),
                 var(--color-bg-main);
         }
 
@@ -57,7 +58,7 @@
 
         .theory-main-grid {
             display: grid;
-            gap: 1.4rem;
+            gap: 1rem;
             flex: 1 1 auto;
             align-items: stretch;
         }
@@ -69,32 +70,32 @@
         }
 
         .theory-library-panel {
-            background:
-                linear-gradient(180deg, color-mix(in srgb, var(--color-surface-1) 92%, white), color-mix(in srgb, var(--color-component-card-elevated-bg) 98%, white));
+            background: var(--color-component-card-elevated-bg, var(--color-surface-1));
             align-self: stretch;
             min-height: 0;
         }
 
         .theory-workspace-panel {
-            background:
-                linear-gradient(180deg, color-mix(in srgb, var(--color-surface-1) 96%, white), white 68%);
+            background: var(--color-surface-1);
             min-height: 0;
         }
 
         .theory-section-card {
-            border: 1px solid color-mix(in srgb, var(--color-component-panel-row-border) 85%, var(--color-primary) 10%);
-            background:
-                linear-gradient(180deg, color-mix(in srgb, var(--color-component-panel-row-soft-bg) 72%, white), color-mix(in srgb, var(--color-surface-1) 94%, white));
-            border-radius: 1.35rem;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+            border: 1px solid color-mix(in srgb, var(--color-border-subtle) 78%, transparent);
+            background: var(--color-component-panel-row-soft-bg, var(--color-surface-2));
+            border-radius: 1.15rem;
         }
 
         .theory-toolbar-shell {
-            border: 1px solid color-mix(in srgb, var(--color-component-panel-row-border) 88%, var(--color-primary) 12%);
-            background:
-                linear-gradient(180deg, color-mix(in srgb, var(--color-surface-2) 84%, white), color-mix(in srgb, var(--color-component-panel-row-soft-bg) 100%, white));
-            border-radius: 1.25rem;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
+            border: 1px solid color-mix(in srgb, var(--color-border-subtle) 85%, transparent);
+            background: var(--color-surface-1);
+            border-radius: 1rem;
+        }
+
+        [data-theme^="dark"] .theory-card,
+        [data-theme^="dark"] .theory-toolbar-shell,
+        [data-theme^="dark"] .theory-section-card {
+            border-color: color-mix(in srgb, var(--color-border-subtle) 58%, transparent);
         }
 
         html[data-welcome-material-preview="1"],
@@ -117,7 +118,7 @@
         html[data-welcome-material-preview="1"] body {
             background:
                 radial-gradient(circle at top left, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent 30%),
-                linear-gradient(180deg, color-mix(in srgb, var(--color-surface-1) 86%, white), var(--color-bg-main));
+                var(--color-bg-main);
         }
 
         html[data-welcome-material-preview="1"] .theory-shell,
@@ -208,8 +209,8 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 2.25rem;
-            height: 2.25rem;
+            width: 2rem;
+            height: 2rem;
             border-radius: 0.5rem;
             border: 1px solid var(--color-component-icon-button-muted-border);
             background: var(--color-component-icon-button-muted-bg);
@@ -231,7 +232,8 @@
         }
 
         .theory-toolbar-btn:disabled {
-            opacity: 0.38;
+            opacity: 0.28;
+            filter: grayscale(1);
             cursor: not-allowed;
             pointer-events: none;
             transform: none !important;
@@ -354,8 +356,7 @@
         }
 
         #theory-text-controls {
-            opacity: 1;
-            transition: opacity 0.2s ease;
+            display: contents;
         }
 
         #theory-text-controls.hidden {
@@ -379,18 +380,14 @@
 
         .theory-editor-surface {
             min-height: 34rem;
-            background:
-                linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.95)),
-                var(--color-surface-1);
+            background: var(--color-surface-1);
             border: 1px solid color-mix(in srgb, var(--color-component-panel-row-soft-border) 88%, var(--color-primary) 12%);
             border-radius: 1.5rem;
             padding: 1.5rem;
             line-height: 1.65;
             color: var(--color-text-main);
             caret-color: var(--color-text-main);
-            box-shadow:
-                inset 0 1px 1px rgba(255, 255, 255, 0.72),
-                0 10px 28px rgba(32, 43, 84, 0.06);
+            box-shadow: 0 10px 28px color-mix(in srgb, var(--color-text-main) 6%, transparent);
         }
 
         .theory-editor-surface:focus {
@@ -500,6 +497,14 @@
             min-width: 0;
         }
 
+        .theory-status-pill--compact {
+            padding: 0.2rem 0.55rem;
+            font-size: 0.6875rem;
+            font-weight: 600;
+            line-height: 1.15;
+            gap: 0.25rem;
+        }
+
         .theory-status-pill[data-tone="success"] {
             color: var(--color-component-pill-success-fg);
             border-color: var(--color-component-pill-success-border);
@@ -567,6 +572,12 @@
         .theory-library-badge[data-tone="error"] {
             border-color: var(--color-component-pill-error-border);
             background: var(--color-component-pill-error-bg);
+        }
+
+        .theory-library-badge[data-tone="muted"] {
+            border-color: var(--color-border-subtle);
+            background: var(--color-surface-2);
+            color: var(--color-text-secondary);
         }
 
         .theory-help-note {
@@ -666,6 +677,16 @@
             white-space: nowrap;
         }
 
+        .theory-status-pill {
+            white-space: nowrap;
+        }
+
+        @media (max-width: 1400px) {
+            .theory-header-secondary-label {
+                display: none;
+            }
+        }
+
         .theory-header-action-group > button .material-symbols-outlined {
             flex: 0 0 auto;
         }
@@ -679,12 +700,11 @@
             width: 100%;
             border-radius: 0.75rem;
             border: 1px solid color-mix(in srgb, var(--color-component-panel-row-border) 88%, var(--color-primary) 10%);
-            background: color-mix(in srgb, var(--color-surface-1) 94%, white);
+            background: var(--color-surface-1);
             color: var(--color-text-main);
             padding: 0.85rem 0.95rem;
             transition: border-color 0.16s ease, box-shadow 0.16s ease;
             will-change: border-color, box-shadow;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
         }
 
         .theory-form-field::placeholder {
@@ -813,8 +833,8 @@
         </div>
     </div>
     <div class="theory-shell">
-        <div class="theory-frame mx-auto flex min-h-screen flex-col px-4 py-4 sm:px-6 lg:px-8">
-            <header id="theory-editor-header" class="theory-topbar flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5 sm:py-3 transition-all" data-onboarding-target="theory-editor-header">
+        <div class="theory-frame mx-auto flex min-h-screen flex-col px-4 py-3 sm:px-5 lg:px-6">
+            <header id="theory-editor-header" class="theory-topbar flex flex-wrap items-center justify-between gap-2.5 px-4 py-2 sm:px-4 sm:py-2.5 transition-all" data-onboarding-target="theory-editor-header">
                 <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                     <button id="theory-back-btn" type="button"
                         class="btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition-all hover:bg-surface-2 shrink-0"
@@ -825,14 +845,11 @@
                     <div class="min-w-0 flex-1">
                         <div class="flex items-center gap-2">
                             <h1 class="theory-title theory-header-title text-base sm:text-lg font-bold tracking-tight text-text-main leading-normal py-0.5 truncate" data-i18n="the.k001">Редактор теории</h1>
-                            <button id="theory-publish-btn" type="button" class="theory-status-pill hidden transition-colors hover:border-primary hover:text-primary disabled:opacity-60 disabled:cursor-not-allowed shrink-0" data-tone="muted" data-onboarding-target="theory-editor-publish-action">
-                                <span class="material-symbols-outlined text-[14px]">public</span>
+                            <button id="theory-publish-btn" type="button" class="theory-status-pill theory-status-pill--compact hidden transition-colors hover:border-primary hover:text-primary disabled:opacity-60 disabled:cursor-not-allowed shrink-0" data-tone="muted" data-onboarding-target="theory-editor-publish-action">
+                                <span class="material-symbols-outlined text-[13px]">public_off</span>
                                 <span data-i18n="the.k003">Не опубликована</span>
                             </button>
                         </div>
-                        <p id="theory-context-copy" class="theory-header-copy text-xs text-text-secondary truncate hidden sm:block" data-i18n="the.k002">
-                            Пишите теорию как отдельный материал, который можно переиспользовать в разных темах и комплексах.
-                        </p>
                     </div>
                 </div>
                 <div class="theory-header-actions flex items-center gap-2 shrink-0">
@@ -847,20 +864,20 @@
                             class="btn-secondary inline-flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-all hover:bg-surface-2"
                             data-i18n-title="the.k005" title="Центр теории">
                             <span class="material-symbols-outlined text-[18px]">hub</span>
-                            <span class="hidden md:inline" data-i18n="the.k005">Центр теории</span>
+                            <span class="hidden md:inline theory-header-secondary-label" data-i18n="the.k005">Центр теории</span>
                         </button>
                         <button id="theory-open-complexes-btn" type="button"
                             class="btn-secondary inline-flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-all hover:bg-surface-2"
                             data-i18n-title="the.k006" title="К комплексам"
                             hidden>
                             <span class="material-symbols-outlined text-[18px]">dashboard</span>
-                            <span class="hidden md:inline" data-i18n="the.k006">К комплексам</span>
+                            <span class="hidden md:inline theory-header-secondary-label" data-i18n="the.k006">К комплексам</span>
                         </button>
-                        <button id="theory-new-btn" type="button"
+                        <button id="theory-import-btn" type="button"
                             class="btn-secondary inline-flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-all hover:bg-surface-2"
-                            data-i18n-title="the.k007" title="Новая теория">
-                            <span class="material-symbols-outlined text-[18px]">add_circle</span>
-                            <span class="hidden md:inline" data-i18n="the.k007">Новая теория</span>
+                            data-i18n-title="the.import_btn_title" data-i18n-aria="the.import_btn_title" title="Импорт теории из файла" aria-label="Импорт теории из файла">
+                            <span class="material-symbols-outlined text-[18px]">upload_file</span>
+                            <span class="hidden sm:inline" data-i18n="the.import_btn">Импорт</span>
                         </button>
                     </div>
                     <div class="h-5 w-px bg-border-subtle mx-0.5 hidden sm:block"></div>
@@ -887,18 +904,25 @@
                 </div>
             </header>
 
-            <main id="theory-main-grid" class="theory-main-grid mt-4">
-                <aside id="theory-library-panel" class="theory-card theory-panel theory-library-panel card-elevated animate-slide-up px-4 py-4 sm:px-5 flex flex-col overflow-visible" data-onboarding-target="theory-editor-library-panel" data-onboarding-clone-variant="library-panel">
-                    <div class="flex items-center justify-between gap-3">
-                        <div>
-                            <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted" data-i18n="the.k009">Библиотека</p>
-                            <h2 class="mt-0.5 text-lg font-bold text-text-main" data-i18n="the.k010">Теории</h2>
+            <main id="theory-main-grid" class="theory-main-grid mt-3">
+                <aside id="theory-library-panel" class="theory-card theory-panel theory-library-panel card-elevated animate-slide-up px-4 py-3.5 sm:px-4 flex flex-col overflow-visible" data-onboarding-target="theory-editor-library-panel" data-onboarding-clone-variant="library-panel">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="text-[10px] font-bold uppercase tracking-[0.18em] text-text-muted" data-i18n="the.k009">Библиотека</p>
+                            <h2 class="mt-0.5 text-base font-bold text-text-main truncate" data-i18n="the.k010">Теории</h2>
                         </div>
-                        <button id="theory-drafts-badge-btn" type="button" class="hidden text-xs px-2.5 py-1 rounded-xl border border-warning/35 bg-warning/10 text-text-main hover:bg-warning/20 font-semibold items-center gap-1.5 transition-colors shadow-xs cursor-pointer" data-i18n-title="the.k062" title="Все черновики">
-                            <span class="material-symbols-outlined text-[15px] text-warning">history_edu</span>
-                            <span data-i18n="the.k063">Черновики</span>
-                            <span id="theory-drafts-badge-count" class="px-1.5 py-0.2 rounded-full text-[10px] bg-warning/25 font-bold">0</span>
-                        </button>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button id="theory-new-btn" type="button"
+                                class="btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-all hover:bg-surface-2"
+                                data-i18n-title="the.k007" data-i18n-aria="the.k007" title="Новая теория" aria-label="Новая теория">
+                                <span class="material-symbols-outlined text-[16px]">add</span>
+                                <span data-i18n="the.k007">Новая теория</span>
+                            </button>
+                            <button id="theory-drafts-badge-btn" type="button" class="hidden text-xs px-2 py-1 rounded-xl border border-warning/35 bg-warning/10 text-text-main hover:bg-warning/20 font-semibold items-center gap-1 transition-colors shadow-xs cursor-pointer" data-i18n-title="the.k062" title="Все черновики">
+                                <span class="material-symbols-outlined text-[15px] text-warning">history_edu</span>
+                                <span id="theory-drafts-badge-count" class="px-1.5 py-0.2 rounded-full text-[10px] bg-warning/25 font-bold">0</span>
+                            </button>
+                        </div>
                     </div>
                     <div class="mt-3">
                         <label class="sr-only" for="theory-library-search" data-i18n="the.k011">Поиск теории</label>
@@ -918,7 +942,7 @@
                     </div>
                 </aside>
 
-                <section class="theory-card theory-panel theory-workspace-panel card-elevated animate-slide-up px-4 py-4 sm:px-6 sm:py-5 flex flex-col min-h-0" data-onboarding-target="theory-editor-workspace">
+                <section class="theory-card theory-panel theory-workspace-panel card-elevated animate-slide-up px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col min-h-0" data-onboarding-target="theory-editor-workspace">
                     <div class="theory-content-stack flex flex-col flex-1 min-h-0">
                         <div id="theory-limit-banner" class="rounded-2xl border border-warning-light bg-warning-light/40 px-4 py-3 text-sm text-warning-darker" hidden></div>
                         <div id="theory-draft-banner" class="hidden rounded-xl border border-warning/35 bg-warning/10 px-4 py-2.5 text-xs text-text-main items-center justify-between gap-3 shadow-xs transition-all" hidden>
@@ -949,11 +973,11 @@
                         </div>
                         
                         <!-- Document metadata row -->
-                        <div class="theory-workspace-meta-stack flex flex-col gap-2" data-onboarding-target="theory-editor-workspace-meta">
-                            <div class="flex flex-wrap items-center justify-between gap-3 px-1">
+                        <div class="theory-workspace-meta-stack flex flex-col gap-1" data-onboarding-target="theory-editor-workspace-meta">
+                            <div class="flex flex-wrap items-center justify-between gap-2 px-1">
                                 <div class="flex items-center gap-2 flex-wrap min-w-0">
-                                    <span id="theory-status-pill" class="theory-status-pill" data-tone="muted">
-                                        <span class="material-symbols-outlined text-[16px] shrink-0">notes</span>
+                                    <span id="theory-status-pill" class="theory-status-pill py-0.5 px-2.5 text-[11px]" data-tone="muted">
+                                        <span class="material-symbols-outlined text-[14px] shrink-0">notes</span>
                                         <span class="theory-status-pill__label" data-i18n="the.k015">Готово к редактированию</span>
                                     </span>
                                     <span id="theory-usage-note" class="text-xs text-text-secondary"></span>
@@ -962,7 +986,7 @@
                             </div>
 
                             <!-- Document Frameless Title -->
-                            <div class="px-1 pt-1" data-onboarding-target="theory-editor-title-block">
+                            <div class="px-1" data-onboarding-target="theory-editor-title-block">
                                 <label class="sr-only" for="theory-title" data-i18n="the.k017">Название теории</label>
                                 <input id="theory-title" class="theory-title-input" type="text"
                                     data-onboarding-target="theory-editor-title-input"
@@ -972,8 +996,8 @@
                         </div>
 
                         <!-- Sticky Toolbar -->
-                        <div id="theory-toolbar" class="theory-toolbar-shell sticky top-0 z-40 flex flex-wrap items-center gap-1.5 px-3 py-2.5 mt-1 backdrop-blur-md" data-onboarding-target="theory-editor-toolbar">
-                            <div id="theory-text-controls" class="inline-flex flex-wrap items-center gap-1.5" data-onboarding-target="theory-editor-text-controls">
+                        <div id="theory-toolbar" class="theory-toolbar-shell sticky top-0 z-40 flex flex-wrap items-center gap-1 px-2.5 py-2 mt-1 backdrop-blur-md" data-onboarding-target="theory-editor-toolbar">
+                            <div id="theory-text-controls" class="inline-flex flex-wrap items-center gap-1" data-onboarding-target="theory-editor-text-controls">
                                 <button id="theory-undo" type="button" class="theory-toolbar-btn" data-i18n-title="the.k053" data-i18n-aria="the.k055" title="Отменить (Ctrl+Z)" aria-label="Отменить" disabled>
                                     <span class="material-symbols-outlined text-[18px]">undo</span>
                                 </button>
@@ -990,27 +1014,44 @@
                                 <button id="theory-underline" type="button" class="theory-toolbar-btn" data-i18n-title="the.k025" data-i18n-aria="the.k047" title="Подчёркнутый (Ctrl+U)" aria-label="Подчёркнутый" aria-pressed="false">
                                     <span class="material-symbols-outlined text-[18px]">format_underlined</span>
                                 </button>
+                                <button id="theory-strike" type="button" class="theory-toolbar-btn" data-i18n-title="the.fmt_strike" data-i18n-aria="the.fmt_strike" title="Зачёркнутый" aria-label="Зачёркнутый" aria-pressed="false">
+                                    <span class="material-symbols-outlined text-[18px]">strikethrough_s</span>
+                                </button>
+                                <button id="theory-inline-code" type="button" class="theory-toolbar-btn" data-i18n-title="the.fmt_inline_code" data-i18n-aria="the.fmt_inline_code" title="Инлайн-код" aria-label="Инлайн-код" aria-pressed="false">
+                                    <span class="material-symbols-outlined text-[18px]">code</span>
+                                </button>
+                                <button id="theory-link-btn" type="button" class="theory-toolbar-btn" data-i18n-title="the.fmt_link" data-i18n-aria="the.fmt_link" title="Ссылка" aria-label="Ссылка">
+                                    <span class="material-symbols-outlined text-[18px]">link</span>
+                                </button>
                                 <span class="theory-toolbar-sep"></span>
-                                <button id="theory-h1" type="button" class="theory-toolbar-btn theory-toolbar-btn--text" data-i18n-title="the.k026" data-i18n-aria="the.k026" title="Заголовок 1" aria-label="Заголовок 1" aria-pressed="false">H1</button>
-                                <button id="theory-h2" type="button" class="theory-toolbar-btn theory-toolbar-btn--text" data-i18n-title="the.k027" data-i18n-aria="the.k027" title="Заголовок 2" aria-label="Заголовок 2" aria-pressed="false">H2</button>
+                                <select id="theory-heading-select" class="theory-heading-select" data-disable-in-table data-i18n-aria="the.fmt_heading_select" data-i18n-title="the.fmt_heading_select" aria-label="Стиль блока" title="Стиль блока">
+                                    <option value="p" data-i18n="the.fmt_normal">Обычный</option>
+                                    <option value="h1">H1</option>
+                                    <option value="h2">H2</option>
+                                    <option value="h3">H3</option>
+                                    <option value="h4">H4</option>
+                                </select>
                                 <span class="theory-toolbar-sep"></span>
-                                <button id="theory-ul" type="button" class="theory-toolbar-btn" data-i18n-title="the.k028" data-i18n-aria="the.k028" title="Маркированный список" aria-label="Маркированный список" aria-pressed="false">
+                                <button id="theory-ul" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.k028" data-i18n-aria="the.k028" title="Маркированный список" aria-label="Маркированный список" aria-pressed="false">
                                     <span class="material-symbols-outlined text-[18px]">format_list_bulleted</span>
                                 </button>
-                                <button id="theory-ol" type="button" class="theory-toolbar-btn" data-i18n-title="the.k029" data-i18n-aria="the.k029" title="Нумерованный список" aria-label="Нумерованный список" aria-pressed="false">
+                                <button id="theory-ol" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.k029" data-i18n-aria="the.k029" title="Нумерованный список" aria-label="Нумерованный список" aria-pressed="false">
                                     <span class="material-symbols-outlined text-[18px]">format_list_numbered</span>
                                 </button>
+                                <button id="theory-checklist" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.fmt_checklist" data-i18n-aria="the.fmt_checklist" title="Чеклист" aria-label="Чеклист">
+                                    <span class="material-symbols-outlined text-[18px]">checklist</span>
+                                </button>
                                 <span class="theory-toolbar-sep"></span>
-                                <button id="theory-align-left" type="button" class="theory-toolbar-btn" data-i18n-title="the.k030" data-i18n-aria="the.k030" title="По левому краю" aria-label="По левому краю" aria-pressed="false">
+                                <button id="theory-align-left" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.k030" data-i18n-aria="the.k030" title="По левому краю" aria-label="По левому краю" aria-pressed="false">
                                     <span class="material-symbols-outlined text-[18px]">format_align_left</span>
                                 </button>
-                                <button id="theory-align-center" type="button" class="theory-toolbar-btn" data-i18n-title="the.k031" data-i18n-aria="the.k031" title="По центру" aria-label="По центру" aria-pressed="false">
+                                <button id="theory-align-center" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.k031" data-i18n-aria="the.k031" title="По центру" aria-label="По центру" aria-pressed="false">
                                     <span class="material-symbols-outlined text-[18px]">format_align_center</span>
                                 </button>
-                                <button id="theory-align-right" type="button" class="theory-toolbar-btn" data-i18n-title="the.k032" data-i18n-aria="the.k032" title="По правому краю" aria-label="По правому краю" aria-pressed="false">
+                                <button id="theory-align-right" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.k032" data-i18n-aria="the.k032" title="По правому краю" aria-label="По правому краю" aria-pressed="false">
                                     <span class="material-symbols-outlined text-[18px]">format_align_right</span>
                                 </button>
-                                <button id="theory-align-justify" type="button" class="theory-toolbar-btn" data-i18n-title="the.k033" data-i18n-aria="the.k033" title="По ширине" aria-label="По ширине" aria-pressed="false">
+                                <button id="theory-align-justify" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.k033" data-i18n-aria="the.k033" title="По ширине" aria-label="По ширине" aria-pressed="false">
                                     <span class="material-symbols-outlined text-[18px]">format_align_justify</span>
                                 </button>
                                 <span class="theory-toolbar-sep"></span>
@@ -1022,11 +1063,27 @@
                                     <div id="theory-color-palette" class="hidden absolute left-0 top-full mt-1 z-50 rounded-xl border border-border-subtle bg-surface-1 shadow-xl p-2">
                                     </div>
                                 </div>
-                                <span class="theory-toolbar-sep"></span>
+                                <button id="theory-highlight-btn" type="button" class="theory-toolbar-btn" data-i18n-title="the.fmt_highlight" data-i18n-aria="the.fmt_highlight" title="Выделить маркером" aria-label="Выделить маркером">
+                                    <span class="material-symbols-outlined text-[18px]">ink_highlighter</span>
+                                </button>
                             </div>
-                            <button id="theory-image-btn" type="button" class="theory-toolbar-btn" data-i18n-title="the.k035" data-i18n-aria="the.k035" title="Добавить изображение" aria-label="Добавить изображение" data-onboarding-target="theory-editor-image-action">
-                                <span class="material-symbols-outlined text-[18px]">add_photo_alternate</span>
-                            </button>
+                            <div id="theory-insert-controls" class="inline-flex items-center gap-1">
+                                <button id="theory-table-btn" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.fmt_table" data-i18n-aria="the.fmt_table" title="Вставить таблицу" aria-label="Вставить таблицу">
+                                    <span class="material-symbols-outlined text-[18px]">table_chart</span>
+                                </button>
+                                <button id="theory-code-block-btn" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.fmt_code_block" data-i18n-aria="the.fmt_code_block" title="Блок кода" aria-label="Блок кода">
+                                    <span class="material-symbols-outlined text-[18px]">data_object</span>
+                                </button>
+                                <button id="theory-callout-btn" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.fmt_callout" data-i18n-aria="the.fmt_callout" title="Врезка (Примечание)" aria-label="Врезка (Примечание)">
+                                    <span class="material-symbols-outlined text-[18px]">info</span>
+                                </button>
+                                <button id="theory-divider-btn" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.fmt_divider" data-i18n-aria="the.fmt_divider" title="Разделитель" aria-label="Разделитель">
+                                    <span class="material-symbols-outlined text-[18px]">horizontal_rule</span>
+                                </button>
+                                <button id="theory-image-btn" type="button" class="theory-toolbar-btn" data-disable-in-table data-i18n-title="the.k035" data-i18n-aria="the.k035" title="Добавить изображение" aria-label="Добавить изображение" data-onboarding-target="theory-editor-image-action">
+                                    <span class="material-symbols-outlined text-[18px]">add_photo_alternate</span>
+                                </button>
+                            </div>
                             <input id="theory-image-input" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.svg" class="hidden" />
                             
                             <div id="theory-image-controls" data-onboarding-target="theory-editor-image-controls">
@@ -1080,6 +1137,27 @@
                                 <!-- Flip button -->
                                 <button type="button" id="theory-image-flip" class="theory-toolbar-btn" data-i18n-title="the.k041" data-i18n-aria="the.k041" title="Отразить по горизонтали" aria-label="Отразить по горизонтали">
                                     <span class="material-symbols-outlined text-[18px]">flip</span>
+                                </button>
+                            </div>
+
+                            <!-- Contextual Table Controls Bar -->
+                            <div id="theory-table-controls" class="theory-table-controls-bar" role="toolbar" data-i18n-aria="the.tbl_controls_aria" aria-label="Управление таблицей">
+                                <button type="button" class="theory-table-ctrl-btn" data-table-action="add-row-above" data-i18n="the.tbl_row_above" title="Добавить строку выше">+ Строка ↑</button>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-action="add-row-below" data-i18n="the.tbl_row_below" title="Добавить строку ниже">+ Строка ↓</button>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-action="remove-row" data-i18n="the.tbl_row_del" title="Удалить текущую строку">− Строка</button>
+                                <span class="theory-toolbar-sep" style="height:1.25rem"></span>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-action="add-col-left" data-i18n="the.tbl_col_left" title="Добавить столбец слева">+ Столб. ←</button>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-action="add-col-right" data-i18n="the.tbl_col_right" title="Добавить столбец справа">+ Столб. →</button>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-action="remove-col" data-i18n="the.tbl_col_del" title="Удалить текущий столбец">− Столб.</button>
+                                <span class="theory-toolbar-sep" style="height:1.25rem"></span>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-action="toggle-header" data-i18n="the.tbl_header_toggle" title="Включить/выключить строку заголовка">Шапка</button>
+                                <span class="theory-toolbar-sep" style="height:1.25rem"></span>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-align="left" data-i18n-title="the.k030" data-i18n-aria="the.k030" title="Выровнять столбец по левому краю" aria-label="По левому краю"><span class="material-symbols-outlined text-[15px]">format_align_left</span></button>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-align="center" data-i18n-title="the.k031" data-i18n-aria="the.k031" title="Выровнять столбец по центру" aria-label="По центру"><span class="material-symbols-outlined text-[15px]">format_align_center</span></button>
+                                <button type="button" class="theory-table-ctrl-btn" data-table-align="right" data-i18n-title="the.k032" data-i18n-aria="the.k032" title="Выровнять столбец по правому краю" aria-label="По правому краю"><span class="material-symbols-outlined text-[15px]">format_align_right</span></button>
+                                <button type="button" class="theory-table-ctrl-btn theory-table-ctrl-btn--danger" data-table-action="delete-table" data-i18n-title="the.tbl_delete" title="Удалить таблицу">
+                                    <span class="material-symbols-outlined text-[14px]">delete</span>
+                                    <span data-i18n="the.tbl_delete">Удалить таблицу</span>
                                 </button>
                             </div>
                         </div>

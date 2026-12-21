@@ -1371,8 +1371,8 @@
     #theory-viewer-dialog,
     #complex-theory-viewer-dialog {
       /* Chrome needs explicit max-width/max-height to override user-agent dialog styles */
-      max-width: min(72rem, calc(100vw - 2rem));
-      max-height: min(92vh, calc(100dvh - 2rem));
+      max-width: min(64rem, calc(100vw - 2rem));
+      max-height: min(90vh, calc(100dvh - 2rem));
       width: 100%;
     }
     /* Prevent browser-native Escape from firing close before our animation */

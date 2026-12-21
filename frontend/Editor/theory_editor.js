@@ -42,6 +42,7 @@ let theoryHistoryGuardToken = "";
 let theoryHistoryGuardPromptOpen = false;
 let theoryHistoryGuardDisabled = false;
 let theoryEditorOnboardingSnapshot = null;
+let theoryEditorOnboardingDemoApplied = false;
 let theoryEditorOnboardingImageVariantActive = false;
 let theoryEditorOnboardingImageMarkerEventsBound = false;
 let theoryEditorOnboardingImageMarkerTimer = 0;
@@ -257,6 +258,7 @@ function createTheoryEditorOnboardingCatalog() {
 }
 
 function applyTheoryEditorOnboardingDemoState() {
+    theoryEditorOnboardingDemoApplied = true;
     if (!theoryEditorOnboardingSnapshot) {
         theoryEditorOnboardingSnapshot = {
             catalog: theoryEditorState.catalog.slice(),
@@ -341,6 +343,11 @@ async function restoreTheoryEditorOnboardingDemoState() {
     clearTheoryEditorOnboardingUrlParams();
     deselectImage();
     removeTheoryEditorOnboardingImageMarker();
+
+    if (!theoryEditorOnboardingDemoApplied && !theoryEditorOnboardingSnapshot) {
+        return;
+    }
+    theoryEditorOnboardingDemoApplied = false;
 
     if (!theoryEditorOnboardingSnapshot) {
         if (!theoryEditorState.catalog || theoryEditorState.catalog.length === 0) {
@@ -896,6 +903,9 @@ function clearTheoryDraft(theoryId = "") {
 }
 
 function extractTheoryDeltaStats(delta) {
+    if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.extractDeltaStats === "function") {
+        return window.TheoryDeltaEngine.extractDeltaStats(delta);
+    }
     if (!delta || !Array.isArray(delta.ops)) {
         return { words: 0, chars: 0, images: 0, preview: "" };
     }
@@ -929,6 +939,12 @@ function extractCurrentTheoryEditorStats() {
 function renderTheoryDeltaToHtmlSnippet(delta) {
     if (!delta || !Array.isArray(delta.ops) || !delta.ops.length) {
         return `<p class="text-text-muted italic text-xs">${escapeTheoryHtml(wt('te.k164', 'Черновик пуст'))}</p>`;
+    }
+    if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.renderDeltaToHtml === "function") {
+        return window.TheoryDeltaEngine.renderDeltaToHtml(delta, {
+            mode: "snippet",
+            emptyText: wt('te.k164', 'Черновик пуст'),
+        });
     }
     const lines = deltaToTheoryLines(delta);
     if (!lines.length) {
@@ -2069,7 +2085,7 @@ function renderTheoryContextHeader() {
             const complexLabel = context.complexName || context.complexId || wt('te.k016', 'текущего комплекса');
             copyEl.textContent = `${wt('te.k017', 'Вы редактируете материал, который связан с ')}${complexLabel}.`;
         } else {
-            copyEl.textContent = wt('te.k018', 'Материалы: текст, структура и изображения теории.');
+            copyEl.textContent = "";
         }
     }
 
@@ -2509,8 +2525,8 @@ function updateTheoryPublicationControls() {
         button.classList.add("hidden");
         button.dataset.tone = "muted";
         button.innerHTML = `
-            <span class="material-symbols-outlined text-[16px]">public</span>
-            ${wt('te.k041', 'Не опубликована')}
+            <span class="material-symbols-outlined text-[13px]">public_off</span>
+            <span>${wt('te.k041', 'Не опубликована')}</span>
         `;
         return;
     }
@@ -2520,8 +2536,8 @@ function updateTheoryPublicationControls() {
         button.dataset.tone = "warning";
         button.title = notice.tooltip;
         button.innerHTML = `
-            <span class="material-symbols-outlined text-[16px]">campaign</span>
-            ${escapeTheoryHtml(notice.buttonLabel)}
+            <span class="material-symbols-outlined text-[13px]">campaign</span>
+            <span>${escapeTheoryHtml(notice.buttonLabel)}</span>
         `;
         return;
     }
@@ -2531,13 +2547,14 @@ function updateTheoryPublicationControls() {
     const description = publication
         ? getTheoryCatalogVisibilityDescription(publication.catalog_visibility)
         : notice.tooltip;
+    const iconName = publication ? "public" : "public_off";
 
     button.classList.remove("hidden");
     button.dataset.tone = tone;
     button.title = description;
     button.innerHTML = `
-        <span class="material-symbols-outlined text-[16px]">public</span>
-        ${escapeTheoryHtml(label)}
+        <span class="material-symbols-outlined text-[13px]">${iconName}</span>
+        <span>${escapeTheoryHtml(label)}</span>
     `;
 }
 
@@ -2679,6 +2696,9 @@ function getTheoryImageAttributes(attrs) {
 }
 
 function deltaToTheoryLines(delta) {
+    if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.deltaToLines === "function") {
+        return window.TheoryDeltaEngine.deltaToLines(delta);
+    }
     const ops = delta && Array.isArray(delta.ops) ? delta.ops : [];
     const lines = [];
     let segments = [];
@@ -2769,6 +2789,14 @@ function renderTheoryLineContent(segments) {
 function renderTheoryDeltaToEditor(delta) {
     const editor = document.getElementById("theory-editor");
     if (!editor) return;
+
+    if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.renderDeltaToEditor === "function") {
+        window.TheoryDeltaEngine.renderDeltaToEditor(editor, delta || EMPTY_THEORY_DELTA, {
+            enableBlockBindChip: false,
+        });
+        rebindTheoryEditorImages(editor);
+        return;
+    }
 
     const lines = deltaToTheoryLines(delta);
     const blocks = [];
@@ -3167,6 +3195,9 @@ function normalizeTheoryWordLists(doc) {
 
 function cleanTheoryWordHtml(html) {
     if (!html) return "";
+    if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.cleanWordHtml === "function") {
+        return window.TheoryDeltaEngine.cleanWordHtml(html, normalizeTheoryWordLists);
+    }
 
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, "text/html");
@@ -3311,6 +3342,9 @@ function getTheoryHeaderLevel(tag) {
 function editorHtmlToTheoryDelta() {
     const editor = document.getElementById("theory-editor");
     if (!editor) return { ops: [{ insert: "\n" }] };
+    if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.editorHtmlToDelta === "function") {
+        return window.TheoryDeltaEngine.editorHtmlToDelta(editor);
+    }
     const ops = [];
     const blockTags = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote"]);
 
@@ -4287,7 +4321,7 @@ function guardTheoryImageAdjacentDeletion(event) {
     if (!(anchor instanceof Element)) return false;
 
     const currentBlock = anchor.closest("p, div, li");
-    if (!currentBlock || !editor.contains(currentBlock) || !isTheoryBlankEditableBlock(currentBlock)) {
+    if (!currentBlock || !editor.contains(currentBlock) || currentBlock.classList.contains("theory-table-cell-editor") || !isTheoryBlankEditableBlock(currentBlock)) {
         return false;
     }
 
@@ -4610,8 +4644,8 @@ function renderTheoryLibraryList() {
         }
         if (isOrphan) {
             statusBadges.push(`
-                <span class="theory-library-badge w-full px-2 py-1 text-center text-[10px] font-semibold" data-tone="error" title="${wt('te.k107', 'Теория не привязана ни к теме, ни к комплексу')}">
-                    <span class="material-symbols-outlined text-[14px]">priority_high</span>
+                <span class="theory-library-badge px-2 py-0.5 text-[10px] font-medium self-start" data-tone="muted" title="${wt('te.k107', 'Теория не привязана ни к теме, ни к комплексу')}">
+                    <span class="material-symbols-outlined text-[12px]">link_off</span>
                     ${wt('te.k108', 'Нет привязки')}
                 </span>
             `);
@@ -4637,7 +4671,7 @@ function renderTheoryLibraryList() {
                         </div>
                     ` : ""}
                     ${statusBadges.length ? `
-                        <div class="grid w-full ${statusBadges.length > 1 ? "grid-cols-2" : "grid-cols-1"} gap-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
                             ${statusBadges.join("")}
                         </div>
                     ` : ""}
@@ -4738,7 +4772,9 @@ async function loadTheoryById(theoryId) {
         renderTheoryLibraryList();
         window.PageBoot?.ready();
         await restoreTheoryDraftIfPresent(theoryEditorState.activeTheoryId);
-        setTheoryStatus(wt('te.k117', 'Теория загружена'), "success", "check_circle");
+        if (!theoryEditorState.dirty) {
+            setTheoryStatus(wt('te.saved_status', 'Saved'), "muted", "cloud_done");
+        }
         document.title = item.title ? `${item.title}${wt('te.k091', ' — Редактор теории')}` : wt('te.k002', 'Редактор теории');
     } catch (error) {
         console.error("[Theory Editor] Failed to load theory", error);
@@ -5052,15 +5088,29 @@ function updateTheoryStatsCounter() {
     const editor = document.getElementById("theory-editor");
     if (!counterEl || !editor) return;
 
+    if (window.TheoryDeltaEngine) {
+        window.TheoryDeltaEngine.ensureDocumentEdges(editor);
+        window.TheoryDeltaEngine.tagEditorLines(editor);
+    }
     const text = String(editor.innerText || "").trim();
-    if (!text) {
+    const tableCount = editor.querySelectorAll(".theory-table-block").length;
+    const codeCount = editor.querySelectorAll(".theory-code-block").length;
+    const calloutCount = editor.querySelectorAll(".theory-callout-block").length;
+    const imageCount = editor.querySelectorAll("img").length;
+    if (!text && !tableCount && !codeCount && !calloutCount && !imageCount) {
         counterEl.textContent = "";
         return;
     }
 
-    const words = text.split(/\s+/).filter(Boolean).length;
+    const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
     const chars = text.length;
-    counterEl.textContent = `${words} ${wt('te.k137', 'слов')}, ${chars} ${wt('te.k138', 'симв.')}`;
+    const parts = [];
+    if (words > 0 || chars > 0) parts.push(`${words} ${wt('te.k137', 'слов')}, ${chars} ${wt('te.k138', 'симв.')}`);
+    if (tableCount > 0) parts.push(`${tableCount} ${wt('te.import_stat_tables', 'табл.')}`);
+    if (calloutCount > 0) parts.push(`${calloutCount} ${wt('te.import_stat_callouts_short', 'врез.')}`);
+    if (codeCount > 0) parts.push(`${codeCount} ${wt('te.import_stat_code_short', 'код')}`);
+    if (imageCount > 0) parts.push(`${imageCount} ${wt('te.import_stat_photos_short', 'фото')}`);
+    counterEl.textContent = parts.join(" · ");
 }
 
 function updateTheoryToolbarActiveStates() {
@@ -5081,10 +5131,26 @@ function updateTheoryToolbarActiveStates() {
     checkCommand("theory-bold", "bold");
     checkCommand("theory-italic", "italic");
     checkCommand("theory-underline", "underline");
-    checkCommand("theory-align-left", "justifyLeft");
-    checkCommand("theory-align-center", "justifyCenter");
-    checkCommand("theory-align-right", "justifyRight");
-    checkCommand("theory-align-justify", "justifyFull");
+    const activeSel = window.getSelection();
+    const selEl = activeSel && activeSel.rangeCount > 0
+        ? (activeSel.getRangeAt(0).startContainer.nodeType === 1
+            ? activeSel.getRangeAt(0).startContainer
+            : activeSel.getRangeAt(0).startContainer.parentElement)
+        : null;
+    const inTableCell = Boolean(selEl && selEl.closest && selEl.closest(".theory-table-cell-editor"));
+    if (inTableCell) {
+        ["theory-align-left", "theory-align-center", "theory-align-right", "theory-align-justify"].forEach((id) => {
+            const btn = document.getElementById(id);
+            if (!btn) return;
+            btn.setAttribute("aria-pressed", "false");
+            btn.classList.remove("active");
+        });
+    } else {
+        checkCommand("theory-align-left", "justifyLeft");
+        checkCommand("theory-align-center", "justifyCenter");
+        checkCommand("theory-align-right", "justifyRight");
+        checkCommand("theory-align-justify", "justifyFull");
+    }
 
     const checkListCommand = (btnId, listTag) => {
         const btn = document.getElementById(btnId);
@@ -5138,8 +5204,110 @@ function updateTheoryToolbarActiveStates() {
 
     checkHeadingCommand("theory-h1", "h1");
     checkHeadingCommand("theory-h2", "h2");
+    checkCommand("theory-strike", "strikeThrough");
+    const headingSelect = document.getElementById("theory-heading-select");
+    if (headingSelect && document.activeElement !== headingSelect) {
+        const mapped = ["h1", "h2", "h3", "h4"].includes(blockFormat) ? blockFormat : "p";
+        headingSelect.value = mapped;
+    }
 
     updateTheoryUndoButtons();
+}
+
+function openTheoryImportFlow(initialFile = null) {
+    if (!window.TheoryDeltaEngine || typeof window.TheoryDeltaEngine.openImportModal !== "function") {
+        return;
+    }
+    const activeId = String(theoryEditorState.activeTheoryId || "").trim();
+    const usage = Number(theoryEditorState.activeItem?.usage_topics || 0) + Number(theoryEditorState.activeItem?.usage_complexes || 0);
+    const hasExistingContent = (() => {
+        const stats = extractCurrentTheoryEditorStats();
+        return Boolean(stats.words > 0 || stats.images > 0);
+    })();
+    const allowModes = activeId ? ["new", "append", "replace"] : ["new", "replace"];
+    const defaultMode = activeId ? (hasExistingContent ? "new" : "replace") : "new";
+
+    window.TheoryDeltaEngine.openImportModal({
+        initialFile,
+        allowModes,
+        defaultMode,
+        targetTheoryId: activeId,
+        expectedVersion: theoryEditorState.version || null,
+        isLinkedWarning: Boolean(activeId && usage > 0),
+        parseOnly: !activeId && defaultMode === "replace",
+        onImported: async (data, meta) => {
+            try {
+                if (data.mode === "new" && data.item?.id) {
+                    await loadTheoryCatalog({ keepSelection: false });
+                    await loadTheoryById(data.item.id);
+                    theoryEditorToast(wt("te.import_success_new", "Теория импортирована и сохранена."), "success", 3200);
+                } else if ((data.mode === "replace" || data.mode === "append") && data.item?.id) {
+                    theoryEditorState.activeTheoryId = data.item.id;
+                    theoryEditorState.activeItem = data.item;
+                    theoryEditorState.version = data.item.version || null;
+                    theoryEditorState.dirty = false;
+                    clearTheoryDraft(data.item.id);
+                    setTheoryEditorContent(data.item.title || "", data.item.delta || EMPTY_THEORY_DELTA);
+                    renderTheoryContextHeader();
+                    updateTheoryEditorActions();
+                    await loadTheoryCatalog({ keepSelection: true });
+                    theoryEditorToast(wt("te.import_success_updated", "Содержимое теории обновлено из файла."), "success", 3200);
+                } else if (data.delta) {
+                    pushTheoryUndoState(true);
+                    setTheoryEditorContent(data.title || document.getElementById("theory-title")?.value || "", data.delta);
+                    pushTheoryUndoState(true);
+                    markTheoryDirty();
+                    updateTheoryStatsCounter();
+                    updateTheoryToolbarActiveStates();
+                }
+            } catch (err) {
+                console.warn("[Theory Editor] Import completion error", err);
+            }
+        },
+    });
+}
+
+function applyTheoryInlineFormat(tagOrCmd, value = null) {
+    const editor = document.getElementById("theory-editor");
+    if (!editor) return;
+    pushTheoryUndoState(true);
+    if (tagOrCmd === "strike") {
+        document.execCommand("strikeThrough", false, null);
+    } else if (tagOrCmd === "inline-code") {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount) {
+            const range = sel.getRangeAt(0);
+            const curCode = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest("code.theory-inline-code, code");
+            if (curCode && !curCode.closest(".theory-code-block") && editor.contains(curCode)) {
+                const txt = document.createTextNode(curCode.textContent || "");
+                curCode.replaceWith(txt);
+            } else {
+                const selectedText = range.toString();
+                if (selectedText) {
+                    document.execCommand("insertHTML", false, `<code class="theory-inline-code">${escapeTheoryHtml(selectedText)}</code>`);
+                } else {
+                    const codeEl = document.createElement("code");
+                    codeEl.className = "theory-inline-code";
+                    codeEl.textContent = "code";
+                    range.insertNode(codeEl);
+                    const nr = document.createRange();
+                    nr.selectNodeContents(codeEl);
+                    sel.removeAllRanges();
+                    sel.addRange(nr);
+                }
+            }
+        }
+    } else if (tagOrCmd === "highlight") {
+        try {
+            document.execCommand("hiliteColor", false, value || "var(--color-warning-light)");
+        } catch (_e) {
+            document.execCommand("backColor", false, value || "#fef08a");
+        }
+    }
+    pushTheoryUndoState(true);
+    markTheoryDirty();
+    updateTheoryStatsCounter();
+    updateTheoryToolbarActiveStates();
 }
 
 function bindTheoryToolbar() {
@@ -5174,6 +5342,103 @@ function bindTheoryToolbar() {
         pushTheoryUndoState(true);
         markTheoryDirty();
         updateTheoryToolbarActiveStates();
+    });
+    document.getElementById("theory-strike")?.addEventListener("click", () => {
+        applyTheoryInlineFormat("strike");
+    });
+    document.getElementById("theory-inline-code")?.addEventListener("click", () => {
+        applyTheoryInlineFormat("inline-code");
+    });
+    document.getElementById("theory-highlight-btn")?.addEventListener("click", () => {
+        applyTheoryInlineFormat("highlight", "var(--color-warning-light)");
+    });
+    document.getElementById("theory-link-btn")?.addEventListener("click", (e) => {
+        const engine = window.TheoryDeltaEngine;
+        if (!engine) return;
+        saveTheorySelection();
+        engine.openLinkPopover(e.currentTarget, lastTheoryEditorRange, (url) => {
+            restoreTheorySelection();
+            pushTheoryUndoState(true);
+            if (!url) {
+                document.execCommand("unlink", false, null);
+            } else {
+                const sel = window.getSelection();
+                if (sel && sel.isCollapsed) {
+                    document.execCommand("insertHTML", false, `<a href="${escapeTheoryHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeTheoryHtml(url)}</a>`);
+                } else {
+                    document.execCommand("createLink", false, url);
+                }
+            }
+            pushTheoryUndoState(true);
+            markTheoryDirty();
+            updateTheoryStatsCounter();
+        });
+    });
+    document.getElementById("theory-heading-select")?.addEventListener("change", (e) => {
+        const val = String(e.target.value || "p");
+        const editor = document.getElementById("theory-editor");
+        if (!editor) return;
+        restoreTheorySelection();
+        editor.focus();
+        pushTheoryUndoState(true);
+        document.execCommand("formatBlock", false, `<${val}>`);
+        pushTheoryUndoState(true);
+        markTheoryDirty();
+        updateTheoryToolbarActiveStates();
+    });
+    document.getElementById("theory-checklist")?.addEventListener("click", () => {
+        const engine = window.TheoryDeltaEngine;
+        const editor = document.getElementById("theory-editor");
+        if (engine && editor) {
+            engine.toggleChecklistAtSelection(editor, {
+                beforeMutate: () => pushTheoryUndoState(true),
+                afterMutate: () => { pushTheoryUndoState(true); markTheoryDirty(); updateTheoryStatsCounter(); },
+            });
+        }
+    });
+    document.getElementById("theory-table-btn")?.addEventListener("click", (e) => {
+        const engine = window.TheoryDeltaEngine;
+        const editor = document.getElementById("theory-editor");
+        if (!engine || !editor) return;
+        saveTheorySelection();
+        engine.openTableGridPopover(e.currentTarget, ({ cols, rows, hasHeader }) => {
+            restoreTheorySelection();
+            const tblEl = engine.createTableElement(cols, rows, hasHeader, { enableBlockBindChip: false });
+            engine.insertAtomicBlockAtSelection(editor, tblEl, {
+                beforeMutate: () => pushTheoryUndoState(true),
+                afterMutate: () => { pushTheoryUndoState(true); markTheoryDirty(); updateTheoryStatsCounter(); },
+            });
+        });
+    });
+    document.getElementById("theory-code-block-btn")?.addEventListener("click", () => {
+        const engine = window.TheoryDeltaEngine;
+        const editor = document.getElementById("theory-editor");
+        if (!engine || !editor) return;
+        const blkEl = engine.createAtomicElement(engine.renderCodeBlockHtml({ language: "", code: "" }, { mode: "editor" }));
+        engine.insertAtomicBlockAtSelection(editor, blkEl, {
+            beforeMutate: () => pushTheoryUndoState(true),
+            afterMutate: () => { pushTheoryUndoState(true); markTheoryDirty(); updateTheoryStatsCounter(); },
+        });
+    });
+    document.getElementById("theory-callout-btn")?.addEventListener("click", () => {
+        const engine = window.TheoryDeltaEngine;
+        const editor = document.getElementById("theory-editor");
+        if (!engine || !editor) return;
+        const blkEl = engine.createAtomicElement(engine.renderCalloutHtml({ kind: "note", title: "", body: [] }, { mode: "editor" }));
+        engine.insertAtomicBlockAtSelection(editor, blkEl, {
+            beforeMutate: () => pushTheoryUndoState(true),
+            afterMutate: () => { pushTheoryUndoState(true); markTheoryDirty(); updateTheoryStatsCounter(); },
+        });
+    });
+    document.getElementById("theory-divider-btn")?.addEventListener("click", () => {
+        const engine = window.TheoryDeltaEngine;
+        const editor = document.getElementById("theory-editor");
+        if (!engine || !editor) return;
+        const blkEl = engine.createAtomicElement(engine.renderDividerHtml({ mode: "editor" }));
+        engine.insertAtomicBlockAtSelection(editor, blkEl, {
+            beforeMutate: () => pushTheoryUndoState(true),
+            afterMutate: () => { pushTheoryUndoState(true); markTheoryDirty(); updateTheoryStatsCounter(); },
+        });
     });
     document.getElementById("theory-h1")?.addEventListener("click", () => {
         toggleTheoryHeading(1);
@@ -5250,13 +5515,40 @@ function bindTheoryEditorEvents() {
         handleTheoryEditorKeydown(event);
     });
 
+    const editor = document.getElementById("theory-editor");
+    if (editor && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.attachRichEditorController === "function") {
+        window.TheoryDeltaEngine.attachRichEditorController(editor, {
+            tableControlsBar: document.getElementById("theory-table-controls"),
+            toolbarRoot: document.getElementById("theory-toolbar"),
+            enableBlockBindChip: false,
+            beforeMutate: () => pushTheoryUndoState(true),
+            afterMutate: () => {
+                pushTheoryUndoState(true);
+                markTheoryDirty();
+                updateTheoryStatsCounter();
+                updateTheoryToolbarActiveStates();
+            },
+            onFileDrop: (file) => openTheoryImportFlow(file),
+        });
+    }
+
+    document.getElementById("theory-import-btn")?.addEventListener("click", () => {
+        openTheoryImportFlow(null);
+    });
+
     document.getElementById("theory-editor")?.addEventListener("paste", (e) => {
+        if (e.defaultPrevented) return;
         const html = e.clipboardData?.getData("text/html");
-        if (html) {
+        const inCode = e.target instanceof Element && e.target.closest(".theory-code-block__pre");
+        if (html && !inCode) {
             e.preventDefault();
             pushTheoryUndoState(true);
             const cleanHtml = cleanTheoryWordHtml(html);
             document.execCommand("insertHTML", false, cleanHtml);
+            if (window.TheoryDeltaEngine) {
+                window.TheoryDeltaEngine.ensureDocumentEdges(editor);
+                window.TheoryDeltaEngine.tagEditorLines(editor);
+            }
             pushTheoryUndoState(true);
             markTheoryDirty();
             updateTheoryStatsCounter();
@@ -5264,7 +5556,6 @@ function bindTheoryEditorEvents() {
         }
     });
 
-    const editor = document.getElementById("theory-editor");
     if (editor) {
         ["keyup", "mouseup", "touchend", "focus"].forEach(evt => {
             editor.addEventListener(evt, () => {

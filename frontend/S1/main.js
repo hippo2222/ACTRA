@@ -266,6 +266,14 @@
 
     function renderTheoryDeltaHtml(delta, theoryId = "") {
         if (!delta) return `<p style="margin:0;color:var(--color-text-secondary);">${wt('s1.theory_empty_content', 'Контент теории пока недоступен.')}</p>`;
+        if (typeof window !== 'undefined' && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.renderDeltaToHtml === 'function') {
+            return window.TheoryDeltaEngine.renderDeltaToHtml(delta, {
+                mode: 'viewer',
+                theoryId,
+                includeLineMeta: true,
+                emptyText: wt('s1.theory_empty_content', 'Контент теории пока недоступен.'),
+            });
+        }
         const lines = deltaToTheoryLines(delta);
         const blocks = [];
         let activeListType = null;
@@ -375,7 +383,7 @@
 
         const dialog = document.createElement("dialog");
         dialog.id = "complex-theory-viewer-dialog";
-        dialog.className = "fixed inset-0 z-[1300] m-auto flex h-full max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border-strong bg-surface-1 shadow-2xl backdrop:bg-scrim-weak dark:backdrop:bg-scrim backdrop:backdrop-blur-sm p-0";
+        dialog.className = "theory-reader-dialog";
 
         const headerTitle = isComposite ? (complexName || wt('s1.theory_label', 'Теория')) : (loadedTheories[0]?.title || wt('s1.theory_label', 'Теория'));
 
@@ -390,7 +398,7 @@
                             <h4 class="text-sm font-bold text-text-main">${escapeHtml(th.title || `${wt('s1.tab_prefix', 'Теория')} ${idx + 1}`)}</h4>
                         </div>
                     ` : ''}
-                    <div class="theory-rendered-view mx-auto w-full max-w-4xl leading-relaxed text-text-main text-[0.95rem] space-y-3">
+                    <div class="theory-rendered-view w-full leading-relaxed text-text-main text-[0.95rem] space-y-3">
                         ${deltaHtml}
                     </div>
                 </div>
@@ -400,7 +408,7 @@
         dialog.innerHTML = `
             <style>
                 .theory-view-line {
-                    transition: opacity 300ms ease-in-out, filter 300ms ease-in-out, border-color 300ms ease-in-out;
+                    transition: opacity 220ms ease-in-out, filter 220ms ease-in-out, border-color 220ms ease-in-out;
                 }
                 @media (prefers-reduced-motion: reduce) {
                     .theory-view-line {
@@ -408,15 +416,15 @@
                     }
                 }
             </style>
-            <div class="flex items-center justify-between gap-4 border-b border-border-strong bg-surface-2 px-6 py-4 flex-shrink-0">
-                <div class="min-w-0 space-y-1">
+            <div class="flex items-center justify-between gap-4 border-b border-border-subtle bg-surface-2 px-6 py-3.5 flex-shrink-0">
+                <div class="min-w-0 space-y-0.5">
                     <div class="flex items-center gap-2">
-                        <span class="material-symbols-outlined text-[20px] text-primary">menu_book</span>
-                        <h3 class="text-lg font-bold text-text-main truncate">${escapeHtml(headerTitle)}</h3>
+                        <span class="material-symbols-outlined text-[20px] text-primary flex-shrink-0">menu_book</span>
+                        <h3 class="text-lg font-extrabold text-text-main truncate tracking-tight">${escapeHtml(headerTitle)}</h3>
                     </div>
                     ${complexName && isComposite ? `<p class="text-xs font-medium text-text-secondary truncate">${escapeHtml(complexName)}</p>` : ''}
                 </div>
-                <div class="flex items-center gap-3 flex-shrink-0">
+                <div class="flex items-center gap-2.5 flex-shrink-0">
                     <div class="inline-flex items-center rounded-xl bg-surface-1 p-1 border border-border-strong text-xs font-semibold" role="group" aria-label="${escapeHtml(wt('s1.focus_mode_label', 'Режим просмотра'))}" data-i18n-aria="s1.focus_mode_label">
                         <button type="button" data-focus-mode="all" data-i18n="s1.mode_all" class="px-2.5 py-1 rounded-lg transition-all ${activeFocusMode === 'all' ? 'bg-primary text-primary-fg shadow-sm' : 'text-text-secondary hover:text-text-main'}">
                             ${escapeHtml(wt('s1.mode_all', 'Вся теория'))}
@@ -425,23 +433,36 @@
                             ${escapeHtml(wt('s1.mode_dim', 'Подсветка'))}
                         </button>
                         <button type="button" data-focus-mode="isolate" data-i18n="s1.mode_isolate" ${!hasBlocksForTask ? `disabled title="${escapeHtml(wt('s1.mode_no_linked_blocks', 'Для этого задания нет связанных блоков'))}" data-i18n-title="s1.mode_no_linked_blocks"` : ''} class="px-2.5 py-1 rounded-lg transition-all ${activeFocusMode === 'isolate' ? 'bg-primary text-primary-fg shadow-sm' : 'text-text-secondary hover:text-text-main'} ${!hasBlocksForTask ? 'opacity-40 cursor-not-allowed' : ''}">
-                            ${escapeHtml(wt('s1.mode_isolate', 'Только выжимка'))}
+                            ${escapeHtml(wt('s1.mode_isolate', 'По заданию'))}
                         </button>
                     </div>
-                    <button type="button" data-action="close" class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-3 hover:text-text-main transition-colors flex-shrink-0" aria-label="${escapeHtml(wt('s1.close_btn', 'Закрыть'))}" data-i18n-aria="s1.close_btn">
-                        <span class="material-symbols-outlined">close</span>
+                    <button type="button" data-action="close" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-3 hover:text-text-main transition-colors flex-shrink-0" aria-label="${escapeHtml(wt('s1.close_btn', 'Закрыть'))}" data-i18n-aria="s1.close_btn">
+                        <span class="material-symbols-outlined text-[20px]">close</span>
                     </button>
                 </div>
             </div>
-            <div class="flex-1 overflow-y-auto p-6 space-y-6">
-                ${compositeContentHtml}
-            </div>
-            <div class="flex items-center justify-end border-t border-border-strong bg-surface-1 px-6 py-3 flex-shrink-0">
-                <button type="button" data-action="close" class="inline-flex items-center justify-center rounded-lg border-2 border-border-strong bg-surface-2 hover:bg-surface-3 px-4 py-2 text-xs font-semibold text-text-main transition-all s1-btn">
-                    <span data-i18n="s1.close_btn">${escapeHtml(wt('s1.close_btn', 'Закрыть'))}</span>
-                </button>
+            <div data-focus-hint class="hidden items-center gap-1.5 border-b border-border-subtle bg-surface-1 px-6 py-2 text-xs text-text-secondary flex-shrink-0"></div>
+            <div class="theory-scroll-wrap flex-1 min-h-0" data-reader-scroll-wrap>
+                <div class="theory-modal-scroll flex-1 px-6 py-5 space-y-6">
+                    ${compositeContentHtml}
+                </div>
+                <span class="theory-scroll-hint-pill" aria-hidden="true"><span class="material-symbols-outlined text-[13px]">keyboard_arrow_down</span><span>${escapeHtml(wt('te.scroll_more', 'Scroll for more'))}</span></span>
             </div>
         `;
+
+        const scrollBody = dialog.querySelector('.theory-modal-scroll');
+        const scrollWrap = dialog.querySelector('[data-reader-scroll-wrap]');
+        const focusHintEl = dialog.querySelector('[data-focus-hint]');
+        const syncScrollHint = () => {
+            if (!scrollBody || !scrollWrap) return;
+            scrollWrap.classList.toggle('has-scroll-below', scrollBody.scrollHeight - scrollBody.scrollTop - scrollBody.clientHeight > 6);
+        };
+        if (scrollBody) {
+            scrollBody.querySelectorAll('img').forEach((img) => {
+                if (!img.complete) img.addEventListener('load', syncScrollHint, { once: true });
+            });
+            scrollBody.addEventListener('scroll', syncScrollHint, { passive: true });
+        }
 
         const applyFocusMode = (mode) => {
             activeFocusMode = mode;
@@ -454,28 +475,48 @@
                 }
             });
 
-            const allLines = dialog.querySelectorAll('.theory-view-line');
+            const allLines = Array.from(dialog.querySelectorAll('.theory-view-line'));
+            const matchedSet = new Set();
+            const contextHeadingSet = new Set();
+            let matchedCount = 0;
+
             allLines.forEach((lineEl) => {
                 const thId = lineEl.getAttribute('data-theory-id') || '';
                 const lineIdx = parseInt(lineEl.getAttribute('data-line-idx'), 10);
 
-                const isMatch = boundBlockIds.length > 0 && theoryBlockRanges.some((r) => {
+                const firstMatchingRange = boundBlockIds.length > 0 ? theoryBlockRanges.find((r) => {
                     if (!r || typeof r !== 'object') return false;
                     if (!boundBlockIds.includes(r.block_id)) return false;
                     if (r.theory_id && thId && r.theory_id !== thId) return false;
                     return lineIdx >= (r.line_start || 0) && lineIdx <= (r.line_end || 0);
-                });
+                }) : null;
 
-                if (isMatch) {
-                    const firstMatchingRange = theoryBlockRanges.find((r) =>
-                        boundBlockIds.includes(r.block_id) &&
-                        (!r.theory_id || !thId || r.theory_id === thId) &&
-                        lineIdx >= (r.line_start || 0) && lineIdx <= (r.line_end || 0)
-                    );
-                    const blockDef = theoryBlocks[firstMatchingRange?.block_id] || {};
+                if (firstMatchingRange) {
+                    matchedSet.add(lineEl);
+                    matchedCount += 1;
+                    // In isolate mode, keep nearest preceding section heading (h1-h4) visible for context
+                    const tag = (lineEl.tagName || '').toLowerCase();
+                    if (!/^h[1-4]$/.test(tag)) {
+                        let prev = lineEl.previousElementSibling;
+                        while (prev) {
+                            if (/^h[1-4]$/i.test(prev.tagName) && prev.classList.contains('theory-view-line') && prev.getAttribute('data-theory-id') === thId) {
+                                contextHeadingSet.add(prev);
+                                break;
+                            }
+                            prev = prev.previousElementSibling;
+                        }
+                    }
+                    const blockDef = theoryBlocks[firstMatchingRange.block_id] || {};
                     const borderColor = blockDef.color_border || blockDef.color || 'var(--color-primary)';
-                    lineEl.style.borderLeft = `3px solid ${borderColor}`;
-                    lineEl.style.paddingLeft = '10px';
+                    const isAtomic = lineEl.classList.contains('theory-atomic-block');
+                    lineEl.style.setProperty('--theory-hl-color', borderColor);
+                    if (isAtomic) {
+                        lineEl.style.borderLeft = '';
+                        lineEl.style.paddingLeft = '';
+                    } else {
+                        lineEl.style.borderLeft = `3px solid ${borderColor}`;
+                        lineEl.style.paddingLeft = '10px';
+                    }
                     lineEl.style.opacity = '1';
                     lineEl.style.filter = 'none';
                     lineEl.style.display = '';
@@ -483,17 +524,63 @@
                 } else {
                     lineEl.style.borderLeft = '';
                     lineEl.style.paddingLeft = '';
+                    lineEl.style.removeProperty('--theory-hl-color');
                     lineEl.removeAttribute('data-highlighted');
-                    if (mode === 'all') {
-                        lineEl.style.opacity = '1';
+                }
+            });
+
+            allLines.forEach((lineEl) => {
+                if (matchedSet.has(lineEl)) return;
+                if (mode === 'all') {
+                    lineEl.style.opacity = '1';
+                    lineEl.style.filter = 'none';
+                    lineEl.style.display = '';
+                } else if (mode === 'dim') {
+                    lineEl.style.opacity = contextHeadingSet.has(lineEl) ? '0.78' : '0.45';
+                    lineEl.style.filter = contextHeadingSet.has(lineEl) ? 'none' : 'grayscale(0.25)';
+                    lineEl.style.display = '';
+                } else if (mode === 'isolate') {
+                    if (contextHeadingSet.has(lineEl)) {
+                        lineEl.style.opacity = '0.88';
                         lineEl.style.filter = 'none';
                         lineEl.style.display = '';
-                    } else if (mode === 'dim') {
-                        lineEl.style.opacity = '0.25';
-                        lineEl.style.filter = 'grayscale(0.6)';
-                        lineEl.style.display = '';
-                    } else if (mode === 'isolate') {
+                    } else {
                         lineEl.style.display = 'none';
+                    }
+                }
+            });
+
+            if (focusHintEl) {
+                if (hasBlocksForTask && (mode === 'dim' || mode === 'isolate')) {
+                    const tpl = mode === 'isolate'
+                        ? wt('s1.focus_hint_isolate', 'Показаны фрагменты к текущему заданию: {count}')
+                        : wt('s1.focus_hint_dim', 'Выделены фрагменты к текущему заданию: {count}');
+                    focusHintEl.innerHTML = `<span class="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">filter_center_focus</span><span>${escapeHtml(tpl.replace('{count}', String(matchedCount)))}</span>`;
+                    focusHintEl.classList.remove('hidden');
+                    focusHintEl.classList.add('flex');
+                } else {
+                    focusHintEl.classList.add('hidden');
+                    focusHintEl.classList.remove('flex');
+                }
+            }
+
+            // Hide empty list containers when all items are filtered out in isolate mode
+            dialog.querySelectorAll('.theory-rendered-view ul, .theory-rendered-view ol').forEach((listEl) => {
+                if (mode === 'isolate') {
+                    const hasVisibleItem = Array.from(listEl.children).some((li) => li.style.display !== 'none');
+                    listEl.style.display = hasVisibleItem ? '' : 'none';
+                } else {
+                    listEl.style.display = '';
+                }
+            });
+
+            requestAnimationFrame(() => {
+                syncScrollHint();
+                if (mode === 'dim') {
+                    const firstHl = dialog.querySelector('[data-highlighted="true"]');
+                    if (firstHl && typeof firstHl.scrollIntoView === 'function') {
+                        const prefersReduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                        firstHl.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'center' });
                     }
                 }
             });
@@ -512,7 +599,7 @@
         });
 
         const close = () => {
-            dialog.close();
+            try { dialog.close(); } catch (e) {}
             dialog.remove();
         };
 
@@ -526,11 +613,15 @@
         });
 
         document.body.appendChild(dialog);
+        if (typeof window !== 'undefined' && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.bindCopyCodeButtons === 'function') {
+            window.TheoryDeltaEngine.bindCopyCodeButtons(dialog);
+        }
         if (typeof window !== 'undefined' && window.i18n && typeof window.i18n.updateDOM === 'function') {
             window.i18n.updateDOM();
         }
         applyFocusMode(activeFocusMode);
         dialog.showModal();
+        requestAnimationFrame(syncScrollHint);
     }
 
     function syncTheoryButtonState(task) {

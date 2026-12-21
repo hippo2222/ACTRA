@@ -1009,6 +1009,12 @@ function wt(key, fallback) {
           }
 
           function renderTheoryDeltaHtml(delta) {
+            if (typeof window !== "undefined" && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.renderDeltaToHtml === "function") {
+              return window.TheoryDeltaEngine.renderDeltaToHtml(delta, {
+                mode: "viewer",
+                emptyText: wt('complexes.theory_empty_content', 'Контент теории пока недоступен.'),
+              });
+            }
             const lines = deltaToTheoryLines(delta);
             const blocks = [];
             let activeListType = null;
@@ -1117,7 +1123,7 @@ function wt(key, fallback) {
 
             const dialog = document.createElement("dialog");
             dialog.id = "complex-theory-viewer-dialog";
-            dialog.className = "fixed inset-0 z-[1300] m-auto flex h-full max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-[24px] border border-border-subtle bg-surface-1 shadow-2xl backdrop:bg-scrim backdrop:backdrop-blur-sm p-0";
+            dialog.className = "theory-reader-dialog";
 
             const renderContent = () => {
               const currentTheory = loadedTheories[activeIndex] || loadedTheories[0];
@@ -1127,7 +1133,7 @@ function wt(key, fallback) {
 
               const tabsHtml = isComposite
                 ? `
-                  <div class="flex items-center gap-2 border-b border-border-subtle bg-bg-secondary px-6 py-2.5 overflow-x-auto">
+                  <div class="flex items-center gap-2 border-b border-border-subtle bg-bg-secondary px-5 py-2 overflow-x-auto flex-shrink-0">
                     <span class="text-xs font-bold uppercase tracking-wider text-text-muted mr-1">${wt('complexes.theories_tabs_label', 'Разделы:')}</span>
                     ${loadedTheories.map((th, idx) => `
                       <button type="button" data-tab-idx="${idx}" class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${idx === activeIndex ? 'bg-primary text-white shadow-sm' : 'bg-surface-1 text-text-secondary hover:bg-bg-tertiary hover:text-text-main border border-border-subtle'}">
@@ -1140,31 +1146,42 @@ function wt(key, fallback) {
                 : '';
 
               dialog.innerHTML = `
-                <div class="flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-secondary px-6 py-4 flex-shrink-0">
-                  <div class="min-w-0 space-y-1">
+                <div class="flex items-start justify-between gap-4 border-b border-border-subtle bg-surface-2 px-6 py-3.5 flex-shrink-0">
+                  <div class="min-w-0 space-y-0.5">
                     <div class="flex items-center gap-2">
-                      <span class="material-symbols-outlined text-[18px] text-primary">menu_book</span>
-                      <h3 class="text-lg font-bold text-text-main truncate">${escapeHtml(theoryTitle)}</h3>
+                      <span class="material-symbols-outlined text-[20px] text-primary flex-shrink-0">menu_book</span>
+                      <h3 class="text-lg font-extrabold text-text-main truncate tracking-tight">${escapeHtml(theoryTitle)}</h3>
                     </div>
                     <div class="flex items-center gap-2 text-xs text-text-secondary flex-wrap">
                       ${complexName ? `<span class="inline-flex items-center gap-1 font-medium"><span class="material-symbols-outlined text-[14px]">folder</span>${escapeHtml(complexName)}</span><span>•</span>` : ''}
                       <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">schedule</span>${wt('complexes.updated_at_label', 'Обновлено:')} ${escapeHtml(updatedAt)}</span>
                     </div>
                   </div>
-                  <button type="button" data-action="close" class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-text-muted hover:bg-bg-tertiary hover:text-text-main transition-colors flex-shrink-0" aria-label="${wt('complexes.close_btn', 'Закрыть')}">
-                    <span class="material-symbols-outlined">close</span>
+                  <button type="button" data-action="close" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-3 hover:text-text-main transition-colors flex-shrink-0" aria-label="${wt('complexes.close_btn', 'Закрыть')}">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
                   </button>
                 </div>
                 ${tabsHtml}
-                <div class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-4">
-                  <div class="theory-rendered-view mx-auto w-full max-w-5xl leading-relaxed text-text-main text-[0.95rem]">${deltaHtml}</div>
-                </div>
-                <div class="flex items-center justify-end border-t border-border-subtle bg-surface-1 px-6 py-3 flex-shrink-0">
-                  <button type="button" data-action="close" class="btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg">
-                    <span>${wt('complexes.close_btn', 'Закрыть')}</span>
-                  </button>
+                <div class="theory-scroll-wrap flex-1 min-h-0" data-reader-scroll-wrap>
+                  <div class="theory-modal-scroll flex-1 px-6 py-5 space-y-4">
+                    <div class="theory-rendered-view w-full leading-relaxed text-text-main text-[0.95rem]">${deltaHtml}</div>
+                  </div>
+                  <span class="theory-scroll-hint-pill" aria-hidden="true"><span class="material-symbols-outlined text-[13px]">keyboard_arrow_down</span><span>${escapeHtml(wt('te.scroll_more', 'Scroll for more'))}</span></span>
                 </div>
               `;
+
+              const scrollBody = dialog.querySelector(".theory-modal-scroll");
+              const scrollWrap = dialog.querySelector("[data-reader-scroll-wrap]");
+              if (scrollBody && scrollWrap) {
+                const syncScrollHint = () => {
+                  scrollWrap.classList.toggle("has-scroll-below", scrollBody.scrollHeight - scrollBody.scrollTop - scrollBody.clientHeight > 6);
+                };
+                scrollBody.querySelectorAll("img").forEach((img) => {
+                  if (!img.complete) img.addEventListener("load", syncScrollHint, { once: true });
+                });
+                scrollBody.addEventListener("scroll", syncScrollHint, { passive: true });
+                requestAnimationFrame(syncScrollHint);
+              }
 
               dialog.querySelectorAll('[data-action="close"]').forEach((btn) => {
                 btn.addEventListener("click", () => close());
@@ -1194,6 +1211,9 @@ function wt(key, fallback) {
             });
 
             document.body.appendChild(dialog);
+            if (typeof window !== "undefined" && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.bindCopyCodeButtons === "function") {
+              window.TheoryDeltaEngine.bindCopyCodeButtons(dialog);
+            }
             renderContent();
             dialog.showModal();
           }

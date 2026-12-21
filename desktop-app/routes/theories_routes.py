@@ -13,11 +13,17 @@ Endpoints:
 - POST   /api/theories/<id>/restore/<snapshot_timestamp>        - Restore snapshot
 """
 
+import io
 import logging
 from typing import Any, Dict, List, Optional
 
 from flask import Blueprint, jsonify, request
+from werkzeug.datastructures import FileStorage
 
+from services.theory_file_import_service import (  # type: ignore
+    TheoryFileImportService,
+    TheoryImportError,
+)
 from services.theory_service import (  # type: ignore
     TheoryConflictError,
     TheoryNotFoundError,
@@ -775,3 +781,358 @@ def restore_theory(theory_id: str, snapshot_timestamp: str) -> Any:
             exc,
         )
         return jsonify({"ok": False, "error": "theory_restore_failed"}), 500
+
+
+def _parse_bool_flag(raw_value: Any, default: bool = True) -> bool:
+    if raw_value is None:
+        return default
+    text = str(raw_value).strip().lower()
+    if text in {"0", "false", "no", "off"}:
+        return False
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    return default
+
+
+def _store_imported_image(
+    ctx: Any,
+    theory_id: str,
+    filename: str,
+    content_bytes: bytes,
+    content_type: str,
+) -> Optional[str]:
+    fs = FileStorage(
+        stream=io.BytesIO(content_bytes),
+        filename=filename,
+        content_type=content_type,
+    )
+    result = ctx.theory_service.add_image(theory_id, fs)
+    rel_path = str(result.get("path") or "").strip()
+    if not rel_path:
+        return None
+    asset_service = getattr(ctx, "asset_service", None)
+    if asset_service is not None:
+        abs_path = (ctx.data_dir / rel_path).resolve()
+        try:
+            asset = asset_service.register_existing_file(
+                abs_path,
+                owner_user_id=getattr(ctx, "user_id", None),
+                visibility_scope="private_workspace",
+                asset_kind="theory_image",
+                metadata={"theory_id": theory_id, "source": "theory_file_import"},
+            )
+            asset_url = str(asset.get("asset_url") or "").strip()
+            if asset_url:
+                return asset_url
+        except Exception as exc:
+            if is_hosted_web_runtime():
+                logger.exception(
+                    "[HTTP] Hosted asset registration failed for imported theory image %s",
+                    rel_path,
+                )
+                return None
+            logger.warning(
+                "[HTTP] Asset registration skipped for imported theory image %s: %s",
+                rel_path,
+                exc,
+            )
+    if is_hosted_web_runtime():
+        return None
+    return rel_path
+
+
+@theories_bp.route("/api/theories/import/preview", methods=["POST"])
+def preview_theory_import() -> Any:
+    ctx = get_ctx()
+    if ctx.user_id == "guest":
+        return jsonify({
+            "ok": False,
+            "error": "guest_cannot_edit",
+            "message_key": "the.import_err_guest",
+            "message_params": {},
+        }), 403
+
+    upload = request.files.get("file")
+    if upload is None or not str(upload.filename or "").strip():
+        return jsonify({
+            "ok": False,
+            "error": "file_required",
+            "message_key": "the.import_err_no_file",
+            "message_params": {},
+        }), 400
+
+    extract_title = _parse_bool_flag(request.form.get("extract_title"), default=True)
+    try:
+        raw_bytes = upload.read(TheoryFileImportService.MAX_UPLOAD_BYTES + 1)
+        importer = TheoryFileImportService(ctx.theory_service)
+        result = importer.parse_upload(
+            upload.filename or "",
+            raw_bytes,
+            extract_title=extract_title,
+        )
+        return jsonify({"ok": True, **result}), 200
+    except TheoryImportError as exc:
+        return jsonify(exc.to_payload()), exc.http_status
+    except TheoryValidationError as exc:
+        return jsonify({
+            "ok": False,
+            "error": "validation_error",
+            "message": str(exc),
+            "message_key": "the.import_err_validation",
+            "message_params": {"reason": str(exc)},
+        }), 400
+    except Exception as exc:
+        degraded_response = _maybe_hosted_shadow_write_error_response(exc)
+        if degraded_response is not None:
+            return degraded_response
+        logger.exception("[HTTP] Failed to preview theory import: %s", exc)
+        return jsonify({
+            "ok": False,
+            "error": "theory_import_preview_failed",
+            "message_key": "the.import_err_failed",
+            "message_params": {},
+        }), 500
+
+
+@theories_bp.route("/api/theories/import/commit", methods=["POST"])
+def commit_theory_import() -> Any:
+    ctx = get_ctx()
+    if ctx.user_id == "guest":
+        return jsonify({
+            "ok": False,
+            "error": "guest_cannot_edit",
+            "message_key": "the.import_err_guest",
+            "message_params": {},
+        }), 403
+
+    upload = request.files.get("file")
+    if upload is None or not str(upload.filename or "").strip():
+        return jsonify({
+            "ok": False,
+            "error": "file_required",
+            "message_key": "the.import_err_no_file",
+            "message_params": {},
+        }), 400
+
+    mode = str(request.form.get("mode") or "new").strip().lower()
+    if mode not in {"new", "replace", "append", "parse_only"}:
+        return jsonify({
+            "ok": False,
+            "error": "invalid_import_mode",
+            "message_key": "the.import_err_invalid_mode",
+            "message_params": {"mode": mode},
+        }), 400
+
+    extract_title = _parse_bool_flag(request.form.get("extract_title"), default=True)
+    custom_title = str(request.form.get("title") or "").strip()
+    target_theory_id = str(request.form.get("target_theory_id") or "").strip()
+    expected_version = request.form.get("expected_version")
+    if expected_version is not None:
+        expected_version = str(expected_version).strip() or None
+
+    raw_bytes = upload.read(TheoryFileImportService.MAX_UPLOAD_BYTES + 1)
+    filename = upload.filename or ""
+    importer = TheoryFileImportService(ctx.theory_service)
+
+    try:
+        # Validate and inspect file in memory before mutating storage
+        validated = importer.parse_upload(filename, raw_bytes, extract_title=extract_title)
+        resolved_title = (custom_title or validated.get("suggested_title") or "Imported theory").strip()
+
+        if mode == "parse_only":
+            if target_theory_id:
+                _assert_theory_not_archived(ctx, target_theory_id, action="edit")
+                if is_hosted_web_runtime():
+                    existing = ctx.theory_service.get_theory(target_theory_id, include_delta=False)
+                    existing_s = _serialize_theory_payload(existing, current_user_id=ctx.user_id)
+                    if not (existing_s.get("ownership") or {}).get("is_owned_by_current_user"):
+                        return jsonify({"ok": False, "error": "theory_not_found"}), 404
+                if validated.get("embedded_images"):
+                    validated = importer.parse_upload(
+                        filename,
+                        raw_bytes,
+                        extract_title=extract_title,
+                        store_image=lambda fname, data_bytes, ctype: _store_imported_image(
+                            ctx, target_theory_id, fname, data_bytes, ctype
+                        ),
+                    )
+            return jsonify({"ok": True, "mode": mode, "title": resolved_title, **validated}), 200
+
+        if mode == "new":
+            ctx.workspace_limits_service.assert_can_create_workspace_entity(ctx.user_id, "theory")
+            if not validated.get("embedded_images"):
+                item = ctx.theory_service.create_theory({
+                    "title": resolved_title,
+                    "delta": validated["delta"],
+                    "images": [],
+                    "created_by_user_id": ctx.user_id,
+                    "updated_by_user_id": ctx.user_id,
+                    "created_via": "file_import",
+                })
+                item = _serialize_theory_payload(item, current_user_id=ctx.user_id)
+                return jsonify({
+                    "ok": True,
+                    "mode": mode,
+                    "item": item,
+                    "stats": validated["stats"],
+                    "warnings": validated["warnings"],
+                }), 200
+
+            shell = ctx.theory_service.create_theory({
+                "title": resolved_title,
+                "delta": {"ops": [{"insert": "\n"}]},
+                "images": [],
+                "created_by_user_id": ctx.user_id,
+                "updated_by_user_id": ctx.user_id,
+                "created_via": "file_import",
+            })
+            created_id = str(shell.get("id") or "").strip()
+            try:
+                parsed_with_images = importer.parse_upload(
+                    filename,
+                    raw_bytes,
+                    extract_title=extract_title,
+                    store_image=lambda fname, data_bytes, ctype: _store_imported_image(
+                        ctx, created_id, fname, data_bytes, ctype
+                    ),
+                )
+                item = ctx.theory_service.update_theory(
+                    created_id,
+                    {
+                        "title": resolved_title,
+                        "delta": parsed_with_images["delta"],
+                        "images": parsed_with_images["images"],
+                        "updated_by_user_id": ctx.user_id,
+                    },
+                )
+                item = _serialize_theory_payload(item, current_user_id=ctx.user_id)
+                return jsonify({
+                    "ok": True,
+                    "mode": mode,
+                    "item": item,
+                    "stats": parsed_with_images["stats"],
+                    "warnings": parsed_with_images["warnings"],
+                }), 200
+            except Exception:
+                try:
+                    ctx.theory_service.delete_theory(created_id)
+                except Exception:
+                    logger.warning("[HTTP] Failed to clean up theory shell %s after import error", created_id)
+                raise
+
+        # replace or append
+        if not target_theory_id:
+            return jsonify({
+                "ok": False,
+                "error": "target_theory_id_required",
+                "message_key": "the.import_err_target_required",
+                "message_params": {},
+            }), 400
+
+        existing = ctx.theory_service.get_theory(target_theory_id, include_delta=True)
+        if is_hosted_web_runtime():
+            existing_s = _serialize_theory_payload(existing, current_user_id=ctx.user_id)
+            if not (existing_s.get("ownership") or {}).get("is_owned_by_current_user"):
+                return jsonify({"ok": False, "error": "theory_not_found"}), 404
+        _assert_theory_not_archived(ctx, target_theory_id, action="edit")
+
+        if expected_version is not None and str(existing.get("version") or "") != expected_version:
+            raise TheoryConflictError(
+                "Theory has been modified by another user",
+                current_version=str(existing.get("version") or ""),
+                expected_version=expected_version,
+            )
+
+        parsed_final = validated
+        if validated.get("embedded_images"):
+            parsed_final = importer.parse_upload(
+                filename,
+                raw_bytes,
+                extract_title=extract_title,
+                store_image=lambda fname, data_bytes, ctype: _store_imported_image(
+                    ctx, target_theory_id, fname, data_bytes, ctype
+                ),
+            )
+            # Reload metadata after image uploads so version/images stay fresh
+            existing = ctx.theory_service.get_theory(target_theory_id, include_delta=True)
+
+        existing_images = list(existing.get("images") or [])
+        merged_images = list(existing_images)
+        for img_ref in parsed_final.get("images") or []:
+            if img_ref not in merged_images:
+                merged_images.append(img_ref)
+
+        if mode == "replace":
+            next_delta = parsed_final["delta"]
+            next_title = custom_title or existing.get("title") or resolved_title
+        else:
+            prev_ops = list((existing.get("delta") or {}).get("ops") or [])
+            imp_ops = list((parsed_final.get("delta") or {}).get("ops") or [])
+            if prev_ops:
+                last_ins = prev_ops[-1].get("insert")
+                if not (isinstance(last_ins, str) and last_ins.endswith("\n")):
+                    prev_ops.append({"insert": "\n"})
+            next_delta = {"ops": prev_ops + imp_ops}
+            next_title = custom_title or existing.get("title") or resolved_title
+
+        item = ctx.theory_service.update_theory(
+            target_theory_id,
+            {
+                "title": next_title,
+                "delta": next_delta,
+                "images": merged_images,
+                "updated_by_user_id": ctx.user_id,
+            },
+        )
+        item = _serialize_theory_payload(item, current_user_id=ctx.user_id)
+        return jsonify({
+            "ok": True,
+            "mode": mode,
+            "item": item,
+            "stats": parsed_final["stats"],
+            "warnings": parsed_final["warnings"],
+        }), 200
+    except PremiumArchivedContentError as exc:
+        return _premium_archive_response(exc)
+    except WorkspaceLimitError as exc:
+        return _workspace_limit_response(exc)
+    except TheoryConflictError as exc:
+        return jsonify({
+            "ok": False,
+            "error": "version_conflict",
+            "message_key": "the.import_err_version_conflict",
+            "message_params": {},
+            "details": {
+                "message": str(exc),
+                "current_version": exc.current_version,
+                "expected_version": exc.expected_version,
+            },
+        }), 409
+    except TheoryNotFoundError:
+        return jsonify({
+            "ok": False,
+            "error": "theory_not_found",
+            "message_key": "the.import_err_not_found",
+            "message_params": {},
+        }), 404
+    except TheoryImportError as exc:
+        return jsonify(exc.to_payload()), exc.http_status
+    except TheoryValidationError as exc:
+        return jsonify({
+            "ok": False,
+            "error": "validation_error",
+            "message": str(exc),
+            "message_key": "the.import_err_validation",
+            "message_params": {"reason": str(exc)},
+        }), 400
+    except Exception as exc:
+        degraded_response = _maybe_hosted_shadow_write_error_response(exc)
+        if degraded_response is not None:
+            return degraded_response
+        logger.exception("[HTTP] Failed to commit theory import: %s", exc)
+        return jsonify({
+            "ok": False,
+            "error": "theory_import_commit_failed",
+            "message_key": "the.import_err_failed",
+            "message_params": {},
+        }), 500

@@ -1,0 +1,933 @@
+/* ============================================================================
+ * ACTRA — Theory Rich Content & Table Editor Styles (TheoryDelta v2)
+ * Uses strictly semantic CSS tokens from lightB-variables.css across all themes.
+ * ============================================================================ */
+
+/* Inline elements */
+.theory-inline-code,
+.theory-editor-surface code:not(.theory-code-block__pre code),
+.theory-rendered-view code:not(.theory-code-block__pre code) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.87em;
+    padding: 0.12em 0.38em;
+    border-radius: 0.35rem;
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-border-subtle);
+    color: var(--color-text-main);
+    word-break: break-word;
+}
+
+.theory-editor-surface a,
+.theory-rendered-view a {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-thickness: 1.5px;
+    transition: opacity 150ms ease;
+}
+
+.theory-editor-surface a:hover,
+.theory-rendered-view a:hover {
+    opacity: 0.82;
+}
+
+.theory-editor-surface blockquote,
+.theory-rendered-view blockquote {
+    margin: 0.65rem 0;
+    padding: 0.55rem 0.9rem;
+    border-left: 3px solid var(--color-primary);
+    background: var(--color-surface-2);
+    border-radius: 0 0.65rem 0.65rem 0;
+    color: var(--color-text-secondary);
+    font-style: italic;
+}
+
+.theory-editor-surface h1,
+.theory-rendered-view h1 { font-size: 1.55rem; font-weight: 800; line-height: 1.25; margin: 1.1rem 0 0.4rem; }
+.theory-editor-surface h2,
+.theory-rendered-view h2 { font-size: 1.28rem; font-weight: 700; line-height: 1.3; margin: 1rem 0 0.35rem; }
+.theory-editor-surface h3,
+.theory-rendered-view h3 { font-size: 1.1rem; font-weight: 700; line-height: 1.32; margin: 0.85rem 0 0.3rem; }
+.theory-editor-surface h4,
+.theory-rendered-view h4 { font-size: 0.98rem; font-weight: 700; line-height: 1.35; margin: 0.75rem 0 0.25rem; }
+.theory-editor-surface h5,
+.theory-rendered-view h5 { font-size: 0.9rem; font-weight: 700; line-height: 1.35; margin: 0.65rem 0 0.2rem; }
+.theory-editor-surface h6,
+.theory-rendered-view h6 { font-size: 0.84rem; font-weight: 700; line-height: 1.35; margin: 0.6rem 0 0.2rem; color: var(--color-text-secondary); }
+
+.theory-editor-surface ul,
+.theory-rendered-view ul {
+    list-style: disc;
+    padding-left: 1.5rem;
+    margin: 0.45rem 0;
+}
+
+.theory-editor-surface ol,
+.theory-rendered-view ol {
+    list-style: decimal;
+    padding-left: 1.5rem;
+    margin: 0.45rem 0;
+}
+
+/* Nested list indent levels (0..4) */
+[data-theory-indent="1"] { margin-left: 1.5rem; }
+[data-theory-indent="2"] { margin-left: 3rem; }
+[data-theory-indent="3"] { margin-left: 4.5rem; }
+[data-theory-indent="4"] { margin-left: 6rem; }
+
+/* Task checklists */
+.theory-checklist-item {
+    list-style: none !important;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-left: -1.35rem;
+    padding: 0.12rem 0;
+}
+
+.theory-checklist-item[data-theory-indent="1"] { margin-left: 0.15rem; }
+.theory-checklist-item[data-theory-indent="2"] { margin-left: 1.65rem; }
+.theory-checklist-item[data-theory-indent="3"] { margin-left: 3.15rem; }
+.theory-checklist-item[data-theory-indent="4"] { margin-left: 4.65rem; }
+
+.theory-checklist-toggle {
+    flex: 0 0 auto;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.25rem;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+    border-radius: 0.25rem;
+}
+
+.theory-rendered-view .theory-checklist-toggle[disabled] {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    display: inline-block;
+    border: 1.5px solid var(--color-border-strong);
+    background: var(--color-surface-1);
+    border-radius: 0.25rem;
+    opacity: 0.82;
+    cursor: default;
+    pointer-events: none;
+}
+
+.theory-rendered-view .theory-checklist-toggle[disabled]:checked {
+    background: var(--color-surface-2);
+    border-color: var(--color-text-secondary);
+}
+
+.theory-rendered-view .theory-checklist-toggle[disabled]:checked::after {
+    content: "";
+    position: absolute;
+    left: 0.27rem;
+    top: 0.08rem;
+    width: 0.3rem;
+    height: 0.54rem;
+    border: solid var(--color-text-secondary);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+/* Static non-interactive marker for checklists in viewer/readonly mode (avoids false checkbox affordance) */
+.theory-checklist-marker {
+    position: relative;
+    flex: 0 0 auto;
+    width: 0.85rem;
+    height: 0.85rem;
+    margin-top: 0.32rem;
+    border-radius: 0.22rem;
+    border: 1.5px solid var(--color-border-strong);
+    background: transparent;
+    display: inline-block;
+}
+
+.theory-checklist-marker[data-checked="true"] {
+    background: var(--color-surface-2);
+    border-color: var(--color-text-secondary);
+}
+
+.theory-checklist-marker[data-checked="true"]::after {
+    content: "";
+    position: absolute;
+    left: 0.22rem;
+    top: 0.06rem;
+    width: 0.26rem;
+    height: 0.46rem;
+    border: solid var(--color-text-secondary);
+    border-width: 0 1.8px 1.8px 0;
+    transform: rotate(45deg);
+}
+
+.theory-checklist-item[data-checked="true"] > .theory-checklist-text {
+    text-decoration: line-through;
+    color: var(--color-text-secondary);
+}
+
+.theory-checklist-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    outline: none;
+}
+
+/* ============================================================================
+ * Atomic block wrappers (each carries a single data-line-idx for Theory Blocks)
+ * ============================================================================ */
+.theory-atomic-block {
+    position: relative;
+    margin: 0.85rem 0;
+    border-radius: 0.85rem;
+    transition: opacity 200ms ease, filter 200ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.theory-atomic-block.theory-editor-line-highlighted,
+.theory-atomic-block[data-highlighted="true"] {
+    border-color: var(--theory-hl-color, var(--color-primary)) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--theory-hl-color, var(--color-primary)) 30%, transparent), 0 4px 14px color-mix(in srgb, var(--theory-hl-color, var(--color-primary)) 12%, transparent);
+    border-left-width: 1px !important;
+    padding-left: 0 !important;
+}
+
+.theory-callout-block[data-highlighted="true"],
+.theory-callout-block.theory-editor-line-highlighted {
+    padding-left: 1.05rem !important;
+}
+
+/* Direct click-chip shown on atomic blocks when Theory Blocks marking mode is active */
+.theory-block-bind-chip {
+    display: none;
+    position: absolute;
+    top: -1.72rem;
+    right: 0.15rem;
+    z-index: 12;
+    align-items: center;
+    gap: 0.28rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-text-main) 14%, transparent);
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.theory-block-bind-chip:hover,
+.theory-block-bind-chip:focus-visible {
+    outline: none;
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--color-primary-fg);
+}
+
+.theory-block-marking-active .theory-atomic-block {
+    margin-top: 2.15rem;
+}
+
+.theory-block-marking-active .theory-atomic-block .theory-block-bind-chip {
+    display: inline-flex;
+}
+
+/* Table block */
+.theory-table-block {
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-1);
+    overflow: visible;
+}
+
+.theory-table-scroll {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-radius: 0.8rem;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-normal) transparent;
+}
+
+.theory-table-scroll::-webkit-scrollbar {
+    height: 7px;
+}
+
+.theory-table-scroll::-webkit-scrollbar-thumb {
+    background: var(--color-border-normal);
+    border-radius: 999px;
+}
+
+.theory-table {
+    width: 100%;
+    min-width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+}
+
+.theory-table thead th {
+    background: color-mix(in srgb, var(--color-primary) 9%, var(--color-surface-2));
+    color: var(--color-text-main);
+    font-weight: 700;
+    border-bottom: 2px solid var(--color-border-strong);
+}
+
+.theory-table th,
+.theory-table td {
+    border: 1px solid var(--color-border-subtle);
+    padding: 0;
+    vertical-align: top;
+    min-width: 88px;
+    max-width: 420px;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.theory-table tbody tr:nth-child(even) td {
+    background: color-mix(in srgb, var(--color-text-main) 4.5%, var(--color-surface-1));
+}
+
+.theory-table thead tr:first-child th:first-child .theory-table-cell-editor,
+.theory-table tbody:first-child tr:first-child td:first-child .theory-table-cell-editor {
+    border-top-left-radius: 0.78rem;
+}
+
+.theory-table thead tr:first-child th:last-child .theory-table-cell-editor,
+.theory-table tbody:first-child tr:first-child td:last-child .theory-table-cell-editor {
+    border-top-right-radius: 0.78rem;
+}
+
+.theory-table tbody tr:last-child td:first-child .theory-table-cell-editor {
+    border-bottom-left-radius: 0.78rem;
+}
+
+.theory-table tbody tr:last-child td:last-child .theory-table-cell-editor {
+    border-bottom-right-radius: 0.78rem;
+}
+
+.theory-table th[data-align="center"],
+.theory-table td[data-align="center"] { text-align: center; }
+.theory-table th[data-align="right"],
+.theory-table td[data-align="right"] { text-align: right; }
+.theory-table th[data-align="left"],
+.theory-table td[data-align="left"] { text-align: left; }
+
+.theory-table-cell-editor,
+.theory-table-cell-view {
+    padding: 0.52rem 0.72rem;
+    min-height: 2.15rem;
+    outline: none;
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.theory-table-cell-editor:focus {
+    background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface-1));
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+.theory-table-cell-editor:empty::before {
+    content: attr(data-placeholder);
+    color: var(--color-text-muted);
+    pointer-events: none;
+}
+
+/* Code block */
+.theory-code-block {
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-1);
+    overflow: hidden;
+}
+
+.theory-block-marking-active .theory-code-block {
+    overflow: visible;
+}
+
+.theory-block-marking-active .theory-code-block__header {
+    border-top-left-radius: 0.78rem;
+    border-top-right-radius: 0.78rem;
+}
+
+.theory-block-marking-active .theory-code-block__pre {
+    border-bottom-left-radius: 0.78rem;
+    border-bottom-right-radius: 0.78rem;
+}
+
+.theory-code-block__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.35rem 0.75rem;
+    border-bottom: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-2);
+    color: var(--color-text-secondary);
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.theory-code-block__lang {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-secondary);
+}
+
+.theory-code-block__lang-select {
+    appearance: auto;
+    -webkit-appearance: menulist;
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 0.4rem;
+    padding: 0.15rem 0.4rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.theory-code-block__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.theory-code-block__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 0.4rem;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.theory-code-block__btn:hover,
+.theory-code-block__btn:focus-visible {
+    outline: none;
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.theory-code-block__pre {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.83rem;
+    line-height: 1.55;
+    color: var(--color-text-main);
+    background: color-mix(in srgb, var(--color-surface-2) 32%, var(--color-surface-1));
+    white-space: pre;
+    outline: none;
+    tab-size: 4;
+}
+
+.theory-code-block__pre:focus {
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+/* Callout / GitHub Alert block — flush edge bar inside overflow:hidden prevents corner artifacts */
+.theory-callout-block {
+    --callout-accent: var(--color-primary);
+    border: 1px solid color-mix(in srgb, var(--callout-accent) 32%, var(--color-border-strong));
+    background: var(--color-surface-2);
+    padding: 0.72rem 0.95rem 0.72rem 1.05rem;
+    color: var(--color-text-main);
+    overflow: hidden;
+}
+
+.theory-block-marking-active .theory-callout-block {
+    overflow: visible;
+}
+
+.theory-block-marking-active .theory-callout-block::before {
+    border-radius: 0.78rem 0 0 0.78rem;
+}
+
+.theory-callout-block::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    border-radius: 0;
+    background: var(--callout-accent);
+    pointer-events: none;
+}
+
+.theory-callout-block[data-callout-kind="note"] {
+    --callout-accent: var(--color-info, var(--color-primary));
+    background: color-mix(in srgb, var(--color-info-light, var(--color-primary-lighter)) 42%, var(--color-surface-1));
+}
+.theory-callout-block[data-callout-kind="tip"] {
+    --callout-accent: var(--color-success, var(--color-primary));
+    background: color-mix(in srgb, var(--color-success-light, var(--color-surface-2)) 42%, var(--color-surface-1));
+}
+.theory-callout-block[data-callout-kind="important"] {
+    --callout-accent: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary-lighter, var(--color-surface-2)) 52%, var(--color-surface-1));
+}
+.theory-callout-block[data-callout-kind="warning"] {
+    --callout-accent: var(--color-warning);
+    background: color-mix(in srgb, var(--color-warning-light, var(--color-surface-2)) 42%, var(--color-surface-1));
+}
+.theory-callout-block[data-callout-kind="caution"] {
+    --callout-accent: var(--color-error);
+    background: color-mix(in srgb, var(--color-error-light, var(--color-surface-2)) 42%, var(--color-surface-1));
+}
+
+.theory-callout-block__header {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-bottom: 0.35rem;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+
+.theory-callout-block__kind-select {
+    appearance: auto;
+    -webkit-appearance: menulist;
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 0.4rem;
+    padding: 0.12rem 0.4rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.theory-callout-block__title {
+    flex: 1 1 auto;
+    min-width: 0;
+    outline: none;
+    color: var(--color-text-main);
+}
+
+.theory-callout-block__title:empty::before {
+    content: attr(data-placeholder);
+    color: var(--color-text-muted);
+    font-weight: 500;
+}
+
+.theory-callout-block__body {
+    font-size: 0.9rem;
+    line-height: 1.55;
+    outline: none;
+    min-height: 1.35rem;
+    color: var(--color-text-main);
+}
+
+.theory-callout-block__body:empty::before {
+    content: attr(data-placeholder);
+    color: var(--color-text-muted);
+}
+
+/* Divider block */
+.theory-divider-block {
+    padding: 0.45rem 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.theory-divider-block hr {
+    flex: 1 1 auto;
+    border: none;
+    border-top: 2px solid var(--color-border-strong);
+    margin: 0;
+}
+
+.theory-atomic-remove-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 0.4rem;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-1);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.theory-atomic-remove-btn:hover,
+.theory-atomic-remove-btn:focus-visible {
+    outline: none;
+    color: var(--color-error);
+    border-color: var(--color-error);
+    background: color-mix(in srgb, var(--color-error-light, var(--color-surface-2)) 55%, var(--color-surface-1));
+}
+
+/* Contextual Table Controls Bar on sticky toolbar */
+.theory-table-controls-bar {
+    display: none;
+    align-items: center;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 0.15rem;
+    width: 100%;
+    padding-top: 0.35rem;
+    margin-top: 0.2rem;
+    border-top: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-1);
+    scrollbar-width: thin;
+}
+
+.theory-table-controls-bar.visible {
+    display: flex;
+}
+
+.theory-table-ctrl-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.18rem;
+    height: 1.78rem;
+    padding: 0 0.34rem;
+    border-radius: 0.42rem;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    font-size: 0.67rem;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.theory-table-ctrl-btn:hover,
+.theory-table-ctrl-btn:focus-visible {
+    outline: none;
+    background: var(--color-surface-2);
+    border-color: var(--color-primary);
+}
+
+.theory-table-ctrl-btn.active {
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface-1));
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.theory-table-ctrl-btn--danger {
+    color: var(--color-error);
+    border-color: color-mix(in srgb, var(--color-error) 45%, var(--color-border-subtle));
+    margin-left: auto;
+}
+
+.theory-table-ctrl-btn--danger:hover,
+.theory-table-ctrl-btn--danger:focus-visible {
+    background: color-mix(in srgb, var(--color-error-light, var(--color-surface-2)) 65%, var(--color-surface-1));
+    border-color: var(--color-error);
+    color: var(--color-error);
+}
+
+/* Heading select inside toolbar */
+.theory-heading-select {
+    appearance: auto;
+    -webkit-appearance: menulist;
+    height: 2rem;
+    padding: 0 0.4rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--color-component-icon-button-muted-border, var(--color-border-subtle));
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 150ms ease;
+}
+
+.theory-heading-select:focus-visible {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+/* Popovers (table grid picker, link editor) — strictly opaque surface */
+.theory-floating-popover {
+    position: fixed;
+    z-index: 1450;
+    min-width: 220px;
+    padding: 0.75rem;
+    border-radius: 0.85rem;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    box-shadow: 0 14px 36px color-mix(in srgb, var(--color-text-main) 20%, transparent);
+}
+
+.theory-grid-picker-cells {
+    display: grid;
+    grid-template-columns: repeat(6, 22px);
+    gap: 4px;
+    margin: 0.45rem 0 0.6rem;
+}
+
+.theory-grid-cell {
+    width: 22px;
+    height: 22px;
+    border-radius: 0.25rem;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-2);
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 100ms ease, border-color 100ms ease;
+}
+
+.theory-grid-cell.is-hovered {
+    background: color-mix(in srgb, var(--color-primary) 35%, var(--color-surface-1));
+    border-color: var(--color-primary);
+}
+
+/* Dropzone active state when dragging file onto editor */
+.theory-editor-surface.is-file-dragover {
+    outline: 2px dashed var(--color-primary) !important;
+    outline-offset: -4px;
+    background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface-1)) !important;
+}
+
+/* Import dialog modal */
+.theory-import-dialog {
+    margin: auto;
+    padding: 0;
+    width: min(860px, calc(100vw - 1.5rem));
+    max-height: min(90vh, 760px);
+    border-radius: 1.15rem;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    box-shadow: 0 24px 60px color-mix(in srgb, var(--color-text-main) 28%, transparent);
+    overflow: hidden;
+}
+
+.theory-import-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.theory-import-dialog::backdrop {
+    background: color-mix(in srgb, #000000 52%, transparent);
+    backdrop-filter: blur(4px);
+}
+
+.theory-import-dropzone {
+    border: 2px dashed var(--color-border-strong);
+    border-radius: 0.9rem;
+    padding: 1.5rem 1.25rem;
+    text-align: center;
+    background: var(--color-surface-2);
+    cursor: pointer;
+    transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.theory-import-dropzone:hover,
+.theory-import-dropzone.is-dragover {
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface-2));
+}
+
+[data-import-preview-scroll-wrap] {
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background: var(--color-surface-1);
+}
+
+.theory-import-preview-pane {
+    max-height: 340px;
+    overflow-y: auto;
+    padding: 0.9rem 1rem 1.25rem;
+    border: none;
+    background-color: var(--color-surface-1);
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--color-text-secondary) 52%, transparent) transparent;
+}
+
+.theory-import-preview-pane::-webkit-scrollbar,
+.theory-modal-scroll::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+}
+
+.theory-import-preview-pane::-webkit-scrollbar-track,
+.theory-modal-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.theory-import-preview-pane::-webkit-scrollbar-thumb,
+.theory-modal-scroll::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--color-text-secondary) 46%, transparent);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+
+.theory-import-preview-pane::-webkit-scrollbar-thumb:hover,
+.theory-modal-scroll::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--color-text-secondary) 68%, transparent);
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+
+/* Scroll continuation overlay wrapper (always visible on static & headless renders) */
+.theory-scroll-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.theory-scroll-wrap::after {
+    content: "";
+    position: absolute;
+    left: 1px;
+    right: 1px;
+    bottom: 1.7rem;
+    height: 1.75rem;
+    background: linear-gradient(
+        to top,
+        var(--color-surface-1) 0%,
+        color-mix(in srgb, var(--color-surface-1) 55%, transparent) 55%,
+        transparent 100%
+    );
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 160ms ease;
+    z-index: 8;
+}
+
+.theory-scroll-wrap.has-scroll-below::after {
+    opacity: 1;
+}
+
+.theory-scroll-hint-pill {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    width: 100%;
+    min-height: 1.65rem;
+    padding: 0.2rem 0.75rem;
+    border-top: 1px solid var(--color-border-subtle);
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
+    background: color-mix(in srgb, var(--color-surface-2) 65%, var(--color-surface-1));
+    color: var(--color-text-secondary);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    flex-shrink: 0;
+    pointer-events: none;
+    z-index: 9;
+}
+
+.theory-scroll-wrap.has-scroll-below > .theory-scroll-hint-pill {
+    display: inline-flex;
+}
+
+.theory-import-dialog input[type="checkbox"] {
+    accent-color: var(--color-primary);
+}
+
+.theory-import-preview-pane [data-theory-action="copy-code"] {
+    display: none !important;
+}
+
+.theory-import-stat-summary {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+}
+
+/* Unified theory reader modal scroll & shell (Catalog / Complexes / S1) */
+.theory-reader-dialog {
+    margin: auto;
+    padding: 0;
+    width: min(64rem, calc(100vw - 2rem));
+    max-height: min(90vh, calc(100dvh - 2rem));
+    border-radius: 1.25rem;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-1);
+    color: var(--color-text-main);
+    box-shadow: 0 24px 64px color-mix(in srgb, #000000 32%, transparent);
+    overflow: hidden;
+}
+
+.theory-reader-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.theory-reader-dialog::backdrop {
+    background: color-mix(in srgb, #000000 50%, transparent);
+    backdrop-filter: blur(4px);
+}
+
+.theory-modal-scroll {
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--color-text-secondary) 52%, transparent) transparent;
+    scrollbar-gutter: stable;
+    position: relative;
+}
+
+.theory-import-warning-box {
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-warning);
+    background: color-mix(in srgb, var(--color-warning-light, var(--color-surface-2)) 55%, var(--color-surface-1));
+    color: var(--color-text-main);
+    padding: 0.65rem 0.85rem;
+    font-size: 0.78rem;
+}
+
+/* Snippet preview (drafts modal) */
+.theory-snippet-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.7rem;
+    margin: 0.35rem 0;
+}
+.theory-snippet-table th,
+.theory-snippet-table td {
+    border: 1px solid var(--color-border-subtle);
+    padding: 0.2rem 0.35rem;
+    text-align: left;
+}
+.theory-snippet-table th {
+    background: var(--color-surface-2);
+    font-weight: 700;
+}
+
+/* Ensure opaque toolbar background across all themes */
+.theory-toolbar-shell {
+    background: var(--color-surface-1) !important;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    .theory-atomic-block,
+    .theory-block-bind-chip,
+    .theory-code-block__btn,
+    .theory-table-ctrl-btn,
+    .theory-import-dropzone,
+    .theory-grid-cell,
+    .theory-atomic-remove-btn {
+        transition: none !important;
+    }
+}

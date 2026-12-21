@@ -8,6 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title data-i18n="s1.page_title">Сессия — ACTRA</title>
   <link href="/assets/onboarding-tour.css?v=ltm-onboarding-1" rel="stylesheet" />
+  <link href="/assets/theory-rich-content.css?v=1" rel="stylesheet" />
   <style>
     :root {
       --color-page-s1-progress-cluster-bg: color-mix(in srgb, var(--color-surface-1) 82%, var(--color-bg-secondary));
@@ -1068,8 +1069,8 @@
 
     /* Native dialog reset & sizing for theory viewer */
     #complex-theory-viewer-dialog {
-      max-width: min(72rem, calc(100vw - 2rem));
-      max-height: min(92vh, calc(100dvh - 2rem));
+      max-width: min(64rem, calc(100vw - 2rem));
+      max-height: min(90vh, calc(100dvh - 2rem));
       width: 100%;
     }
     #complex-theory-viewer-dialog[open] {
@@ -1556,6 +1557,7 @@
     <script src="/S1/session_validation.js"></script>
     <script src="/S1/session-controls.js?v=20261220-3"></script>
     <script src="/S1/author-note.js"></script>
+    <script src="/assets/TheoryDeltaEngine.js?v=1"></script>
     <script src="/S1/main.js?v=20261220-2"></script>
     <script>
       function wt(key, fallback) {

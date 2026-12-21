@@ -496,11 +496,11 @@
         : `${getTheoryNeutralButtonClass()} hover:border-primary hover:text-primary`)
       : 'border-border-subtle bg-bg-secondary text-text-muted';
     const icon = selectable
-      ? (selected ? 'check_box' : 'check_box_outline_blank')
+      ? (selected ? 'check_circle' : 'radio_button_unchecked')
       : 'block';
     const baseClasses = options.compact === false
-      ? 'theory-card-select-anchor inline-flex h-11 min-w-[46px] items-center justify-center rounded-2xl border px-3'
-      : 'inline-flex h-10 w-10 items-center justify-center rounded-2xl border';
+      ? 'theory-card-select-anchor inline-flex h-9 w-9 items-center justify-center rounded-xl border'
+      : 'inline-flex h-9 w-9 items-center justify-center rounded-xl border';
 
     return `
       <button type="button"
@@ -508,6 +508,7 @@
         data-action="toggle-theory-selection"
         data-theory-id="${escapeHtml(theoryId)}"
         aria-pressed="${selected ? 'true' : 'false'}"
+        aria-label="${escapeHtml(title)}"
         title="${escapeHtml(title)}"
         ${selectable ? '' : 'disabled'}>
         <span class="material-symbols-outlined text-[18px]">${escapeHtml(icon)}</span>
@@ -515,20 +516,10 @@
     `;
   }
 
-  function renderTheoryDeleteButton(row) {
-    if (!isTheoryRowDeletable(row)) {
-      return '';
-    }
-
-    return `
-      <button type="button"
-        class="theory-mini-btn rounded-2xl border border-error-light bg-error-lighter px-3 py-2 text-xs font-semibold text-error-text hover:border-error"
-        data-action="delete-theory-record"
-        data-theory-id="${escapeHtml(getTheoryRowId(row))}"
-        title="${wt('tc.k009', 'Удалить теорию без привязки')}">
-        ${wt('tc.k010', 'Удалить')}
-      </button>
-    `;
+  function renderTheoryDeleteButton() {
+    // Per DESIGN.md (Interaction): never place destructive single-item delete directly on library cards.
+    // Orphan deletion is handled via the Bulk Operations toolbar or inside the editor.
+    return '';
   }
 
   function escapeHtml(value) {
@@ -583,6 +574,12 @@
   }
 
   function renderLinkedTheoryDeltaHtml(delta) {
+    if (typeof window !== 'undefined' && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.renderDeltaToHtml === 'function') {
+      return window.TheoryDeltaEngine.renderDeltaToHtml(delta, {
+        mode: 'viewer',
+        emptyText: wt('tc.k011', 'Контент теории пока недоступен.'),
+      });
+    }
     const ops = Array.isArray(delta?.ops) ? delta.ops : [];
     let html = '';
     let paragraph = '';
@@ -650,6 +647,9 @@
     overlay.querySelectorAll('[data-close]').forEach((button) => {
       button.addEventListener('click', close);
     });
+    if (typeof window !== 'undefined' && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.bindCopyCodeButtons === 'function') {
+      window.TheoryDeltaEngine.bindCopyCodeButtons(overlay);
+    }
     document.body.appendChild(overlay);
     if (typeof bind === 'function') bind(overlay, close);
     return close;
@@ -889,10 +889,9 @@
   }
 
   function renderTheoryAuthorBadge(row) {
-    const meta = getTheoryAuthorMeta(row);
-    const toneClass = meta.isOwnedByCurrentUser ? getTheoryToneClass('success') : getTheoryNeutralChipClass();
+    const toneClass = getTheoryNeutralChipClass();
     return `
-      <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${toneClass}">
+      <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${toneClass}">
         <span class="material-symbols-outlined text-[14px]">person</span>
         ${escapeHtml(getTheoryAuthorLabel(row))}
       </span>
@@ -900,9 +899,9 @@
   }
 
   function renderTheoryOriginBadge(row) {
-    let icon = 'edit_note';
-    let label = wt('tc.k027', 'Родная');
-    let toneClass = getTheoryToneClass('primary');
+    let icon = '';
+    let label = '';
+    let toneClass = getTheoryNeutralChipClass();
     if (row?.is_linked_publication) {
       icon = 'public';
       label = wt('tc.k028', 'Из каталога');
@@ -920,8 +919,9 @@
         toneClass = getTheoryNeutralChipClass();
       }
     }
+    if (!label) return '';
     return `
-      <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${toneClass}">
+      <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${toneClass}">
         <span class="material-symbols-outlined text-[14px]">${escapeHtml(icon)}</span>
         ${escapeHtml(label)}
       </span>
@@ -1092,7 +1092,7 @@
           <button type="button" class="btn-secondary h-10 px-4" data-close>${wt('tc.k047', 'Закрыть')}</button>
         </div>
         <div class="custom-scrollbar overflow-y-auto p-5">
-          <div style="max-width:820px;margin:0 auto;">${deltaHtml}</div>
+          <div class="theory-rendered-view" style="max-width:820px;margin:0 auto;">${deltaHtml}</div>
         </div>
       </div>
     `);
@@ -1131,7 +1131,7 @@
               <p class="mt-2 text-sm text-text-main">${escapeHtml(linkedComplexNames.join(', '))}</p>
             </div>
           ` : ''}
-          <div style="max-width:820px;margin:0 auto;">${deltaHtml}</div>
+          <div class="theory-rendered-view" style="max-width:820px;margin:0 auto;">${deltaHtml}</div>
         </div>
       </div>
     `);
@@ -2675,22 +2675,22 @@
     const selectable = isTheoryRowDeletable(row);
     const selectionMode = state.selectionMode && supportsTheorySelectionScope();
     return `
-      <article class="theory-row-card card-elevated rounded-[28px] p-5${isPremiumArchived ? ' theory-row-card--premium-archived' : ''}"${getTheoryRowOnboardingAttributes(row)}
+      <article class="theory-row-card card-elevated rounded-[20px] px-4 py-3.5${isPremiumArchived ? ' theory-row-card--premium-archived' : ''}"${getTheoryRowOnboardingAttributes(row)}
         data-theory-id="${escapeHtml(theoryId)}"
         data-premium-archived="${isPremiumArchived ? '1' : '0'}"
         data-selectable="${selectable ? '1' : '0'}"
         data-selection-mode="${selectionMode ? '1' : '0'}"
         data-selected="${selected ? '1' : '0'}">
-        <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-2">
           <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0 space-y-1">
-              <p class="text-[11px] font-bold uppercase tracking-[0.14em] text-text-secondary">${wt('tc.k146', 'Теория')}</p>
-              <h3 class="text-xl font-semibold tracking-[-0.02em] text-text-main truncate">${escapeHtml(row.title || row.id)}</h3>
+            <div class="min-w-0 space-y-0.5">
+              <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-text-secondary">${wt('tc.k146', 'Теория')}</p>
+              <h3 class="text-base font-semibold tracking-[-0.015em] text-text-main truncate">${escapeHtml(row.title || row.id)}</h3>
             </div>
-            <div class="flex items-start gap-2 shrink-0">
+            <div class="flex items-center gap-2 shrink-0">
               ${renderTheoryDeleteButton(row)}
               <button type="button"
-                class="theory-mini-btn ${getTheoryToneClass('primary', 'button')} rounded-2xl border px-3 py-2 text-xs font-semibold"
+                class="theory-mini-btn ${getTheoryToneClass('primary', 'button')} rounded-xl border px-3 py-1.5 text-xs font-semibold"
                 ${getTheoryOpenActionOnboardingAttributes(row)}
                 data-action="open-theory-record"
                 data-theory-id="${escapeHtml(row.id)}"
@@ -2699,7 +2699,7 @@
               </button>
               ${ownership.isOwnedByCurrentUser ? `
                 <button type="button"
-                  class="theory-mini-btn ${getTheoryNeutralButtonClass()} rounded-2xl border px-3 py-2 text-xs font-semibold hover:border-primary hover:text-primary"
+                  class="theory-mini-btn ${getTheoryNeutralButtonClass()} rounded-xl border px-3 py-1.5 text-xs font-semibold hover:border-primary hover:text-primary"
                   data-action="manage-theory-publication"
                   data-theory-id="${escapeHtml(row.id)}"
                   title="${publicationBlocked ? wt('tc.k147', 'Публикация заблокирована, пока теория в архиве Premium') : isPremiumArchived ? wt('tc.k148', 'Источник в архиве Premium: можно сузить доступ текущей публикации') : wt('tc.k149', 'Управлять публикацией')}"
@@ -2709,34 +2709,35 @@
               ` : ''}
             </div>
           </div>
-          <div class="flex items-end justify-between gap-3">
-            <div class="min-w-0 flex flex-1 flex-wrap items-center gap-2 text-xs">
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0 flex flex-1 flex-wrap items-center gap-1.5 text-xs">
               ${renderTheoryAuthorBadge(row)}
               ${renderTheoryOriginBadge(row)}
               ${renderTheoryCatalogStatusBadge(row)}
               ${renderTheoryArchiveBadge(row)}
               ${row.is_orphan ? `
-                <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold ${getTheoryToneClass('warning')}" title="${wt('tc.k164', 'Теория пока не связана ни с темами, ни с комплексами')}">
+                <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold ${getTheoryToneClass('warning')}" title="${wt('tc.k164', 'Теория пока не связана ни с темами, ни с комплексами')}">
                   <span class="material-symbols-outlined text-[14px]">link_off</span>
                   ${wt('tc.k152', 'Без привязки')}
                 </span>
-              ` : ''}
-              <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${getTheoryNeutralChipClass()}">
-                <span class="material-symbols-outlined text-[14px]">menu_book</span>
-                ${wt('tc.k153', 'Тем: ')}${usageTopics}
-              </span>
-              <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${getTheoryNeutralChipClass()}">
-                <span class="material-symbols-outlined text-[14px]">inventory_2</span>
-                ${wt('tc.k154', 'Комплексов: ')}${usageComplexes}
-              </span>
+              ` : `
+                <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${getTheoryNeutralChipClass()}">
+                  <span class="material-symbols-outlined text-[14px]">menu_book</span>
+                  ${wt('tc.k153', 'Тем: ')}${usageTopics}
+                </span>
+                <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${getTheoryNeutralChipClass()}">
+                  <span class="material-symbols-outlined text-[14px]">inventory_2</span>
+                  ${wt('tc.k154', 'Комплексов: ')}${usageComplexes}
+                </span>
+              `}
               ${renderTheoryLinkedComplexBadge(row)}
               ${hasContent ? '' : `
-                <span class="inline-flex items-center gap-1 rounded-full border border-error-light bg-error-lighter px-2.5 py-1 font-semibold text-error-text">
+                <span class="inline-flex items-center gap-1 rounded-full border border-error-light bg-error-lighter px-2.5 py-0.5 font-semibold text-error-text">
                   <span class="material-symbols-outlined text-[14px]">text_ad</span>
                   ${wt('tc.k091', 'Только заголовок')}
                 </span>
               `}
-              <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${getTheoryNeutralChipClass({ muted: true })}" title="${wt('tc.k155', 'Дата последнего обновления')}">
+              <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${getTheoryNeutralChipClass({ muted: true })}" title="${wt('tc.k155', 'Дата последнего обновления')}">
                 <span class="material-symbols-outlined text-[14px]">event</span>
                 ${escapeHtml(formatDateLabel(row.updated_at || row.version))}
               </span>
@@ -3079,13 +3080,10 @@
     }
     if (workspaceRows.length) {
       sections.push(`
-        <section class="space-y-4">
-          <div class="flex items-center justify-between gap-3">
-            <div>
-              <p class="text-[11px] font-bold uppercase tracking-[0.14em] text-text-secondary">${wt('tc.k196', 'Рабочие теории')}</p>
-              <p class="mt-1 text-sm text-text-secondary">${wt('tc.k197', 'Авторские материалы и локальные теории, которые можно редактировать.')}</p>
-            </div>
-            <span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${getTheoryNeutralChipClass()}">${escapeHtml(String(workspaceRows.length))}</span>
+        <section class="space-y-3">
+          <div class="flex items-center gap-2">
+            <p class="text-[11px] font-bold uppercase tracking-[0.14em] text-text-secondary">${wt('tc.k196', 'Рабочие теории')}</p>
+            <span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getTheoryNeutralChipClass()}">${escapeHtml(String(workspaceRows.length))}</span>
           </div>
           ${workspaceRows.map(renderTheoryCatalogCard).join('')}
         </section>
@@ -3530,6 +3528,40 @@
     const listHost = $('theory-center-list');
     if (listHost) {
       listHost.addEventListener('click', handleListClick);
+    }
+
+    const importBtn = $('theory-center-import-btn');
+    if (importBtn) {
+      importBtn.addEventListener('click', () => {
+        if (!window.TheoryDeltaEngine || typeof window.TheoryDeltaEngine.openImportModal !== 'function') return;
+        window.TheoryDeltaEngine.openImportModal({
+          allowModes: ['new'],
+          defaultMode: 'new',
+          onImported: async (data) => {
+            await loadOverview();
+            const createdId = String(data?.item?.id || '').trim();
+            if (createdId) {
+              setFlash(
+                wt('tc.import_success', 'Теория импортирована из файла и добавлена в библиотеку.'),
+                'success'
+              );
+              const openNow = window.NotificationUI && typeof window.NotificationUI.confirm === 'function'
+                ? await window.NotificationUI.confirm({
+                    title: wt('tc.import_open_title', 'Теория импортирована'),
+                    message: wt('tc.import_open_msg', 'Открыть импортированную теорию в редакторе сейчас?'),
+                    confirmText: wt('tc.import_open_yes', 'Открыть'),
+                    cancelText: wt('tc.import_open_no', 'Остаться здесь'),
+                  })
+                : false;
+              if (openNow) {
+                const targetUrl = `/editor/Theory_Editor.html?theory_id=${encodeURIComponent(createdId)}`;
+                if (typeof window.navigateWithTransition === 'function') window.navigateWithTransition(targetUrl);
+                else window.location.href = targetUrl;
+              }
+            }
+          },
+        });
+      });
     }
   }
 

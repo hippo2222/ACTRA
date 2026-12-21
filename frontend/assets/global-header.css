@@ -207,11 +207,13 @@
 }
 
 .global-header__reference {
+    display: inline-flex;
+    align-items: center;
     background: var(--color-component-button-muted-bg);
     border-color: var(--color-component-button-muted-border);
     cursor: pointer;
-    gap: 0.4rem;
-    padding: 0 0.75rem;
+    gap: 0.45rem;
+    padding: 0 0.78rem;
     font-size: 0.82rem;
     font-weight: 750;
 }

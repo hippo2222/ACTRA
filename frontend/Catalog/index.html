@@ -15,6 +15,7 @@
   <link href="/assets/animations.css" rel="stylesheet" />
   <link href="/assets/PageBoot.css" rel="stylesheet" />
   <link href="/assets/onboarding-tour.css?v=catalog-onboarding-11" rel="stylesheet" />
+  <link href="/assets/theory-rich-content.css?v=1" rel="stylesheet" />
 
   <style>
     :root {
@@ -27,6 +28,12 @@
 
     html {
       scrollbar-gutter: stable;
+      background: var(--color-bg-main);
+    }
+
+    html:has(#theory-viewer-dialog[open]) {
+      scrollbar-gutter: auto;
+      overflow: hidden;
     }
 
     body {
@@ -160,15 +167,14 @@
     .catalog-hero::before {
       content: "";
       position: absolute;
-      top: -5rem;
-      right: -4rem;
-      width: 18rem;
-      height: 18rem;
-      border-radius: 999px;
-      background: radial-gradient(circle, color-mix(in srgb, var(--color-primary-light) 32%, transparent) 0%, transparent 70%);
+      top: 0;
+      right: 0;
+      width: 14rem;
+      height: 13rem;
+      border-radius: 0 1.8rem 0 999px;
+      background: radial-gradient(circle at top right, color-mix(in srgb, var(--color-primary-light) 32%, transparent) 0%, transparent 72%);
       pointer-events: none;
       opacity: 0.9;
-      clip-path: inset(5rem 4rem 0 0);
     }
 
     .catalog-hero__inner {
@@ -2046,6 +2052,7 @@
   <script src="../assets/GlobalHeader.js"></script>
   <script src="/assets/PageBoot.js"></script>
   <script src="/assets/UiPrefs.js"></script>
+  <script src="/assets/TheoryDeltaEngine.js?v=1"></script>
   <script src="/catalog/catalog.js"></script>
   <script src="/assets/onboarding_tours.js?v=catalog-onboarding-11"></script>
   <script src="/assets/OnboardingTour.js?v=catalog-onboarding-11"></script>

@@ -11,9 +11,11 @@ Storage layout:
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import uuid
@@ -113,6 +115,7 @@ class TheoryService:
         "align",
         "header",
         "list",
+        "indent",
         "link",
         "blockquote",
         "code",
@@ -121,8 +124,32 @@ class TheoryService:
         "float",
         "flip",
     }
+    ALLOWED_INLINE_SEGMENT_ATTRIBUTES = {
+        "bold",
+        "italic",
+        "underline",
+        "strike",
+        "code",
+        "link",
+        "color",
+        "background",
+        "size",
+    }
+    ALLOWED_LIST_VALUES = {"ordered", "bullet", "check", "checked", "unchecked"}
+    ALLOWED_ALIGN_VALUES = {"left", "center", "right", "justify"}
+    ALLOWED_TABLE_ALIGNS = {"left", "center", "right"}
+    ALLOWED_CALLOUT_KINDS = {"note", "tip", "important", "warning", "caution"}
     MAX_DELTA_OPS = 20000
     MAX_TOTAL_TEXT = 250000
+    MAX_TABLE_COLS = 20
+    MAX_TABLE_ROWS = 150
+    MAX_CODE_LANG_LEN = 32
+    MAX_CALLOUT_TITLE_LEN = 200
+    _SAFE_COLOR_RE = re.compile(
+        r"^(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?)\(\s*[\d.%\s,/+-]+\)|var\(--[a-zA-Z0-9_-]+\)|[a-zA-Z]{3,32})$"
+    )
+    _SAFE_SIZE_RE = re.compile(r"^(?:small|large|huge|\d+(?:\.\d+)?(?:px|rem|em|%))$", re.IGNORECASE)
+    _SAFE_CODE_LANG_RE = re.compile(r"[^a-z0-9_+#.-]+")
 
     def __init__(self, data_dir: str):
         self.data_dir = Path(data_dir)
@@ -164,46 +191,112 @@ class TheoryService:
     # Public API
     # ------------------------------------------------------------------
 
-    def _summarize_delta(self, theory_dir: Path) -> Dict[str, Any]:
-        """Return basic stats about the Delta content (images, text)."""
+    @staticmethod
+    def _count_segment_list_chars(segments: Any) -> int:
+        if not isinstance(segments, list):
+            return 0
+        total = 0
+        for seg in segments:
+            if not isinstance(seg, dict):
+                continue
+            text = seg.get("text")
+            if isinstance(text, str):
+                stripped = text.replace("\n", "").replace("\r", "").strip()
+                if stripped:
+                    total += len(stripped)
+        return total
+
+    def summarize_delta_payload(self, delta: Any) -> Dict[str, Any]:
+        """Return stats about Delta content including tables, code blocks, callouts, dividers, and images."""
         summary: Dict[str, Any] = {
             "image_count": 0,
+            "table_count": 0,
+            "code_block_count": 0,
+            "callout_count": 0,
+            "divider_count": 0,
             "text_chars": 0,
             "has_text": False,
+            "has_content": False,
             "ops_count": 0,
         }
-
-        delta_path = theory_dir / "body.delta.json"
-        if not delta_path.exists():
+        if not isinstance(delta, dict):
             return summary
 
-        try:
-            delta = self._read_json(delta_path)
-            ops = delta.get("ops", []) if isinstance(delta, dict) else []
-            summary["ops_count"] = len(ops)
-            image_paths = set()
+        ops = delta.get("ops", [])
+        if not isinstance(ops, list):
+            return summary
 
-            for op in ops:
-                if not isinstance(op, dict):
-                    continue
-                insert = op.get("insert")
-                if isinstance(insert, dict) and "image" in insert:
+        summary["ops_count"] = len(ops)
+        image_paths = set()
+
+        for op in ops:
+            if not isinstance(op, dict):
+                continue
+            insert = op.get("insert")
+            if isinstance(insert, dict):
+                if "image" in insert and isinstance(insert["image"], str):
                     image_path = insert["image"]
                     if self._image_ref_exists(image_path):
                         image_paths.add(image_path)
                     continue
-                if isinstance(insert, str):
-                    stripped = insert.replace("\n", "").strip()
-                    if stripped:
-                        summary["text_chars"] += len(stripped)
+                if "table" in insert and isinstance(insert["table"], dict):
+                    table = insert["table"]
+                    summary["table_count"] += 1
+                    for cell in table.get("headers") or []:
+                        summary["text_chars"] += self._count_segment_list_chars(cell)
+                    for row in table.get("rows") or []:
+                        if isinstance(row, list):
+                            for cell in row:
+                                summary["text_chars"] += self._count_segment_list_chars(cell)
+                    continue
+                if "code_block" in insert and isinstance(insert["code_block"], dict):
+                    summary["code_block_count"] += 1
+                    code_text = insert["code_block"].get("code")
+                    if isinstance(code_text, str):
+                        stripped = code_text.replace("\n", "").replace("\r", "").strip()
+                        if stripped:
+                            summary["text_chars"] += len(stripped)
+                    continue
+                if "callout" in insert and isinstance(insert["callout"], dict):
+                    callout = insert["callout"]
+                    summary["callout_count"] += 1
+                    title_text = callout.get("title")
+                    if isinstance(title_text, str) and title_text.strip():
+                        summary["text_chars"] += len(title_text.strip())
+                    summary["text_chars"] += self._count_segment_list_chars(callout.get("body"))
+                    continue
+                if insert.get("divider") is True:
+                    summary["divider_count"] += 1
+                    continue
+                continue
+            if isinstance(insert, str):
+                stripped = insert.replace("\n", "").replace("\r", "").strip()
+                if stripped:
+                    summary["text_chars"] += len(stripped)
 
-            summary["image_count"] = len(image_paths)
-            summary["has_text"] = summary["text_chars"] > 0
-        except Exception:
-            # Return whatever we have accumulated so far
-            pass
-
+        summary["image_count"] = len(image_paths)
+        summary["has_text"] = summary["text_chars"] > 0
+        summary["has_content"] = bool(
+            summary["has_text"]
+            or summary["image_count"] > 0
+            or summary["table_count"] > 0
+            or summary["code_block_count"] > 0
+            or summary["callout_count"] > 0
+            or summary["divider_count"] > 0
+        )
         return summary
+
+    def _summarize_delta(self, theory_dir: Path) -> Dict[str, Any]:
+        """Return basic stats about the Delta content (images, text, rich blocks)."""
+        delta_path = theory_dir / "body.delta.json"
+        if not delta_path.exists():
+            return self.summarize_delta_payload(None)
+
+        try:
+            delta = self._read_json(delta_path)
+            return self.summarize_delta_payload(delta)
+        except Exception:
+            return self.summarize_delta_payload(None)
 
     def list_theories(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
         q = (query or "").strip().lower()
@@ -256,11 +349,12 @@ class TheoryService:
                     "source_lineage": meta.get("source_lineage"),
                     "source_lineage_key": meta.get("source_lineage_key"),
                     "image_count": delta_summary.get("image_count", 0),
+                    "table_count": delta_summary.get("table_count", 0),
+                    "code_block_count": delta_summary.get("code_block_count", 0),
+                    "callout_count": delta_summary.get("callout_count", 0),
+                    "divider_count": delta_summary.get("divider_count", 0),
                     "has_text": bool(delta_summary.get("has_text")),
-                    "has_content": bool(
-                        delta_summary.get("has_text")
-                        or (delta_summary.get("image_count") or 0) > 0
-                    ),
+                    "has_content": bool(delta_summary.get("has_content")),
                     "text_chars": int(delta_summary.get("text_chars") or 0),
                     "ops_count": int(delta_summary.get("ops_count") or 0),
                 }
@@ -917,6 +1011,148 @@ class TheoryService:
             raise TheoryValidationError("invalid_theory_id") from exc
         return theory_dir
 
+    def _sanitize_link_url(self, raw_value: str) -> Optional[str]:
+        vv = str(raw_value or "").strip()
+        if not vv:
+            return None
+        # Strip ASCII whitespace and control characters before checking URL scheme
+        compact = re.sub(r"[\x00-\x20]+", "", vv).lower()
+        if compact.startswith(("javascript:", "data:", "vbscript:", "file:")):
+            return None
+        if vv.startswith("#"):
+            return vv
+        if compact.startswith(("https://", "http://", "mailto:")):
+            return vv
+        return None
+
+    def _sanitize_color_value(self, raw_value: str) -> Optional[str]:
+        vv = str(raw_value or "").strip()
+        if not vv or len(vv) > 80:
+            return None
+        if self._SAFE_COLOR_RE.match(vv):
+            return vv
+        return None
+
+    def _sanitize_inline_segments(self, raw_segments: Any) -> tuple[List[Dict[str, Any]], int]:
+        if isinstance(raw_segments, str):
+            raw_segments = [{"text": raw_segments}]
+        if not isinstance(raw_segments, list):
+            return [], 0
+        clean_segments: List[Dict[str, Any]] = []
+        total_chars = 0
+        for item in raw_segments:
+            if isinstance(item, str):
+                text_val = item.replace("\r\n", "\r").replace("\n", "\r")
+                if not text_val:
+                    continue
+                total_chars += len(text_val)
+                clean_segments.append({"text": text_val})
+                continue
+            if not isinstance(item, dict):
+                continue
+            raw_text = item.get("text")
+            if not isinstance(raw_text, str):
+                continue
+            text_val = raw_text.replace("\r\n", "\r").replace("\n", "\r")
+            if not text_val:
+                continue
+            seg: Dict[str, Any] = {"text": text_val}
+            raw_attrs = item.get("attrs")
+            if isinstance(raw_attrs, dict):
+                clean_attrs = self._sanitize_attributes(
+                    raw_attrs,
+                    allowed_keys=self.ALLOWED_INLINE_SEGMENT_ATTRIBUTES,
+                )
+                if clean_attrs:
+                    seg["attrs"] = clean_attrs
+            total_chars += len(text_val)
+            clean_segments.append(seg)
+        return clean_segments, total_chars
+
+    def _sanitize_table_embed(self, raw_table: Any) -> tuple[Optional[Dict[str, Any]], int]:
+        if not isinstance(raw_table, dict):
+            return None, 0
+        has_header = bool(raw_table.get("has_header", True))
+        raw_headers = raw_table.get("headers") if isinstance(raw_table.get("headers"), list) else []
+        raw_rows = raw_table.get("rows") if isinstance(raw_table.get("rows"), list) else []
+        raw_align = raw_table.get("align") if isinstance(raw_table.get("align"), list) else []
+
+        inferred_cols = len(raw_align)
+        if has_header and raw_headers:
+            inferred_cols = max(inferred_cols, len(raw_headers))
+        for row in raw_rows[: self.MAX_TABLE_ROWS]:
+            if isinstance(row, list):
+                inferred_cols = max(inferred_cols, len(row))
+
+        if inferred_cols <= 0:
+            return None, 0
+        col_count = min(inferred_cols, self.MAX_TABLE_COLS)
+
+        clean_align: List[str] = []
+        for idx in range(col_count):
+            val = str(raw_align[idx] if idx < len(raw_align) else "left").strip().lower()
+            clean_align.append(val if val in self.ALLOWED_TABLE_ALIGNS else "left")
+
+        total_chars = 0
+        clean_headers: List[List[Dict[str, Any]]] = []
+        if has_header:
+            for col_idx in range(col_count):
+                cell_raw = raw_headers[col_idx] if col_idx < len(raw_headers) else []
+                cell_segs, cell_chars = self._sanitize_inline_segments(cell_raw)
+                clean_headers.append(cell_segs)
+                total_chars += cell_chars
+
+        clean_rows: List[List[List[Dict[str, Any]]]] = []
+        for row_raw in raw_rows[: self.MAX_TABLE_ROWS]:
+            if not isinstance(row_raw, list):
+                continue
+            clean_row: List[List[Dict[str, Any]]] = []
+            for col_idx in range(col_count):
+                cell_raw = row_raw[col_idx] if col_idx < len(row_raw) else []
+                cell_segs, cell_chars = self._sanitize_inline_segments(cell_raw)
+                clean_row.append(cell_segs)
+                total_chars += cell_chars
+            clean_rows.append(clean_row)
+
+        if not has_header and not clean_rows:
+            return None, 0
+
+        return (
+            {
+                "has_header": has_header,
+                "align": clean_align,
+                "headers": clean_headers,
+                "rows": clean_rows,
+            },
+            total_chars,
+        )
+
+    def _sanitize_code_block_embed(self, raw_block: Any) -> tuple[Optional[Dict[str, Any]], int]:
+        if not isinstance(raw_block, dict):
+            return None, 0
+        raw_lang = str(raw_block.get("language") or "").strip().lower()
+        clean_lang = self._SAFE_CODE_LANG_RE.sub("", raw_lang)[: self.MAX_CODE_LANG_LEN]
+        raw_code = raw_block.get("code")
+        if raw_code is None:
+            raw_code = ""
+        if not isinstance(raw_code, str):
+            return None, 0
+        clean_code = raw_code.replace("\r\n", "\n").replace("\r", "\n")
+        return {"language": clean_lang, "code": clean_code}, len(clean_code)
+
+    def _sanitize_callout_embed(self, raw_callout: Any) -> tuple[Optional[Dict[str, Any]], int]:
+        if not isinstance(raw_callout, dict):
+            return None, 0
+        raw_kind = str(raw_callout.get("kind") or "note").strip().lower()
+        kind = raw_kind if raw_kind in self.ALLOWED_CALLOUT_KINDS else "note"
+        raw_title = raw_callout.get("title")
+        title = ""
+        if isinstance(raw_title, str):
+            title = raw_title.replace("\r\n", " ").replace("\n", " ").replace("\r", " ").strip()
+            title = title[: self.MAX_CALLOUT_TITLE_LEN]
+        body, body_chars = self._sanitize_inline_segments(raw_callout.get("body"))
+        return {"kind": kind, "title": title, "body": body}, len(title) + body_chars
+
     def _sanitize_delta(self, raw_delta: Any) -> Dict[str, Any]:
         if raw_delta is None:
             return {"ops": [{"insert": "\n"}]}
@@ -936,22 +1172,47 @@ class TheoryService:
                 continue
             insert = op.get("insert")
             clean_insert: Any
+            keep_attributes = True
 
             if isinstance(insert, str):
                 clean_insert = insert.replace("\r\n", "\n").replace("\r", "\n")
                 total_text += len(clean_insert)
             elif isinstance(insert, dict):
-                image_ref = insert.get("image")
-                if not isinstance(image_ref, str):
+                if "image" in insert and isinstance(insert.get("image"), str):
+                    sanitized_image = self._sanitize_image_ref(insert["image"])
+                    if not sanitized_image:
+                        continue
+                    clean_insert = {"image": sanitized_image}
+                elif "table" in insert:
+                    sanitized_table, table_chars = self._sanitize_table_embed(insert.get("table"))
+                    if sanitized_table is None:
+                        continue
+                    clean_insert = {"table": sanitized_table}
+                    total_text += table_chars
+                    keep_attributes = False
+                elif "code_block" in insert:
+                    sanitized_code, code_chars = self._sanitize_code_block_embed(insert.get("code_block"))
+                    if sanitized_code is None:
+                        continue
+                    clean_insert = {"code_block": sanitized_code}
+                    total_text += code_chars
+                    keep_attributes = False
+                elif "callout" in insert:
+                    sanitized_callout, callout_chars = self._sanitize_callout_embed(insert.get("callout"))
+                    if sanitized_callout is None:
+                        continue
+                    clean_insert = {"callout": sanitized_callout}
+                    total_text += callout_chars
+                    keep_attributes = False
+                elif insert.get("divider") is True:
+                    clean_insert = {"divider": True}
+                    keep_attributes = False
+                else:
                     continue
-                sanitized_image = self._sanitize_image_ref(image_ref)
-                if not sanitized_image:
-                    continue
-                clean_insert = {"image": sanitized_image}
             else:
                 continue
 
-            attributes = op.get("attributes")
+            attributes = op.get("attributes") if keep_attributes else None
             clean_op: Dict[str, Any] = {"insert": clean_insert}
             if isinstance(attributes, dict):
                 clean_attrs = self._sanitize_attributes(attributes)
@@ -966,26 +1227,59 @@ class TheoryService:
             clean_ops = [{"insert": "\n"}]
         return {"ops": clean_ops}
 
-    def _sanitize_attributes(self, attrs: Dict[str, Any]) -> Dict[str, Any]:
+    def _sanitize_attributes(
+        self,
+        attrs: Dict[str, Any],
+        *,
+        allowed_keys: Optional[set[str]] = None,
+    ) -> Dict[str, Any]:
+        allowed = allowed_keys if allowed_keys is not None else self.ALLOWED_DELTA_ATTRIBUTES
         clean: Dict[str, Any] = {}
         for key, value in attrs.items():
-            if key not in self.ALLOWED_DELTA_ATTRIBUTES:
+            if key not in allowed:
                 continue
-            if isinstance(value, (bool, int, float, str)):
-                if key == "link" and isinstance(value, str):
+            if not isinstance(value, (bool, int, float, str)):
+                continue
+            if key == "link":
+                if isinstance(value, str):
+                    sanitized_link = self._sanitize_link_url(value)
+                    if sanitized_link:
+                        clean[key] = sanitized_link
+            elif key in {"color", "background"}:
+                if isinstance(value, str):
+                    sanitized_color = self._sanitize_color_value(value)
+                    if sanitized_color:
+                        clean[key] = sanitized_color
+            elif key == "size":
+                if isinstance(value, str):
                     vv = value.strip()
-                    lower = vv.lower()
-                    if lower.startswith("javascript:") or lower.startswith("data:"):
-                        continue
-                    clean[key] = vv
-                elif key in {"list"} and isinstance(value, str):
-                    if value in {"ordered", "bullet", "check"}:
-                        clean[key] = value
-                elif key in {"align"} and isinstance(value, str):
-                    if value in {"left", "center", "right", "justify"}:
-                        clean[key] = value
-                else:
+                    if self._SAFE_SIZE_RE.match(vv):
+                        clean[key] = vv
+            elif key == "list":
+                if isinstance(value, str) and value in self.ALLOWED_LIST_VALUES:
                     clean[key] = value
+            elif key == "align":
+                if isinstance(value, str) and value in self.ALLOWED_ALIGN_VALUES:
+                    clean[key] = value
+            elif key == "header":
+                if isinstance(value, bool):
+                    continue
+                if isinstance(value, (int, float)) and int(value) == value and 1 <= int(value) <= 6:
+                    clean[key] = int(value)
+                elif isinstance(value, str) and value.isdigit() and 1 <= int(value) <= 6:
+                    clean[key] = int(value)
+            elif key == "indent":
+                if isinstance(value, bool):
+                    continue
+                if isinstance(value, (int, float)) and int(value) == value and 0 <= int(value) <= 4:
+                    clean[key] = int(value)
+                elif isinstance(value, str) and value.isdigit() and 0 <= int(value) <= 4:
+                    clean[key] = int(value)
+            elif key in {"bold", "italic", "underline", "strike", "code", "blockquote"}:
+                if value is True:
+                    clean[key] = True
+            else:
+                clean[key] = value
         return clean
 
     def _sanitize_image_ref(self, raw_value: str) -> Optional[str]:
@@ -1171,6 +1465,8 @@ class TheoryService:
                     sanitized = self._sanitize_image_ref(image_ref)
                     if sanitized:
                         cloned_op["insert"] = {"image": image_remap.get(sanitized, sanitized)}
+                else:
+                    cloned_op["insert"] = copy.deepcopy(insert)
             remapped_ops.append(cloned_op)
         return self._sanitize_delta({"ops": remapped_ops})
 

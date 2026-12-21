@@ -180,3 +180,75 @@ def test_complex_import_remaps_theory_when_id_conflicts(temp_dirs):
     finally:
         if os.path.exists(archive_path):
             os.remove(archive_path)
+
+
+def test_complex_bundle_roundtrip_preserves_delta_v2_rich_blocks(temp_dirs):
+    source_data, target_data = temp_dirs
+    _create_task(source_data, "mod1", "topic1", "task1")
+    source_env = _Env(source_data)
+    target_env = _Env(target_data)
+
+    rich_delta = {
+        "ops": [
+            {"insert": "Intro"},
+            {"insert": "\n", "attributes": {"header": 1}},
+            {
+                "insert": {
+                    "table": {
+                        "has_header": True,
+                        "align": ["left", "right"],
+                        "headers": [[{"text": "Key"}], [{"text": "Val"}]],
+                        "rows": [[[{"text": "A", "attrs": {"bold": True}}], [{"text": "10"}]]],
+                    }
+                }
+            },
+            {"insert": "\n"},
+            {"insert": {"code_block": {"language": "sql", "code": "SELECT 1;"}}},
+            {"insert": "\n"},
+            {"insert": {"callout": {"kind": "tip", "title": "Hint", "body": [{"text": "Check units"}]}}},
+            {"insert": "\n"},
+            {"insert": {"divider": True}},
+            {"insert": "\n"},
+        ]
+    }
+    source_env.theory_service.create_theory(
+        {
+            "id": "th_rich",
+            "title": "Rich theory",
+            "delta": rich_delta,
+        }
+    )
+    source_env.complex_service.create_complex(
+        {
+            "id": "cx_rich",
+            "name": "Rich Complex",
+            "description": "",
+            "tasks": ["mod1/topic1/task1"],
+            "chains": [],
+            "settings": {},
+            "theory_link": {"theory_id": "th_rich", "relation": "link"},
+        }
+    )
+
+    archive_path = source_env.complex_io.create_export_archive(["cx_rich"])
+    try:
+        result = target_env.complex_io.import_complexes_atomic(
+            archive_path,
+            params={
+                "complex_conflict_resolution": "new_id",
+                "task_conflict_resolution": "skip",
+                "theory_conflict_resolution": "reuse_if_same_hash",
+                "atomic_mode": "bundle",
+                "skip_errors": False,
+            },
+        )
+        assert result["ok"] is True
+        imported = target_env.theory_service.get_theory("th_rich", include_delta=True)
+        ops = imported["delta"]["ops"]
+        assert ops[2]["insert"]["table"]["rows"][0][0][0]["text"] == "A"
+        assert ops[4]["insert"]["code_block"]["language"] == "sql"
+        assert ops[6]["insert"]["callout"]["kind"] == "tip"
+        assert ops[8]["insert"]["divider"] is True
+    finally:
+        if os.path.exists(archive_path):
+            os.remove(archive_path)

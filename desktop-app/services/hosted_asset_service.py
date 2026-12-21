@@ -99,14 +99,29 @@ class HostedAssetService:
             return self._with_derived_fields(dedup) or dedup
 
         mime_type = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
+        asset_id = f"asset_{uuid.uuid4().hex}"
         managed_rel_path = self._ensure_blob_copied_to_managed_store(
             resolved,
             content_sha256=digest,
             original_filename=original_filename or resolved.name,
         )
+        # idx_actra_hosted_assets_storage_locator is globally unique across owners/scopes.
+        # If another user or scope already registered the content-addressed blob path,
+        # allocate an asset-scoped locator instead of failing with UniqueViolation or leaking ACLs.
+        locator_owner = self.repository.get_asset_by_storage_locator(
+            storage_root="state_root",
+            storage_rel_path=managed_rel_path,
+        )
+        if locator_owner is not None:
+            managed_rel_path = self._ensure_blob_copied_to_managed_store(
+                resolved,
+                content_sha256=digest,
+                original_filename=original_filename or resolved.name,
+                unique_suffix=asset_id,
+            )
         now = datetime.utcnow().isoformat() + "Z"
         record = {
-            "asset_id": f"asset_{uuid.uuid4().hex}",
+            "asset_id": asset_id,
             "owner_user_id": str(owner_user_id or "").strip() or None,
             "visibility_scope": str(visibility_scope or "private_workspace").strip()
             or "private_workspace",
@@ -176,13 +191,23 @@ class HostedAssetService:
         except ValueError as exc:
             raise ValueError(f"asset_path_outside_managed_roots:{resolved}") from exc
 
-    def _managed_blob_relative_path(self, *, content_sha256: str, original_filename: str) -> str:
+    def _managed_blob_relative_path(
+        self,
+        *,
+        content_sha256: str,
+        original_filename: str,
+        unique_suffix: Optional[str] = None,
+    ) -> str:
         clean_sha = str(content_sha256 or "").strip().lower()
         if not clean_sha:
             raise ValueError("content_sha256_required")
         suffix = Path(str(original_filename or "")).suffix.strip().lower()
         if not suffix:
             suffix = mimetypes.guess_extension(mimetypes.guess_type(str(original_filename or ""))[0] or "") or ""
+        if unique_suffix:
+            safe_tag = "".join(ch for ch in str(unique_suffix) if ch.isalnum() or ch in {"_", "-"})[:40]
+            if safe_tag:
+                return f"asset_blobs/{clean_sha[:2]}/{clean_sha[2:4]}/{clean_sha}--{safe_tag}{suffix}"
         return f"asset_blobs/{clean_sha[:2]}/{clean_sha[2:4]}/{clean_sha}{suffix}"
 
     def _ensure_blob_copied_to_managed_store(
@@ -191,10 +216,12 @@ class HostedAssetService:
         *,
         content_sha256: str,
         original_filename: str,
+        unique_suffix: Optional[str] = None,
     ) -> str:
         rel_path = self._managed_blob_relative_path(
             content_sha256=content_sha256,
             original_filename=original_filename,
+            unique_suffix=unique_suffix,
         )
         target = (self.persistence_settings.state_root / rel_path).resolve()
         target.parent.mkdir(parents=True, exist_ok=True)

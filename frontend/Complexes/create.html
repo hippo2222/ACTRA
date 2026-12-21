@@ -19,7 +19,9 @@
   <script src="/assets/PageBoot.js"></script>
 
   <link href="/assets/tailwind.css?v=1.2" rel="stylesheet" />
+  <link href="/assets/theory-rich-content.css?v=1" rel="stylesheet" />
   <link href="/assets/onboarding-tour.css?v=complex-editor-onboarding-5" rel="stylesheet" />
+  <script src="/assets/TheoryDeltaEngine.js?v=1"></script>
 
 
   <style>
@@ -246,11 +248,11 @@
     }
 
     .add-btn-premium:disabled {
-      background-color: var(--color-surface-1) !important;
+      background: var(--color-surface-2) !important;
       background-image: none !important;
-      color: var(--color-text-secondary) !important;
-      border: 1px solid var(--color-border-normal) !important;
-      box-shadow: none;
+      color: var(--color-text-muted) !important;
+      border: 1px solid var(--color-border-subtle) !important;
+      box-shadow: none !important;
       cursor: not-allowed;
       opacity: 1;
     }
@@ -529,15 +531,20 @@
     }
 
     .module-icon {
-      font-size: 2rem;
+      width: 2.35rem;
+      height: 2.35rem;
+      flex: 0 0 2.35rem;
+      font-size: 1.3rem !important;
+      line-height: 1 !important;
       color: var(--color-text-secondary);
       background: var(--color-page-builder-module-icon-bg);
-      border: 1.5px solid var(--color-border-subtle);
-      padding: 0.5rem;
-      border-radius: 0.75rem;
-      display: flex;
+      border: 1px solid var(--color-border-subtle);
+      padding: 0;
+      border-radius: 0.65rem;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
     }
 
     .module-name {
@@ -1760,28 +1767,28 @@
 
     .cx-editor-header {
       min-height: 76px;
-      padding: 0.9rem 1.25rem;
-      gap: 1rem 1.25rem;
+      padding: 0.55rem 1.15rem;
+      gap: 0.5rem 1rem;
       align-items: center;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
 
     .cx-editor-header__left {
       min-width: 0;
-      flex: 1 1 460px;
+      flex: 1 1 auto;
       display: flex;
-      align-items: flex-start;
-      gap: 0.875rem;
+      align-items: center;
+      gap: 0.65rem;
     }
 
     .cx-editor-header__back {
       flex: 0 0 auto;
-      width: 2.5rem;
-      height: 2.5rem;
+      width: 2.2rem;
+      height: 2.2rem;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      border-radius: 0.875rem;
+      border-radius: 0.75rem;
       border: 1px solid transparent;
       color: var(--color-text-muted);
       transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
@@ -1798,41 +1805,48 @@
       flex: 1 1 auto;
       display: flex;
       flex-direction: column;
-      gap: 0.45rem;
-      padding-top: 0.1rem;
+      gap: 0.18rem;
+      padding-top: 0;
     }
 
     .cx-editor-header__title-row {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 0.625rem 0.75rem;
+      flex-wrap: nowrap;
+      gap: 0.5rem;
       min-width: 0;
     }
 
     .cx-editor-header__title {
       margin: 0;
       min-width: 0;
-      font-size: 1.375rem;
-      line-height: 1.15;
+      flex-shrink: 0;
+      font-size: 1.15rem;
+      line-height: 1.2;
       letter-spacing: -0.02em;
       color: var(--color-text-main);
       font-weight: 750;
+      white-space: nowrap;
     }
 
     .cx-editor-header__state-pills {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 0.5rem;
+      flex-wrap: nowrap;
+      gap: 0.375rem;
+      min-width: 0;
     }
 
     .cx-editor-header__meta-row {
-      min-height: 1.5rem;
+      min-height: 0;
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 0.5rem 0.875rem;
+      gap: 0.35rem 0.75rem;
+    }
+
+    .cx-editor-header__meta-row:not(:has(> :not([hidden]))) {
+      display: none;
     }
 
     .cx-editor-header__meta-text {
@@ -1860,11 +1874,16 @@
     .cx-editor-header__last-saved {
       display: inline-flex;
       align-items: center;
-      gap: 0.4rem;
-      min-height: 1.5rem;
-      padding-left: 0.875rem;
-      border-left: 1px solid var(--color-page-builder-border-strong);
+      gap: 0.35rem;
+      min-height: 1.15rem;
+      padding-left: 0;
+      border-left: none;
       white-space: nowrap;
+    }
+
+    #save-status:not([hidden]) + .cx-editor-header__last-saved {
+      padding-left: 0.75rem;
+      border-left: 1px solid var(--color-page-builder-border-strong);
     }
 
     .cx-editor-header__last-saved[hidden] {
@@ -1872,13 +1891,13 @@
     }
 
     .cx-editor-header__last-saved-label {
-      font-size: 0.8125rem;
+      font-size: 0.72rem;
       line-height: 1.2;
       color: var(--color-text-secondary);
     }
 
     .cx-editor-header__last-saved-value {
-      font-size: 0.8125rem;
+      font-size: 0.72rem;
       line-height: 1.2;
       color: var(--color-text-main);
       font-weight: 650;
@@ -1888,10 +1907,10 @@
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      flex-wrap: wrap;
-      gap: 0.625rem;
+      flex-wrap: nowrap;
+      gap: 0.45rem;
       margin-left: auto;
-      flex: 0 1 auto;
+      flex: 0 0 auto;
     }
 
     .cx-header-pill,
@@ -1899,13 +1918,13 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-height: 1.8rem;
-      padding: 0.375rem 0.75rem;
+      min-height: 1.5rem;
+      padding: 0.25rem 0.6rem;
       border-radius: 999px;
       white-space: nowrap;
       text-align: center;
       line-height: 1;
-      font-size: 0.75rem;
+      font-size: 0.7rem;
       font-weight: 700;
       letter-spacing: 0.01em;
     }
@@ -1919,13 +1938,27 @@
     #history-btn,
     #publish-btn,
     #save-btn {
-      min-height: 2.35rem;
+      min-height: 2.1rem;
     }
 
     #history-btn,
     #publish-btn {
-      padding-left: 0.875rem;
-      padding-right: 0.875rem;
+      padding-left: 0.7rem;
+      padding-right: 0.7rem;
+    }
+
+    #publish-btn .cx-publish-btn__badge {
+      min-height: 1.2rem;
+      padding: 0.12rem 0.45rem;
+      font-size: 0.65rem;
+      font-weight: 700;
+      line-height: 1.1;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    #publish-btn .cx-publish-btn__badge[hidden] {
+      display: none !important;
     }
 
     #publish-btn.cx-publish-btn--stale {
@@ -1948,7 +1981,14 @@
 
     @media (max-width: 1024px) {
       .cx-editor-header {
-        padding: 0.85rem 1rem;
+        padding: 0.7rem 1rem;
+        flex-wrap: wrap;
+      }
+
+      .cx-editor-header__title-row,
+      .cx-editor-header__state-pills,
+      .cx-editor-header__actions {
+        flex-wrap: wrap;
       }
 
       .cx-editor-header__state-pills {
@@ -2829,6 +2869,15 @@
       border-color: var(--color-primary-dark) !important;
     }
 
+    #add-from-catalog:disabled {
+      background: var(--color-surface-2) !important;
+      color: var(--color-text-muted) !important;
+      border: 1px solid var(--color-border-subtle) !important;
+      box-shadow: none !important;
+      cursor: not-allowed !important;
+      opacity: 1 !important;
+    }
+
     #add-from-catalog .material-symbols-outlined {
       color: currentColor !important;
     }
@@ -3097,8 +3146,9 @@
         class="h-9 inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-1 px-3 text-text-secondary hover:text-primary hover:border-primary hover:bg-bg-hover transition-colors disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:text-text-secondary disabled:hover:border-border-subtle disabled:hover:bg-surface-1"
         title="Публикация комплекса"
         data-i18n-title="create.publish_title">
-        <span class="material-symbols-outlined text-[18px]">public</span>
-        <span class="hidden sm:inline text-xs font-semibold" data-i18n="create.publish_btn">Публикация</span>
+        <span id="publish-btn-icon" class="material-symbols-outlined text-[17px]">public_off</span>
+        <span id="publish-btn-label" class="hidden sm:inline text-xs font-semibold" data-i18n="create.publish_btn">Публикация</span>
+        <span id="publish-btn-status" class="cx-publish-btn__badge cx-mini-pill cx-mini-pill--muted hidden sm:inline-flex items-center" hidden></span>
       </button>
 
       <!-- Save Button -->
@@ -3249,29 +3299,44 @@
                       <button id="theory-underline" type="button" class="theory-toolbar-btn" title="Подчёркнутый (Ctrl+U)" data-i18n-title="create.fmt_underline">
                         <span class="material-symbols-outlined">format_underlined</span>
                       </button>
+                      <button id="theory-strike" type="button" class="theory-toolbar-btn" title="Зачёркнутый" data-i18n-title="the.fmt_strike">
+                        <span class="material-symbols-outlined">strikethrough_s</span>
+                      </button>
+                      <button id="theory-inline-code" type="button" class="theory-toolbar-btn" title="Инлайн-код" data-i18n-title="the.fmt_inline_code">
+                        <span class="material-symbols-outlined">code</span>
+                      </button>
+                      <button id="theory-link-btn" type="button" class="theory-toolbar-btn" title="Ссылка" data-i18n-title="the.fmt_link">
+                        <span class="material-symbols-outlined">link</span>
+                      </button>
                       <span class="theory-toolbar-sep"></span>
-                      <button id="theory-h1" type="button" class="theory-toolbar-btn theory-toolbar-btn--text"
-                        title="Заголовок 1" data-i18n-title="create.fmt_h1">H1</button>
-                      <button id="theory-h2" type="button" class="theory-toolbar-btn theory-toolbar-btn--text"
-                        title="Заголовок 2" data-i18n-title="create.fmt_h2">H2</button>
+                      <select id="theory-heading-select" class="theory-heading-select" data-disable-in-table aria-label="Стиль блока" data-i18n-aria="the.fmt_heading_select">
+                        <option value="p" data-i18n="the.fmt_normal">Обычный</option>
+                        <option value="h1">H1</option>
+                        <option value="h2">H2</option>
+                        <option value="h3">H3</option>
+                        <option value="h4">H4</option>
+                      </select>
                       <span class="theory-toolbar-sep"></span>
-                      <button id="theory-ul" type="button" class="theory-toolbar-btn" title="Маркированный список" data-i18n-title="create.fmt_ul">
+                      <button id="theory-ul" type="button" class="theory-toolbar-btn" data-disable-in-table title="Маркированный список" data-i18n-title="create.fmt_ul">
                         <span class="material-symbols-outlined">format_list_bulleted</span>
                       </button>
-                      <button id="theory-ol" type="button" class="theory-toolbar-btn" title="Нумерованный список" data-i18n-title="create.fmt_ol">
+                      <button id="theory-ol" type="button" class="theory-toolbar-btn" data-disable-in-table title="Нумерованный список" data-i18n-title="create.fmt_ol">
                         <span class="material-symbols-outlined">format_list_numbered</span>
                       </button>
+                      <button id="theory-checklist" type="button" class="theory-toolbar-btn" data-disable-in-table title="Чеклист" data-i18n-title="the.fmt_checklist">
+                        <span class="material-symbols-outlined">checklist</span>
+                      </button>
                       <span class="theory-toolbar-sep"></span>
-                      <button id="theory-align-left" type="button" class="theory-toolbar-btn" title="По левому краю" data-i18n-title="create.fmt_align_left">
+                      <button id="theory-align-left" type="button" class="theory-toolbar-btn" data-disable-in-table title="По левому краю" data-i18n-title="create.fmt_align_left">
                         <span class="material-symbols-outlined">format_align_left</span>
                       </button>
-                      <button id="theory-align-center" type="button" class="theory-toolbar-btn" title="По центру" data-i18n-title="create.fmt_align_center">
+                      <button id="theory-align-center" type="button" class="theory-toolbar-btn" data-disable-in-table title="По центру" data-i18n-title="create.fmt_align_center">
                         <span class="material-symbols-outlined">format_align_center</span>
                       </button>
-                      <button id="theory-align-right" type="button" class="theory-toolbar-btn" title="По правому краю" data-i18n-title="create.fmt_align_right">
+                      <button id="theory-align-right" type="button" class="theory-toolbar-btn" data-disable-in-table title="По правому краю" data-i18n-title="create.fmt_align_right">
                         <span class="material-symbols-outlined">format_align_right</span>
                       </button>
-                      <button id="theory-align-justify" type="button" class="theory-toolbar-btn" title="По ширине" data-i18n-title="create.fmt_align_justify">
+                      <button id="theory-align-justify" type="button" class="theory-toolbar-btn" data-disable-in-table title="По ширине" data-i18n-title="create.fmt_align_justify">
                         <span class="material-symbols-outlined">format_align_justify</span>
                       </button>
                       <span class="theory-toolbar-sep"></span>
@@ -3285,10 +3350,30 @@
                           class="hidden absolute left-0 top-full mt-1 z-50 rounded-xl border border-border-subtle bg-surface-1 shadow-xl p-2">
                         </div>
                       </div>
+                      <button id="theory-highlight-btn" type="button" class="theory-toolbar-btn" title="Выделить маркером" data-i18n-title="the.fmt_highlight">
+                        <span class="material-symbols-outlined">ink_highlighter</span>
+                      </button>
                       <span class="theory-toolbar-sep"></span>
-                      <button id="theory-image-btn" type="button" class="theory-toolbar-btn"
+                      <button id="theory-table-btn" type="button" class="theory-toolbar-btn" data-disable-in-table title="Вставить таблицу" data-i18n-title="the.fmt_table">
+                        <span class="material-symbols-outlined">table_chart</span>
+                      </button>
+                      <button id="theory-code-block-btn" type="button" class="theory-toolbar-btn" data-disable-in-table title="Блок кода" data-i18n-title="the.fmt_code_block">
+                        <span class="material-symbols-outlined">data_object</span>
+                      </button>
+                      <button id="theory-callout-btn" type="button" class="theory-toolbar-btn" data-disable-in-table title="Врезка (Примечание)" data-i18n-title="the.fmt_callout">
+                        <span class="material-symbols-outlined">info</span>
+                      </button>
+                      <button id="theory-divider-btn" type="button" class="theory-toolbar-btn" data-disable-in-table title="Разделитель" data-i18n-title="the.fmt_divider">
+                        <span class="material-symbols-outlined">horizontal_rule</span>
+                      </button>
+                      <span class="theory-toolbar-sep"></span>
+                      <button id="theory-image-btn" type="button" class="theory-toolbar-btn" data-disable-in-table
                         title="Вставить изображение" data-i18n-title="create.fmt_image">
                         <span class="material-symbols-outlined">add_photo_alternate</span>
+                      </button>
+                      <button id="theory-import-btn" type="button" class="theory-toolbar-btn"
+                        title="Импорт теории из файла" data-i18n-title="the.import_btn_title">
+                        <span class="material-symbols-outlined">upload_file</span>
                       </button>
                       <input id="theory-image-input" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.svg"
                         class="hidden" />
@@ -3339,8 +3424,32 @@
                           <span class="material-symbols-outlined">flip</span>
                         </button>
                       </div>
+
+                      <!-- Contextual Table Controls Bar -->
+                      <div id="theory-table-controls" class="theory-table-controls-bar" role="toolbar" aria-label="Управление таблицей" data-i18n-aria="the.tbl_controls_aria">
+                        <button type="button" class="theory-table-ctrl-btn" data-table-action="add-row-above" data-i18n="the.tbl_row_above" title="Добавить строку выше">+ Строка ↑</button>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-action="add-row-below" data-i18n="the.tbl_row_below" title="Добавить строку ниже">+ Строка ↓</button>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-action="remove-row" data-i18n="the.tbl_row_del" title="Удалить текущую строку">− Строка</button>
+                        <span class="theory-toolbar-sep" style="height:1.25rem"></span>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-action="add-col-left" data-i18n="the.tbl_col_left" title="Добавить столбец слева">+ Столб. ←</button>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-action="add-col-right" data-i18n="the.tbl_col_right" title="Добавить столбец справа">+ Столб. →</button>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-action="remove-col" data-i18n="the.tbl_col_del" title="Удалить текущий столбец">− Столб.</button>
+                        <span class="theory-toolbar-sep" style="height:1.25rem"></span>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-action="toggle-header" data-i18n="the.tbl_header_toggle" title="Включить/выключить строку заголовка">Шапка</button>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-align="left" data-i18n-title="create.fmt_align_left" data-i18n-aria="create.fmt_align_left" title="По левому краю" aria-label="По левому краю"><span class="material-symbols-outlined text-[15px]">format_align_left</span></button>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-align="center" data-i18n-title="create.fmt_align_center" data-i18n-aria="create.fmt_align_center" title="По центру" aria-label="По центру"><span class="material-symbols-outlined text-[15px]">format_align_center</span></button>
+                        <button type="button" class="theory-table-ctrl-btn" data-table-align="right" data-i18n-title="create.fmt_align_right" data-i18n-aria="create.fmt_align_right" title="По правому краю" aria-label="По правому краю"><span class="material-symbols-outlined text-[15px]">format_align_right</span></button>
+                        <button type="button" class="theory-table-ctrl-btn theory-table-ctrl-btn--danger" data-table-action="delete-table" data-i18n-title="the.tbl_delete" title="Удалить таблицу">
+                          <span class="material-symbols-outlined text-[14px]">delete</span>
+                          <span data-i18n="the.tbl_delete">Удалить таблицу</span>
+                        </button>
+                      </div>
                     </div>
-                  <!-- Блоки теории: ВЫШЕ редактора, видна всегда при наличии теории -->
+                  <div id="theory-editor"
+                    class="w-full min-h-[240px] rounded-xl border border-border-subtle bg-surface-1 p-4 text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary-light"
+                    contenteditable="true"></div>
+                  <p class="text-xs text-text-muted" data-i18n="create.theory_storage_info">Формат хранения: Delta JSON. Изображения сохраняются вместе с файлами комплексов.</p>
+                  <!-- Блоки теории: сразу под редактором, чтобы тулбар оставался прижат к полю ввода -->
                   <div id="theory-blocks-management-section" class="flex flex-col gap-2.5" hidden>
                     <div class="flex items-center justify-between gap-2">
                       <div class="flex items-center gap-1.5 min-w-0">
@@ -3387,15 +3496,14 @@
                           </button>
                         </div>
                       </div>
+                      <div id="theory-blocks-version-warning" class="hidden theory-import-warning-box" data-i18n="create.blocks_version_warning">
+                        Связанная теория была изменена вне этого комплекса — проверьте границы выделенных блоков.
+                      </div>
                       <div id="theory-blocks-list" class="flex flex-col gap-2">
                         <p class="text-xs text-text-muted" data-i18n="create.no_theory_blocks_yet">Блоки пока не созданы. Выделите текст в теории или нажмите «Новый блок».</p>
                       </div>
                     </div>
                   </div>
-                  <div id="theory-editor"
-                    class="w-full min-h-[240px] rounded-xl border border-border-subtle bg-surface-1 p-4 text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary-light"
-                    contenteditable="true"></div>
-                  <p class="text-xs text-text-muted" data-i18n="create.theory_storage_info">Формат хранения: Delta JSON. Изображения сохраняются вместе с файлами комплексов.</p>
                   </div>
                 </div>
               </div>
@@ -3546,7 +3654,8 @@
               data-onboarding-target="complex-editor-add-selected"
               class="add-btn-premium w-full h-11 rounded-lg font-semibold text-sm transition-all duration-200 flex items-center justify-center gap-2 disabled:cursor-not-allowed"
               aria-label="Добавить выбранные задания (0)"
-              data-i18n-aria="create.add_selected_aria">
+              data-i18n-aria="create.add_selected_aria"
+              disabled>
 
               <span class="material-symbols-outlined text-xl">add_circle</span>
 
@@ -4376,11 +4485,17 @@
 
       const loading = state.publication.loading === true;
 
-      const labelEl = btn.querySelector('span:last-child');
+      const labelEl = document.getElementById('publish-btn-label') || btn.querySelector('span:last-child');
+      const iconEl = document.getElementById('publish-btn-icon');
+      const inlineBadgeEl = document.getElementById('publish-btn-status');
       const archivedSource = isCurrentComplexPremiumArchived();
 
       btn.disabled = loading || !complexId || (archivedSource && !publication);
       btn.classList.toggle('cx-publish-btn--stale', notice.kind === 'stale');
+
+      if (iconEl) {
+        iconEl.textContent = notice.kind === 'stale' ? 'campaign' : (publication ? 'public' : 'public_off');
+      }
 
       if (labelEl) {
         labelEl.textContent = archivedSource && !publication
@@ -4402,30 +4517,31 @@
               : `${wt('create.manage_pub_prefix', 'Управление публикацией')}: ${getCatalogVisibilityLabel(publication.catalog_visibility)}`
             : notice.tooltip;
 
-      badge.className = 'cx-header-pill cx-mini-pill cx-mini-pill--muted';
+      // Always keep the legacy left-row badge hidden; status is merged into #publish-btn
+      badge.textContent = '';
+      badge.hidden = true;
+
+      if (!inlineBadgeEl) return;
 
       if (!complexId) {
-        badge.textContent = '';
-        badge.hidden = true;
+        inlineBadgeEl.textContent = '';
+        inlineBadgeEl.hidden = true;
         return;
       }
 
-      badge.hidden = false;
-
+      inlineBadgeEl.hidden = false;
       if (notice.kind === 'stale') {
-        badge.className = 'cx-header-pill cx-mini-pill cx-mini-pill--warning';
-        badge.textContent = notice.badgeText;
+        inlineBadgeEl.className = 'cx-publish-btn__badge cx-mini-pill cx-mini-pill--warning hidden sm:inline-flex items-center';
+        inlineBadgeEl.textContent = notice.badgeText;
         return;
       }
-
       if (!publication) {
-        badge.className = 'cx-header-pill cx-mini-pill cx-mini-pill--muted';
-        badge.textContent = notice.badgeText || wt('create.not_published', 'Не опубликован');
+        inlineBadgeEl.className = 'cx-publish-btn__badge cx-mini-pill cx-mini-pill--muted hidden sm:inline-flex items-center';
+        inlineBadgeEl.textContent = notice.badgeText || wt('create.not_published', 'Не опубликован');
         return;
       }
-
-      badge.className = `cx-header-pill cx-mini-pill ${getCatalogVisibilityToneClass(publication.catalog_visibility)}`;
-      badge.textContent = getCatalogVisibilityLabel(publication.catalog_visibility);
+      inlineBadgeEl.className = `cx-publish-btn__badge cx-mini-pill ${getCatalogVisibilityToneClass(publication.catalog_visibility)} hidden sm:inline-flex items-center`;
+      inlineBadgeEl.textContent = getCatalogVisibilityLabel(publication.catalog_visibility);
 
     }
 
@@ -7324,9 +7440,12 @@
 
       if (selectedEl) {
         const inComplex = (typeof state !== 'undefined' && state.selectedTasks) ? state.selectedTasks.length : 0;
-        const total = selected.size + inComplex;
+        const total = selected.size;
         selectedEl.textContent = `${wt('create.selected_prefix', 'Выбрано')}: ${total}`;
         selectedEl.setAttribute('data-count', total.toString());
+        selectedEl.title = inComplex > 0
+          ? `${wt('create.in_complex_badge', 'В комплексе')}: ${inComplex}`
+          : '';
 
         // Update visual state based on count
         if (total === 0) {
@@ -7355,6 +7474,21 @@
           cb.checked = refs.length > 0;
           cb.indeterminate = false;
           cb.title = wt('create.all_tasks_in_complex', 'Все задания уже в комплексе');
+          const hdr = cb.closest('.module-card-header, .topic-card-header');
+          if (hdr && !hdr.querySelector('.catalog-all-added-pill')) {
+            const pill = document.createElement('span');
+            pill.className = 'catalog-all-added-pill px-2 py-0.5 rounded-full text-[10px] font-semibold border border-border-subtle bg-surface-2 text-text-secondary shrink-0 mr-1';
+            pill.textContent = wt('create.in_complex_badge', 'В комплексе');
+            const expandBtn = hdr.querySelector('.module-expand, .topic-expand');
+            if (expandBtn && expandBtn.parentElement) expandBtn.parentElement.insertBefore(pill, expandBtn);
+            else hdr.appendChild(pill);
+          }
+        } else {
+          const hdr = cb.closest('.module-card-header, .topic-card-header');
+          hdr?.querySelector('.catalog-all-added-pill')?.remove();
+        }
+        if (avail.length === 0) {
+          // already handled above
         } else if (selCount === avail.length) {
           cb.disabled = false;
           cb.checked = true;
@@ -7922,6 +8056,9 @@
     }
 
     function deltaToTheoryLines(delta) {
+      if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.deltaToLines === "function") {
+        return window.TheoryDeltaEngine.deltaToLines(delta);
+      }
       const ops = delta && Array.isArray(delta.ops) ? delta.ops : [];
       const lines = [];
       let segments = [];
@@ -8014,6 +8151,9 @@
     }
 
     function renderTheoryDeltaToHtml(delta) {
+      if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.renderDeltaToHtml === "function") {
+        return window.TheoryDeltaEngine.renderDeltaToHtml(delta, { mode: "viewer" });
+      }
       const lines = deltaToTheoryLines(delta);
       const blocks = [];
       let activeListType = null;
@@ -8069,10 +8209,20 @@
     function renderTheoryDeltaToEditor(delta) {
       const editor = document.getElementById("theory-editor");
       if (!editor) return;
-      editor.innerHTML = renderTheoryDeltaToHtml(delta);
+      const editable = isTheoryEditingEnabled();
+      if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.renderDeltaToEditor === "function") {
+        window.TheoryDeltaEngine.renderDeltaToEditor(editor, delta || { ops: [{ insert: "\n" }] }, {
+          mode: editable ? "editor" : "viewer",
+          enableBlockBindChip: true,
+        });
+      } else {
+        editor.innerHTML = renderTheoryDeltaToHtml(delta);
+      }
       deselectTheoryImage();
       tagTheoryEditorLines();
+      stampTheoryBlockBoundsOnDom();
       renderTheoryBlockHighlightsInEditor();
+      renderTheoryBlocksVersionWarning();
     }
 
     // ==========================================
@@ -8090,12 +8240,130 @@
       };
     }
 
+    function getCurrentBlockTheoryId() {
+      return String(state.theory?.theoryId || state.complexTheoryContext?.theoryLink?.theory_id || "th_main").trim();
+    }
+
+    function mergeAndDedupeTheoryBlockRanges(ranges) {
+      if (!Array.isArray(ranges)) return [];
+      const groups = new Map();
+      ranges.forEach((r) => {
+        if (!r || typeof r !== "object" || !r.block_id) return;
+        const thId = String(r.theory_id || getCurrentBlockTheoryId()).trim();
+        const start = Number(r.line_start);
+        const end = Number(r.line_end);
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) return;
+        const key = `${r.block_id}::${thId}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push([start, end]);
+      });
+      const merged = [];
+      groups.forEach((intervals, key) => {
+        const [block_id, theory_id] = key.split("::");
+        intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        const stack = [];
+        intervals.forEach(([s, e]) => {
+          if (!stack.length || s > stack[stack.length - 1][1] + 1) {
+            stack.push([s, e]);
+          } else {
+            stack[stack.length - 1][1] = Math.max(stack[stack.length - 1][1], e);
+          }
+        });
+        stack.forEach(([s, e]) => merged.push({ block_id, theory_id, line_start: s, line_end: e }));
+      });
+      return merged;
+    }
+
+    function stampTheoryBlockBoundsOnDom() {
+      const editor = document.getElementById("theory-editor");
+      if (!editor) return;
+      tagTheoryEditorLines();
+      const currentTheoryId = getCurrentBlockTheoryId();
+      const ranges = Array.isArray(state.theoryBlockRanges) ? state.theoryBlockRanges : [];
+      editor.querySelectorAll("[data-line-idx]").forEach((el) => {
+        const lIdx = parseInt(el.getAttribute("data-line-idx"), 10);
+        if (isNaN(lIdx)) return;
+        const matchedIds = [];
+        ranges.forEach((r) => {
+          if (!r || typeof r !== "object" || !r.block_id) return;
+          const rThId = String(r.theory_id || "").trim();
+          if (rThId && currentTheoryId && rThId !== currentTheoryId && rThId !== "default_theory") return;
+          if (lIdx >= (r.line_start || 0) && lIdx <= (r.line_end || 0) && !matchedIds.includes(r.block_id)) {
+            matchedIds.push(r.block_id);
+          }
+        });
+        if (matchedIds.length) el.setAttribute("data-bound-blocks", matchedIds.join(","));
+        else el.removeAttribute("data-bound-blocks");
+      });
+    }
+
+    function syncTheoryBlockRangesFromDom() {
+      const editor = document.getElementById("theory-editor");
+      if (!editor || !Array.isArray(state.theoryBlockRanges) || !state.theoryBlockRanges.length) return;
+      const currentTheoryId = getCurrentBlockTheoryId();
+      const hadAnyForCurrent = state.theoryBlockRanges.some((r) => {
+        const rThId = String(r?.theory_id || "").trim();
+        return !rThId || rThId === currentTheoryId || rThId === "default_theory";
+      });
+      if (!hadAnyForCurrent) return;
+
+      tagTheoryEditorLines();
+      const otherRanges = state.theoryBlockRanges.filter((r) => {
+        const rThId = String(r?.theory_id || "").trim();
+        return rThId && rThId !== currentTheoryId && rThId !== "default_theory";
+      });
+
+      const rebuilt = [];
+      editor.querySelectorAll("[data-bound-blocks]").forEach((el) => {
+        const lIdx = parseInt(el.getAttribute("data-line-idx"), 10);
+        if (isNaN(lIdx)) return;
+        const ids = String(el.getAttribute("data-bound-blocks") || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter((id) => id && state.theoryBlocks && state.theoryBlocks[id]);
+        ids.forEach((bId) => {
+          rebuilt.push({ block_id: bId, theory_id: currentTheoryId, line_start: lIdx, line_end: lIdx });
+        });
+      });
+
+      state.theoryBlockRanges = mergeAndDedupeTheoryBlockRanges([...otherRanges, ...rebuilt]);
+      renderTheoryBlocksManagementSection();
+      renderTheoryBlockHighlightsInEditor();
+    }
+
+    function renderTheoryBlocksVersionWarning() {
+      const warnEl = document.getElementById("theory-blocks-version-warning");
+      if (!warnEl) return;
+      const currentTheoryId = getCurrentBlockTheoryId();
+      const savedVer = state.theoryBlockVersions?.[currentTheoryId];
+      const liveVer = state.theory?.version;
+      const hasRangesForCurrent = (state.theoryBlockRanges || []).some((r) => !r.theory_id || r.theory_id === currentTheoryId);
+      const mismatch = Boolean(hasRangesForCurrent && savedVer && liveVer && String(savedVer) !== String(liveVer));
+      warnEl.classList.toggle("hidden", !mismatch);
+    }
+
+    function removeTheoryBlockRange(blockId, lineStart, lineEnd, theoryId) {
+      if (!Array.isArray(state.theoryBlockRanges)) return;
+      state.theoryBlockRanges = state.theoryBlockRanges.filter((r) => {
+        if (!r || typeof r !== "object") return false;
+        return !(r.block_id === blockId && Number(r.line_start) === Number(lineStart) && Number(r.line_end) === Number(lineEnd) && String(r.theory_id || "") === String(theoryId || ""));
+      });
+      stampTheoryBlockBoundsOnDom();
+      markDirty();
+      renderTheoryBlocksManagementSection();
+      renderTheoryBlockHighlightsInEditor();
+    }
+
     function toggleTheoryBlockMode(forceState) {
       state.theoryBlockModeActive = forceState !== undefined ? !!forceState : !state.theoryBlockModeActive;
       const btn = document.getElementById("theory-block-mode-toggle");
       if (btn) {
         btn.classList.toggle("is-active", state.theoryBlockModeActive);
         btn.setAttribute("aria-checked", state.theoryBlockModeActive ? "true" : "false");
+      }
+      const editorEl = document.getElementById("theory-editor");
+      if (editorEl) {
+        editorEl.classList.toggle("theory-block-marking-active", state.theoryBlockModeActive);
       }
       if (!state.theoryBlockModeActive) {
         hideTheoryBlockFloatingPanel();
@@ -8109,6 +8377,10 @@
     function tagTheoryEditorLines() {
       const editor = document.getElementById("theory-editor");
       if (!editor) return;
+      if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.tagEditorLines === "function") {
+        window.TheoryDeltaEngine.tagEditorLines(editor);
+        return;
+      }
       const blockTags = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote"];
       let lineIdx = 0;
       const walk = (parent) => {
@@ -8138,9 +8410,11 @@
         el.classList.remove("theory-editor-line-highlighted");
       });
 
+      const editorEl = document.getElementById("theory-editor");
+      if (editorEl) editorEl.classList.toggle("theory-block-marking-active", Boolean(state.theoryBlockModeActive));
       if (!state.theoryBlocks || Object.keys(state.theoryBlocks).length === 0) return;
       if (!state.theoryBlockModeActive) return;
-      const currentTheoryId = String(state.theory?.theoryId || state.complexTheoryContext?.theoryLink?.theory_id || "default_theory").trim();
+      const currentTheoryId = getCurrentBlockTheoryId();
       const ranges = Array.isArray(state.theoryBlockRanges) ? state.theoryBlockRanges : [];
 
       lines.forEach((el) => {
@@ -8150,7 +8424,7 @@
         const matchingRanges = ranges.filter((r) => {
           if (!r || typeof r !== "object") return false;
           const rThId = String(r.theory_id || "").trim();
-          if (rThId && currentTheoryId && rThId !== currentTheoryId && currentTheoryId !== "default_theory") {
+          if (rThId && currentTheoryId && rThId !== currentTheoryId && rThId !== "default_theory") {
             return false;
           }
           return lIdx >= (r.line_start || 0) && lIdx <= (r.line_end || 0);
@@ -8169,13 +8443,29 @@
       });
     }
 
-    function showTheoryBlockFloatingPanel(rect) {
+    let _pendingExplicitTheoryRange = null;
+
+    function showTheoryBlockFloatingPanel(rect, explicitRange = null) {
       const panel = document.getElementById("theory-block-floating-panel");
       const chipsContainer = document.getElementById("theory-floating-block-chips");
       if (!panel || !chipsContainer) return;
 
+      _pendingExplicitTheoryRange = explicitRange || null;
       chipsContainer.innerHTML = "";
       const blockIds = Object.keys(state.theoryBlocks || {});
+      if (!blockIds.length && explicitRange) {
+        const formRow = document.getElementById("theory-block-create-form-row");
+        const nameInput = document.getElementById("theory-block-name-input");
+        if (formRow && nameInput) {
+          setTheoryBlocksCollapsed(false);
+          nameInput._pendingLineRange = explicitRange;
+          nameInput.value = wt("create.block_default_name", "Блок 1");
+          formRow.classList.remove("hidden");
+          nameInput.focus();
+          nameInput.select();
+        }
+        return;
+      }
 
       blockIds.forEach((bId) => {
         const blk = state.theoryBlocks[bId];
@@ -8191,7 +8481,7 @@
         chip.onclick = (e) => {
           e.preventDefault();
           e.stopPropagation();
-          addSelectionToTheoryBlock(bId);
+          addSelectionToTheoryBlock(bId, _pendingExplicitTheoryRange);
         };
         chipsContainer.appendChild(chip);
       });
@@ -8278,22 +8568,27 @@
       return { start: startIdx, end: endIdx };
     }
 
-    function addSelectionToTheoryBlock(blockId) {
-      const lineRange = getSelectedTheoryLineRange();
+    function addSelectionToTheoryBlock(blockId, explicitRange = null) {
+      const lineRange = explicitRange || getSelectedTheoryLineRange();
       if (!lineRange) return;
 
-      const currentTheoryId = String(state.theory?.theoryId || state.complexTheoryContext?.theoryLink?.theory_id || "th_main").trim();
+      const currentTheoryId = getCurrentBlockTheoryId();
 
       if (!state.theoryBlocks) state.theoryBlocks = {};
       if (!state.theoryBlockRanges) state.theoryBlockRanges = [];
 
-      state.theoryBlockRanges.push({
-        block_id: blockId,
-        theory_id: currentTheoryId,
-        line_start: lineRange.start,
-        line_end: lineRange.end,
-      });
+      state.theoryBlockRanges = mergeAndDedupeTheoryBlockRanges([
+        ...state.theoryBlockRanges,
+        {
+          block_id: blockId,
+          theory_id: currentTheoryId,
+          line_start: lineRange.start,
+          line_end: lineRange.end,
+        },
+      ]);
+      _pendingExplicitTheoryRange = null;
 
+      stampTheoryBlockBoundsOnDom();
       hideTheoryBlockFloatingPanel();
       window.getSelection()?.removeAllRanges();
       markDirty();
@@ -8390,14 +8685,18 @@
 
       const lineRange = pendingLineRange || (state.theoryBlockModeActive ? getSelectedTheoryLineRange() : null);
       if (lineRange) {
-        const currentTheoryId = String(state.theory?.theoryId || state.complexTheoryContext?.theoryLink?.theory_id || "th_main").trim();
+        const currentTheoryId = getCurrentBlockTheoryId();
         if (!state.theoryBlockRanges) state.theoryBlockRanges = [];
-        state.theoryBlockRanges.push({
-          block_id: blockId,
-          theory_id: currentTheoryId,
-          line_start: lineRange.start,
-          line_end: lineRange.end,
-        });
+        state.theoryBlockRanges = mergeAndDedupeTheoryBlockRanges([
+          ...state.theoryBlockRanges,
+          {
+            block_id: blockId,
+            theory_id: currentTheoryId,
+            line_start: lineRange.start,
+            line_end: lineRange.end,
+          },
+        ]);
+        stampTheoryBlockBoundsOnDom();
         window.getSelection()?.removeAllRanges();
       }
 
@@ -8437,6 +8736,7 @@
         }
       }
       markDirty();
+      stampTheoryBlockBoundsOnDom();
       renderTheoryBlocksManagementSection();
       renderTheoryBlockHighlightsInEditor();
     }
@@ -8675,6 +8975,20 @@
       blockIds.forEach((bId) => {
         const blk = blocks[bId];
         const ranges = (state.theoryBlockRanges || []).filter((r) => r && r.block_id === bId);
+        const editorEl = document.getElementById("theory-editor");
+        const formatRangeChipLabel = (r) => {
+          if (editorEl && r.line_start === r.line_end) {
+            const node = editorEl.querySelector(`[data-line-idx="${r.line_start}"]`);
+            const atomicType = node?.getAttribute("data-atomic-type");
+            if (atomicType === "table") return wt("create.range_chip_table", "Таблица");
+            if (atomicType === "code_block") return wt("create.range_chip_code", "Код");
+            if (atomicType === "callout") return wt("create.range_chip_callout", "Врезка");
+            if (atomicType === "divider") return wt("create.range_chip_divider", "Разделитель");
+          }
+          return r.line_start === r.line_end
+            ? `${wt("create.range_chip_line", "Стр.")} ${r.line_start + 1}`
+            : `${wt("create.range_chip_line", "Стр.")} ${r.line_start + 1}–${r.line_end + 1}`;
+        };
         const boundTasks = (state.selectedTasks || []).filter((t) => {
           const mapped = state.taskBlockMappings?.[t.ref];
           return Array.isArray(mapped) && mapped.includes(bId);
@@ -8701,6 +9015,16 @@
               </button>
             </div>
           </div>
+          ${ranges.length ? `
+            <div class="flex flex-wrap items-center gap-1 pt-1">
+              ${ranges.map((r) => `
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-md bg-surface-2 border border-border-subtle text-text-secondary">
+                  <span>${escapeTheoryHtml(formatRangeChipLabel(r))}</span>
+                  <button type="button" data-remove-range-start="${r.line_start}" data-remove-range-end="${r.line_end}" data-remove-range-th="${escapeTheoryHtml(r.theory_id || "")}" class="text-text-muted hover:text-error ml-0.5 flex-shrink-0" title="${escapeTheoryHtml(wt("create.range_unlink_title", "Убрать фрагмент"))}" aria-label="${escapeTheoryHtml(wt("create.range_unlink_title", "Убрать фрагмент"))}">✕</button>
+                </span>
+              `).join("")}
+            </div>
+          ` : ""}
           <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-border-subtle">
             <span class="text-[11px] font-semibold text-text-secondary mr-1">${wt("create.bind_tasks_label", "Привязать задания:")}</span>
             <button type="button" class="btn-secondary h-6 px-2 text-[11px] font-semibold inline-flex items-center gap-1 rounded-full add-task-link-btn transition-colors" data-block-id="${bId}" title="${wt("create.bind_task_btn", "Привязать задания")}">
@@ -8760,6 +9084,15 @@
           btn.addEventListener("click", () => {
             const taskRef = btn.getAttribute("data-unbind-task");
             if (taskRef) toggleTaskInTheoryBlock(bId, taskRef);
+          });
+        });
+
+        card.querySelectorAll("[data-remove-range-start]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const rs = parseInt(btn.getAttribute("data-remove-range-start"), 10);
+            const re = parseInt(btn.getAttribute("data-remove-range-end"), 10);
+            const rth = btn.getAttribute("data-remove-range-th") || "";
+            if (!isNaN(rs) && !isNaN(re)) removeTheoryBlockRange(bId, rs, re, rth);
           });
         });
 
@@ -8958,6 +9291,9 @@
 
     function cleanTheoryWordHtml(html) {
       if (!html) return "";
+      if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.cleanWordHtml === "function") {
+        return window.TheoryDeltaEngine.cleanWordHtml(html);
+      }
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, "text/html");
       doc.querySelectorAll("meta,link,style,title").forEach((element) => element.remove());
@@ -9045,6 +9381,9 @@
     function editorHtmlToTheoryDelta() {
       const editor = document.getElementById("theory-editor");
       if (!editor) return { ops: [{ insert: "\n" }] };
+      if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.editorHtmlToDelta === "function") {
+        return window.TheoryDeltaEngine.editorHtmlToDelta(editor);
+      }
       const ops = [];
       const blockTags = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote"]);
 
@@ -10189,6 +10528,13 @@
         }
       }
 
+      if (state.theory?.version && Array.isArray(state.theoryBlockRanges) && state.theoryBlockRanges.length) {
+        const currentThId = getCurrentBlockTheoryId();
+        if (!state.theoryBlockVersions || typeof state.theoryBlockVersions !== "object") state.theoryBlockVersions = {};
+        if (state.theoryBlockRanges.some((r) => !r.theory_id || r.theory_id === currentThId)) {
+          state.theoryBlockVersions[currentThId] = String(state.theory.version);
+        }
+      }
       payload.theory_blocks = (state.theoryBlocks && typeof state.theoryBlocks === "object") ? state.theoryBlocks : {};
       payload.theory_block_ranges = Array.isArray(state.theoryBlockRanges) ? state.theoryBlockRanges : [];
       payload.theory_block_versions = (state.theoryBlockVersions && typeof state.theoryBlockVersions === "object") ? state.theoryBlockVersions : {};
@@ -11110,18 +11456,90 @@
         state.theory.dirty = true;
         markDirty();
         saveTheorySelection();
+        syncTheoryBlockRangesFromDom();
       });
 
       ["keyup", "mouseup", "touchend", "focus"].forEach((eventName) => {
         theoryEditorEl?.addEventListener(eventName, saveTheorySelection);
       });
 
-      theoryEditorEl?.addEventListener("paste", (event) => {
+      if (theoryEditorEl && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.attachRichEditorController === "function") {
+        window.TheoryDeltaEngine.attachRichEditorController(theoryEditorEl, {
+          tableControlsBar: document.getElementById("theory-table-controls"),
+          toolbarRoot: document.getElementById("theory-toolbar-row"),
+          enableBlockBindChip: true,
+          afterMutate: () => {
+            if (!isTheoryEditingEnabled()) return;
+            state.theory.dirty = true;
+            markDirty();
+            syncTheoryBlockRangesFromDom();
+          },
+          onBindAtomicBlock: (lineIdx, rect) => {
+            if (!state.theoryBlockModeActive) return;
+            showTheoryBlockFloatingPanel(rect, { start: lineIdx, end: lineIdx });
+          },
+          onFileDrop: (file) => {
+            if (!isTheoryEditingEnabled()) return;
+            openComplexTheoryImportModal(file);
+          },
+        });
+      }
+
+      const openComplexTheoryImportModal = (initialFile = null) => {
+        if (!window.TheoryDeltaEngine || typeof window.TheoryDeltaEngine.openImportModal !== "function") return;
+        const hasBlocks = Array.isArray(state.theoryBlockRanges) && state.theoryBlockRanges.length > 0;
+        window.TheoryDeltaEngine.openImportModal({
+          initialFile,
+          allowModes: ["replace", "append"],
+          defaultMode: "replace",
+          targetTheoryId: state.theory?.theoryId || "",
+          parseOnly: true,
+          hasBlocksWarning: hasBlocks,
+          onImported: (data, meta) => {
+            if (!data?.delta) return;
+            const reqMode = meta?.requestedMode || "replace";
+            if (reqMode === "append") {
+              const cur = editorHtmlToTheoryDelta();
+              const prevOps = Array.isArray(cur?.ops) ? cur.ops.slice() : [];
+              const nextOps = Array.isArray(data.delta.ops) ? data.delta.ops : [];
+              state.theory.delta = { ops: [...prevOps, ...nextOps] };
+              renderTheoryDeltaToEditor(state.theory.delta);
+              syncTheoryBlockRangesFromDom();
+            } else {
+              state.theory.delta = data.delta;
+              if (data.title && (!theoryTitleEl?.value || !theoryTitleEl.value.trim())) {
+                state.theory.title = data.title;
+                if (theoryTitleEl) theoryTitleEl.value = data.title;
+              }
+              if (hasBlocks) {
+                const curThId = getCurrentBlockTheoryId();
+                state.theoryBlockRanges = (state.theoryBlockRanges || []).filter((r) => r.theory_id && r.theory_id !== curThId);
+              }
+              renderTheoryDeltaToEditor(state.theory.delta);
+            }
+            markTheoryEditorDirty();
+            renderTheoryBlocksManagementSection();
+          },
+        });
+      };
+
+      document.getElementById("theory-import-btn")?.addEventListener("click", () => {
         if (!isTheoryEditingEnabled()) return;
+        openComplexTheoryImportModal(null);
+      });
+
+      theoryEditorEl?.addEventListener("paste", (event) => {
+        if (!isTheoryEditingEnabled() || event.defaultPrevented) return;
         const html = event.clipboardData?.getData("text/html");
-        if (!html) return;
+        const inCode = event.target instanceof Element && event.target.closest(".theory-code-block__pre");
+        if (!html || inCode) return;
         event.preventDefault();
         document.execCommand("insertHTML", false, cleanTheoryWordHtml(html));
+        if (window.TheoryDeltaEngine) {
+          window.TheoryDeltaEngine.ensureDocumentEdges(theoryEditorEl);
+          window.TheoryDeltaEngine.tagEditorLines(theoryEditorEl);
+        }
+        syncTheoryBlockRangesFromDom();
         markTheoryEditorDirty();
         saveTheorySelection();
       });
@@ -11158,6 +11576,92 @@
         if (!isTheoryEditingEnabled()) return;
         document.execCommand("underline");
         markTheoryEditorDirty();
+      });
+      document.getElementById("theory-strike")?.addEventListener("click", () => {
+        if (!isTheoryEditingEnabled()) return;
+        document.execCommand("strikeThrough");
+        markTheoryEditorDirty();
+      });
+      document.getElementById("theory-inline-code")?.addEventListener("click", () => {
+        if (!isTheoryEditingEnabled()) return;
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount) {
+          const range = sel.getRangeAt(0);
+          const txt = range.toString();
+          if (txt) document.execCommand("insertHTML", false, `<code class="theory-inline-code">${escapeTheoryHtml(txt)}</code>`);
+        }
+        markTheoryEditorDirty();
+      });
+      document.getElementById("theory-highlight-btn")?.addEventListener("click", () => {
+        if (!isTheoryEditingEnabled()) return;
+        try { document.execCommand("hiliteColor", false, "var(--color-warning-light)"); } catch (_e) {}
+        markTheoryEditorDirty();
+      });
+      document.getElementById("theory-link-btn")?.addEventListener("click", (e) => {
+        if (!isTheoryEditingEnabled() || !window.TheoryDeltaEngine) return;
+        saveTheorySelection();
+        window.TheoryDeltaEngine.openLinkPopover(e.currentTarget, lastTheoryEditorRange, (url) => {
+          restoreTheorySelection();
+          if (!url) document.execCommand("unlink");
+          else {
+            const sel = window.getSelection();
+            if (sel && sel.isCollapsed) document.execCommand("insertHTML", false, `<a href="${escapeTheoryHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeTheoryHtml(url)}</a>`);
+            else document.execCommand("createLink", false, url);
+          }
+          markTheoryEditorDirty();
+        });
+      });
+      document.getElementById("theory-heading-select")?.addEventListener("change", (e) => {
+        if (!isTheoryEditingEnabled()) return;
+        const val = String(e.target.value || "p");
+        restoreTheorySelection();
+        theoryEditorEl?.focus();
+        document.execCommand("formatBlock", false, `<${val}>`);
+        markTheoryEditorDirty();
+      });
+      document.getElementById("theory-checklist")?.addEventListener("click", () => {
+        if (!isTheoryEditingEnabled() || !window.TheoryDeltaEngine || !theoryEditorEl) return;
+        window.TheoryDeltaEngine.toggleChecklistAtSelection(theoryEditorEl, {
+          afterMutate: () => { syncTheoryBlockRangesFromDom(); markTheoryEditorDirty(); },
+        });
+      });
+      document.getElementById("theory-table-btn")?.addEventListener("click", (e) => {
+        if (!isTheoryEditingEnabled() || !window.TheoryDeltaEngine || !theoryEditorEl) return;
+        saveTheorySelection();
+        window.TheoryDeltaEngine.openTableGridPopover(e.currentTarget, ({ cols, rows, hasHeader }) => {
+          restoreTheorySelection();
+          const tblEl = window.TheoryDeltaEngine.createTableElement(cols, rows, hasHeader, { enableBlockBindChip: true });
+          window.TheoryDeltaEngine.insertAtomicBlockAtSelection(theoryEditorEl, tblEl, {
+            afterMutate: () => { syncTheoryBlockRangesFromDom(); markTheoryEditorDirty(); },
+          });
+        });
+      });
+      document.getElementById("theory-code-block-btn")?.addEventListener("click", () => {
+        if (!isTheoryEditingEnabled() || !window.TheoryDeltaEngine || !theoryEditorEl) return;
+        const blkEl = window.TheoryDeltaEngine.createAtomicElement(
+          window.TheoryDeltaEngine.renderCodeBlockHtml({ language: "", code: "" }, { mode: "editor", enableBlockBindChip: true })
+        );
+        window.TheoryDeltaEngine.insertAtomicBlockAtSelection(theoryEditorEl, blkEl, {
+          afterMutate: () => { syncTheoryBlockRangesFromDom(); markTheoryEditorDirty(); },
+        });
+      });
+      document.getElementById("theory-callout-btn")?.addEventListener("click", () => {
+        if (!isTheoryEditingEnabled() || !window.TheoryDeltaEngine || !theoryEditorEl) return;
+        const blkEl = window.TheoryDeltaEngine.createAtomicElement(
+          window.TheoryDeltaEngine.renderCalloutHtml({ kind: "note", title: "", body: [] }, { mode: "editor", enableBlockBindChip: true })
+        );
+        window.TheoryDeltaEngine.insertAtomicBlockAtSelection(theoryEditorEl, blkEl, {
+          afterMutate: () => { syncTheoryBlockRangesFromDom(); markTheoryEditorDirty(); },
+        });
+      });
+      document.getElementById("theory-divider-btn")?.addEventListener("click", () => {
+        if (!isTheoryEditingEnabled() || !window.TheoryDeltaEngine || !theoryEditorEl) return;
+        const blkEl = window.TheoryDeltaEngine.createAtomicElement(
+          window.TheoryDeltaEngine.renderDividerHtml({ mode: "editor", enableBlockBindChip: true })
+        );
+        window.TheoryDeltaEngine.insertAtomicBlockAtSelection(theoryEditorEl, blkEl, {
+          afterMutate: () => { syncTheoryBlockRangesFromDom(); markTheoryEditorDirty(); },
+        });
       });
       document.getElementById("theory-h1")?.addEventListener("click", () => {
         if (!isTheoryEditingEnabled()) return;
@@ -11631,15 +12135,17 @@
       state.theoryBlockRanges = Array.isArray(complex?.theory_block_ranges) ? [ ...complex.theory_block_ranges ] : [];
       state.theoryBlockVersions = (complex && typeof complex.theory_block_versions === "object" && complex.theory_block_versions) ? { ...complex.theory_block_versions } : {};
       state.taskBlockMappings = (complex && typeof complex.task_block_mappings === "object" && complex.task_block_mappings) ? { ...complex.task_block_mappings } : {};
-      const hasBlocks = Object.keys(state.theoryBlocks).length > 0;
-      state.theoryBlockModeActive = hasBlocks;
+      // Keep marking mode OFF on initial load so bind chips only appear when explicitly toggled
+      state.theoryBlockModeActive = false;
       const toggleBtn = document.getElementById("theory-block-mode-toggle");
       if (toggleBtn) {
         toggleBtn.classList.toggle("is-active", state.theoryBlockModeActive);
         toggleBtn.setAttribute("aria-checked", state.theoryBlockModeActive ? "true" : "false");
       }
+      stampTheoryBlockBoundsOnDom();
       renderTheoryBlocksManagementSection();
       renderTheoryBlockHighlightsInEditor();
+      renderTheoryBlocksVersionWarning();
 
       renderSelectedList();
 
