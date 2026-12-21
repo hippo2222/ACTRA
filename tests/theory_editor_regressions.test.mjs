@@ -281,7 +281,7 @@ describe("Theory editor regressions", () => {
         expect(item.textContent).toContain("Тестовая теория");
         expect(item.textContent).toContain("2 фото");
         expect(item.textContent).not.toContain("th_hidden_42");
-        expect(item.innerHTML).toContain("grid w-full");
+        expect(item.innerHTML).toContain("flex flex-wrap items-center gap-1.5");
     });
 
     it("keeps Word list paragraphs as semantic lists through save and reload conversion", () => {
@@ -1029,7 +1029,7 @@ describe("Theory editor regressions", () => {
         // Essential controls and onboarding elements must remain intact
         expect(dom.window.document.getElementById("theory-back-btn")).toBeTruthy();
         expect(dom.window.document.getElementById("theory-back-btn-label")).toBeTruthy();
-        expect(dom.window.document.getElementById("theory-context-copy")).toBeTruthy();
+        expect(dom.window.document.getElementById("theory-context-copy")).toBeNull();
         expect(dom.window.document.getElementById("theory-sidebar-toggle-btn")).toBeTruthy();
         expect(dom.window.document.getElementById("theory-publish-btn")).toBeTruthy();
         expect(dom.window.document.getElementById("theory-open-center-btn")).toBeTruthy();

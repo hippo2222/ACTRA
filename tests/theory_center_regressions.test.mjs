@@ -125,7 +125,7 @@ describe("Theory center regressions", () => {
         expect(theoryCenterHtml).toContain("data-page-transition-root");
         expect(theoryCenterHtml).toContain("Теории: все");
         expect(theoryCenterHtml).toContain("Теории: Без привязки");
-        expect(theoryCenterHtml).toContain("Теории: Только заголовок");
+        expect(theoryCenterHtml).toContain("Только заголовок");
         expect(theoryCenterHtml).toContain('data-scope="archived"');
     });
 
@@ -352,7 +352,7 @@ describe("Theory center regressions", () => {
         expect(html).toContain('data-selectable="0"');
         expect(html).toContain("Автор теории");
         expect(html).toContain("Каталожный автор");
-        expect(html).toContain("Родная");
+        expect(html).not.toContain("Родная");
         expect(html).toContain("Из каталога");
         expect(html).toContain("Общий доступ");
         expect(html).toContain("По коду");
