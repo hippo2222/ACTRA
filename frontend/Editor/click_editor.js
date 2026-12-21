@@ -4457,17 +4457,33 @@ class ClickEditor extends BaseEditor {
         );
     }
 
+    selectPolygonPart(annIndex, partIndex) {
+        const ann = this.annotations[annIndex];
+        if (!ann || ann.type !== "polygon") return;
+        const parts = this.getAnnotationPolygons(ann);
+        if (partIndex < 0 || partIndex >= parts.length) return;
+        ann.polygons = parts;
+        ann.activePartIndex = partIndex;
+        ann.points = parts[partIndex];
+        this.selectedAnnotationIndex = annIndex;
+        this.resetVertexEditingState();
+        this.renderAnnotations();
+        this.renderAnnotationList();
+    }
+
     removePolygonPart(annIndex, partIndex) {
         const ann = this.annotations[annIndex];
         if (!ann || ann.type !== "polygon") return;
         const parts = this.getAnnotationPolygons(ann);
         if (parts.length <= 1 || partIndex < 0 || partIndex >= parts.length) return;
         const nextParts = parts.filter((_, idx) => idx !== partIndex);
+        ann.activePartIndex = 0;
         ann.points = nextParts[0];
         if (nextParts.length > 1) {
             ann.polygons = nextParts;
         } else {
             delete ann.polygons;
+            delete ann.activePartIndex;
         }
         this.resetVertexEditingState();
         this.renderAnnotations();
@@ -4865,9 +4881,11 @@ class ClickEditor extends BaseEditor {
 
             if (window.__ACTIVE_CLICK_EDITOR_I18N_CHANGED__) {
                 window.removeEventListener("i18n:changed", window.__ACTIVE_CLICK_EDITOR_I18N_CHANGED__);
+                window.removeEventListener("i18n:ready", window.__ACTIVE_CLICK_EDITOR_I18N_CHANGED__);
             }
             window.__ACTIVE_CLICK_EDITOR_I18N_CHANGED__ = () => this.handleLocaleChanged();
             window.addEventListener("i18n:changed", window.__ACTIVE_CLICK_EDITOR_I18N_CHANGED__);
+            window.addEventListener("i18n:ready", window.__ACTIVE_CLICK_EDITOR_I18N_CHANGED__);
         }
 
         this.updateStatusBadge(wt("ce.k041", "Режим ожидания"));
@@ -6798,9 +6816,9 @@ class ClickEditor extends BaseEditor {
             });
 
             const badge = document.createElement("div");
-            badge.className = `w-7 h-7 text-xs font-bold rounded-full flex items-center justify-center ${isSelected
-                ? "bg-surface-1 text-primary border border-primary shadow-sm"
-                : "bg-primary-lighter text-primary-darker"
+            badge.className = `w-7 h-7 text-xs font-bold rounded-full flex items-center justify-center shrink-0 ${isSelected
+                ? "bg-surface-1 text-primary border-2 border-primary shadow-sm"
+                : "bg-surface-2 text-text-main border border-subtle"
                 }`;
             badge.textContent = index + 1;
 
@@ -6811,18 +6829,17 @@ class ClickEditor extends BaseEditor {
             const polygonCountInList = this.annotations.filter((a) => a && a.type === "polygon").length;
 
             const meta = document.createElement("div");
-            meta.className = "flex flex-col flex-1";
-            const title = document.createElement("span");
-            title.className = "text-xs uppercase tracking-wide text-text-muted";
-            title.textContent = isFreehand
-                ? wt("ce.k052", "Линия")
-                : (polyParts.length > 1 ? wt("ce.composite_contour", "Составной контур") : wt("ce.k053", "Контур"));
+            meta.className = "flex items-center gap-1.5 flex-1 min-w-0";
             const stats = document.createElement("span");
-            stats.className = "text-[11px] text-text-disabled";
-            stats.textContent = polyParts.length > 1
-                ? `${polyParts.length} ${wt("ce.composite_parts_short", "ч.")} · ${totalPolyPoints}${wt('ce.k083', ' точек')}`
-                : `${totalPolyPoints}${wt('ce.k083', ' точек')}`;
-            meta.appendChild(title);
+            stats.className = "text-xs font-medium text-text-secondary truncate";
+            if (isFreehand) {
+                stats.textContent = `${wt("ce.k052", "Линия")} · ${totalPolyPoints}${wt('ce.k083', ' точек')}`;
+            } else if (polyParts.length > 1) {
+                stats.textContent = `${polyParts.length} ${wt("ce.composite_parts_short", "ч.")} · ${totalPolyPoints}${wt('ce.k083', ' точек')}`;
+            } else {
+                stats.textContent = `${totalPolyPoints}${wt('ce.k083', ' точек')}`;
+            }
+            stats.title = stats.textContent;
             meta.appendChild(stats);
 
             const deleteBtn = document.createElement("button");
@@ -6880,12 +6897,19 @@ class ClickEditor extends BaseEditor {
             actionsRow.appendChild(labelToggleBtn);
             actionsRow.appendChild(highlightBtn);
 
-            const input = document.createElement("input");
-            input.type = "text";
+            const input = document.createElement("textarea");
+            input.rows = 1;
             input.value = ann.label || "";
+            input.title = ann.label || "";
             input.placeholder = isFreehand ? wt("ce.k081", "Название линии") : wt("ce.k082", "Название области");
             input.className =
-                "annotation-label-input w-full border border-subtle rounded-lg px-3 py-2 text-sm focus:border-primary focus:ring-1 focus:ring-primary-light";
+                "annotation-label-input w-full border border-subtle bg-surface-1 text-text-main rounded-lg px-3 py-1.5 text-sm leading-snug resize-none overflow-hidden focus:border-primary focus:ring-1 focus:ring-primary-light";
+            const syncTextareaHeight = () => {
+                input.style.height = "auto";
+                if (input.scrollHeight > 0) {
+                    input.style.height = `${input.scrollHeight}px`;
+                }
+            };
             input.addEventListener("pointerdown", (event) => {
                 event.stopPropagation();
                 if (this.selectedAnnotationIndex !== index) {
@@ -6902,19 +6926,31 @@ class ClickEditor extends BaseEditor {
             });
             input.addEventListener("keydown", (event) => {
                 event.stopPropagation();
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    input.blur();
+                }
             });
             input.addEventListener("input", (event) => {
-                this.annotations[index].label = event.target.value;
+                const cleanVal = event.target.value.replace(/[\r\n]+/g, " ");
+                if (cleanVal !== event.target.value) {
+                    event.target.value = cleanVal;
+                }
+                this.annotations[index].label = cleanVal;
+                input.title = cleanVal;
+                syncTextareaHeight();
                 this.renderAnnotations();
                 this.markUnsaved();
             });
+            requestAnimationFrame(syncTextareaHeight);
 
             li.addEventListener("click", (event) => {
-                if (event.target.closest("input,button")) return;
+                if (event.target.closest("textarea,input,button")) return;
                 this.selectAnnotation(index);
             });
 
             li.appendChild(header);
+            li.appendChild(input);
             li.appendChild(actionsRow);
 
             if (!isFreehand) {
@@ -6929,8 +6965,12 @@ class ClickEditor extends BaseEditor {
                         ? "border-primary bg-primary text-white"
                         : "border-dashed border-primary text-primary bg-surface-1 hover:bg-primary-lighter"
                 }`;
-                addPartBtn.innerHTML = `<span class="material-symbols-outlined text-[15px]">add_circle</span>${
-                    isAddingHere ? wt("ce.composite_cancel_short", "Отмена") : wt("ce.composite_add_part", "+ Часть")
+                addPartBtn.innerHTML = `<span class="material-symbols-outlined text-[15px]">${isAddingHere ? "close" : "add"}</span>${
+                    isAddingHere
+                        ? wt("ce.composite_cancel_short", "Отмена")
+                        : (polygonCountInList >= 2
+                            ? wt("ce.composite_part_btn", "Часть")
+                            : wt("ce.composite_add_part_full", "Добавить часть"))
                 }`;
                 addPartBtn.title = wt("ce.composite_add_part_title", "Дорисовать ещё один контур к этой же цели");
                 addPartBtn.addEventListener("click", (event) => {
@@ -6975,21 +7015,37 @@ class ClickEditor extends BaseEditor {
                 li.appendChild(compositeRow);
 
                 if (polyParts.length > 1) {
+                    const activePartIdx = Number.isInteger(ann.activePartIndex) && ann.activePartIndex >= 0 && ann.activePartIndex < polyParts.length
+                        ? ann.activePartIndex
+                        : 0;
                     const partsWrap = document.createElement("div");
                     partsWrap.className = "flex flex-wrap gap-1.5";
                     polyParts.forEach((partPts, partIdx) => {
-                        const chip = document.createElement("span");
-                        chip.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-subtle bg-surface-2 text-[11px] font-medium text-text-secondary";
-                        chip.textContent = `${wt("ce.composite_part_n", "Часть")} ${index + 1}.${partIdx + 1} (${partPts.length})`;
+                        const isPartActive = isSelected && partIdx === activePartIdx;
+                        const chip = document.createElement("div");
+                        chip.className = `inline-flex items-center rounded-md border text-[11px] font-medium transition ${
+                            isPartActive
+                                ? "border-primary bg-surface-1 text-primary font-semibold shadow-sm"
+                                : "border-subtle bg-surface-2 text-text-secondary hover:border-strong"
+                        }`;
+                        const selectPartBtn = document.createElement("button");
+                        selectPartBtn.type = "button";
+                        selectPartBtn.className = "px-2 py-0.5 text-left";
+                        selectPartBtn.textContent = `${wt("ce.composite_part_n", "Часть")} ${index + 1}.${partIdx + 1} (${partPts.length})`;
+                        selectPartBtn.addEventListener("click", (event) => {
+                            event.stopPropagation();
+                            this.selectPolygonPart(index, partIdx);
+                        });
                         const rmBtn = document.createElement("button");
                         rmBtn.type = "button";
-                        rmBtn.className = "ml-0.5 text-text-muted hover:text-error font-bold leading-none";
+                        rmBtn.className = "px-1.5 py-0.5 border-l border-subtle text-text-muted hover:text-error hover:bg-error-lighter rounded-r-md font-bold leading-none transition-colors";
                         rmBtn.textContent = "×";
                         rmBtn.title = wt("ce.composite_remove_part", "Удалить эту часть контура");
                         rmBtn.addEventListener("click", (event) => {
                             event.stopPropagation();
                             this.removePolygonPart(index, partIdx);
                         });
+                        chip.appendChild(selectPartBtn);
                         chip.appendChild(rmBtn);
                         partsWrap.appendChild(chip);
                     });
@@ -6997,7 +7053,6 @@ class ClickEditor extends BaseEditor {
                 }
             }
 
-            li.appendChild(input);
             this.annotationList.appendChild(li);
         });
     }
@@ -7083,15 +7138,33 @@ class ClickEditor extends BaseEditor {
     updateAnnotationCount() {
         if (!this.annotationBadge) return;
         const count = this.annotations.length;
+        this.annotationBadge.removeAttribute("data-i18n");
         this.annotationBadge.textContent = this.formatContourCount(count);
     }
 
     getContourWord(count) {
-        return count === 1 ? wt("ce.k070", "контур") : count >= 2 && count <= 4 ? wt("ce.k071", "контура") : wt("ce.k072", "контуров");
+        const n = Math.abs(Number(count) || 0);
+        const mod10 = n % 10;
+        const mod100 = n % 100;
+        if (mod10 === 1 && mod100 !== 11) return wt("ce.k070", "контур");
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return wt("ce.k071", "контура");
+        return wt("ce.k072", "контуров");
+    }
+
+    getContourWordGenitive(count) {
+        const n = Math.abs(Number(count) || 0);
+        const mod10 = n % 10;
+        const mod100 = n % 100;
+        if (mod10 === 1 && mod100 !== 11) return wt("ce.contour_gen_one", "контура");
+        return wt("ce.contour_gen_many", "контуров");
     }
 
     formatContourCount(count) {
         return `${count} ${this.getContourWord(count)}`;
+    }
+
+    formatContourCountGenitive(count) {
+        return `${count} ${this.getContourWordGenitive(count)}`;
     }
 
     updateRequiredCorrectUi(meta = {}) {
@@ -7101,20 +7174,22 @@ class ClickEditor extends BaseEditor {
         const hasContours = annotationsCount > 0;
         const currentValue = parseInt(this.requiredCorrectInput.value, 10);
         const value = Number.isFinite(meta.value) ? meta.value : (Number.isFinite(currentValue) ? currentValue : 0);
-        const contourCountText = this.formatContourCount(annotationsCount);
+        const contourCountGenText = this.formatContourCountGenitive(annotationsCount);
 
         this.requiredCorrectInput.disabled = !hasContours;
         if (this.requiredCorrectContext) {
-            this.requiredCorrectContext.textContent = `${wt('ce.k074', 'из ')}${contourCountText}`;
+            this.requiredCorrectContext.removeAttribute("data-i18n");
+            this.requiredCorrectContext.textContent = `${wt('ce.k074', 'из ')}${contourCountGenText}`;
         }
         if (this.requiredCorrectHint) {
+            this.requiredCorrectHint.removeAttribute("data-i18n");
             if (!hasContours) {
                 this.requiredCorrectHint.textContent = wt("ce.k075", "Сначала добавьте хотя бы один контур.");
             } else if (meta.autoLowered) {
                 this.requiredCorrectHint.textContent =
-                    `${wt('ce.k076', 'Порог автоматически снижен до ')}${value}${wt('ce.k076b', ' из ')}${contourCountText}${wt('ce.k076c', ', потому что контуров стало меньше.')}`;
+                    `${wt('ce.k076', 'Порог автоматически снижен до ')}${value}${wt('ce.k076b', ' из ')}${contourCountGenText}${wt('ce.k076c', ', потому что контуров стало меньше.')}`;
             } else {
-                this.requiredCorrectHint.textContent = `${wt('ce.k077', 'Нужно отметить ')}${value}${wt('ce.k076b', ' из ')}${contourCountText}.`;
+                this.requiredCorrectHint.textContent = `${wt('ce.k077', 'Нужно отметить ')}${value}${wt('ce.k076b', ' из ')}${contourCountGenText}.`;
             }
         }
     }

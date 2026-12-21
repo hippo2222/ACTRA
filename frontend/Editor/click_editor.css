@@ -631,6 +631,15 @@
     overflow: visible;
 }
 
+@media (min-width: 1440px) {
+    #toolbar-row {
+        flex-wrap: nowrap;
+    }
+    #toolbar-row .click-toolbar-view-actions {
+        margin-left: auto;
+    }
+}
+
 .icon-action-btn {
     width: 36px;
     height: 36px;

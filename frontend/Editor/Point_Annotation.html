@@ -120,37 +120,37 @@
                 </button>
             </div>
         </header>
-        <div id="mode-pane-container" class="flex-1 flex overflow-hidden">
-            <div id="click-mode-pane" class="flex-1 flex overflow-hidden">
-                <div class="flex-1 flex flex-col relative bg-canvas-bg canvas-pattern">
+        <div id="mode-pane-container" class="flex-1 min-w-0 flex overflow-hidden">
+            <div id="click-mode-pane" class="flex-1 min-w-0 flex overflow-hidden">
+                <div class="flex-1 min-w-0 flex flex-col relative bg-canvas-bg canvas-pattern">
                     <div
-                        class="h-auto bg-surface-1 border-b border-border-color flex flex-col gap-2 px-4 py-3 shadow-sm z-10">
-                        <div class="flex items-center gap-3 gap-y-2 w-full flex-wrap xl:flex-nowrap" id="toolbar-row"
+                        class="h-auto bg-surface-1 border-b border-border-color flex flex-col gap-2 px-4 py-2.5 shadow-sm z-10">
+                        <div class="flex items-center gap-2 gap-y-2 w-full flex-wrap" id="toolbar-row"
                             data-onboarding-target="click-toolbar" data-onboarding-spotlight="frame">
                             <div
-                                class="inline-flex items-center gap-2 rounded-2xl border border-border-subtle bg-surface-2 p-1 shadow-sm"
+                                class="inline-flex items-center gap-1.5 rounded-2xl border border-border-subtle bg-surface-2 p-1 shadow-sm"
                                 data-onboarding-target="click-tool-choice">
                                 <span class="inline-flex" data-toolbar-tooltip data-i18n-title="pa.tooltip_lasso" title="Прямолинейное лассо: ставьте точки по контуру объекта">
                                     <button id="lasso-tool-btn" data-tool="polygon" aria-pressed="true"
-                                        class="tool-toggle inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border border-transparent transition-all">
+                                        class="tool-toggle inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap border border-transparent transition-all">
                                         <span class="material-symbols-outlined text-[18px]">gesture</span>
                                         <span data-i18n="pa.lasso_tool">Прямолинейное лассо</span>
                                     </button>
                                 </span>
                                 <span class="inline-flex" data-toolbar-tooltip data-i18n-title="pa.tooltip_freehand" title="Свободное рисование: проведите линию или линейный контур непрерывным движением">
                                     <button id="freehand-tool-btn" data-tool="freehand" aria-pressed="false"
-                                        class="tool-toggle inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border border-transparent transition-all">
+                                        class="tool-toggle inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap border border-transparent transition-all">
                                         <span class="material-symbols-outlined text-[18px]">draw</span>
                                         <span data-i18n="pa.freehand_tool">Свободное рисование</span>
                                     </button>
                                 </span>
                             </div>
                             <div
-                                class="inline-flex items-center gap-2 rounded-2xl border border-border-subtle bg-surface-2 p-1 shadow-sm text-sm flex-none"
+                                class="inline-flex items-center gap-1.5 rounded-2xl border border-border-subtle bg-surface-2 p-1 shadow-sm text-sm flex-none"
                                 data-onboarding-target="click-polygon-actions">
                                 <span class="inline-flex" data-toolbar-tooltip data-i18n-title="pa.tooltip_finish" title="Завершить текущий контур после трёх и более точек">
                                     <button id="finish-polygon-btn" type="button" title="Завершить контур (или двойной клик)" data-i18n-title="pa.finish_polygon_title"
-                                        class="inline-flex h-11 shrink-0 min-w-[12.75rem] items-center justify-center gap-2 px-3 py-2 rounded-xl border border-primary bg-primary-lighter text-primary shadow-sm transition-all disabled:opacity-70 disabled:pointer-events-none"
+                                        class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-primary bg-primary-lighter text-primary shadow-sm transition-all disabled:opacity-70 disabled:pointer-events-none"
                                         aria-label="Завершить контур" data-i18n-aria="pa.finish_polygon" disabled>
                                         <span class="material-symbols-outlined text-[18px]">done</span>
                                         <span class="text-sm font-semibold whitespace-nowrap" data-i18n="pa.finish_polygon">Завершить контур</span>
@@ -173,11 +173,11 @@
                                     </button>
                                 </span>
                             </div>
-                            <div class="flex items-center gap-2 text-xs text-text-secondary xl:ml-auto justify-end"
+                            <div class="click-toolbar-view-actions flex items-center gap-2 text-xs text-text-secondary"
                                 data-onboarding-target="click-view-actions">
                                 <span class="inline-flex" data-toolbar-tooltip data-i18n-title="pa.tooltip_toggle_contours" title="Переключить отображение созданных контуров (100% / 20% / скрыть)">
                                     <button id="toggle-contour-visibility-btn" type="button"
-                                        class="inline-flex h-11 items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border-subtle bg-surface-1 text-text-secondary hover:bg-bg-hover transition text-xs font-semibold shadow-sm whitespace-nowrap"
+                                        class="inline-flex h-10 items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border-subtle bg-surface-1 text-text-secondary hover:bg-bg-hover transition text-xs font-semibold shadow-sm whitespace-nowrap"
                                         aria-pressed="true" data-contour-mode="full"
                                         title="Переключить отображение созданных контуров" data-i18n-title="pa.toggle_contours_title">
                                         <span class="material-symbols-outlined text-[16px]">layers</span>
@@ -186,7 +186,7 @@
                                 </span>
                                 <span class="inline-flex" data-toolbar-tooltip data-i18n-title="pa.tooltip_toggle_labels" title="Переключить отображение подписей у контуров">
                                     <button id="toggle-label-visibility-btn"
-                                        class="inline-flex h-11 items-center gap-1 px-3 py-1.5 rounded-xl border border-border-subtle bg-surface-1 text-text-secondary hover:bg-bg-hover transition text-xs font-semibold shadow-sm"
+                                        class="inline-flex h-10 items-center gap-1 px-3 py-1.5 rounded-xl border border-border-subtle bg-surface-1 text-text-secondary hover:bg-bg-hover transition text-xs font-semibold shadow-sm whitespace-nowrap"
                                         title="Переключить отображение названий" data-i18n-title="pa.toggle_labels_title">
                                         <span class="material-symbols-outlined text-[16px]">visibility</span>
                                         <span id="label-visibility-mode-text" class="tracking-tight" data-i18n="pa.label_visibility_smart">Смарт</span>
@@ -194,7 +194,7 @@
                                 </span>
                                 <span class="inline-flex" data-toolbar-tooltip data-i18n-title="pa.tooltip_clear_all" title="Удалить все контуры на изображении">
                                     <button id="clear-annotations-btn" type="button"
-                                        class="inline-flex h-11 items-center gap-2 px-4 py-1.5 rounded-xl border border-error-light bg-surface-1 text-error-text hover:bg-error-lighter transition-colors text-sm font-semibold shadow-sm">
+                                        class="inline-flex h-10 items-center gap-1.5 px-3 py-1.5 rounded-xl border border-error-light bg-surface-1 text-error-text hover:bg-error-lighter transition-colors text-xs font-semibold shadow-sm whitespace-nowrap">
                                         <span class="material-symbols-outlined text-[16px]">delete_sweep</span>
                                         <span data-i18n="pa.clear_all">Очистить всё</span>
                                     </button>
