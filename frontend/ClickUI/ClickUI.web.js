@@ -1400,14 +1400,29 @@
     return inside;
   }
 
+  function _getTargetPolygons(target) {
+    if (!target || typeof target !== "object") return [];
+    if (Array.isArray(target.polygons)) {
+      const valid = target.polygons.filter((p) => Array.isArray(p) && p.length >= 3);
+      if (valid.length) return valid;
+    }
+    if (Array.isArray(target.points) && target.points.length >= 3) {
+      return [target.points];
+    }
+    return [];
+  }
+
   function _checkClickHit(x, y) {
     const targets = _getTargets(state.taskDto);
     for (let idx = 0; idx < targets.length; idx += 1) {
       const t = targets[idx];
       if (_isFreehandTarget(t)) continue;
       const shape = (t && (t.shape || t.type)) || null;
-      if (shape === "polygon" && Array.isArray(t.points)) {
-        if (_pointInPolygon(x, y, t.points)) return { hit: true, targetIndex: idx };
+      if (shape === "polygon" || shape === "multi_polygon") {
+        const polys = _getTargetPolygons(t);
+        if (polys.some((poly) => _pointInPolygon(x, y, poly))) {
+          return { hit: true, targetIndex: idx };
+        }
       } else if (shape === "point") {
         const pt = Array.isArray(t.point) ? t.point : null;
         if (pt && pt.length >= 2) {
@@ -2947,7 +2962,15 @@
     };
     const targets = _getTargets(state.taskDto);
     for (const t of targets) {
-      if (Array.isArray(t.points)) {
+      const polys = _getTargetPolygons(t);
+      if (polys.length) {
+        for (const poly of polys) {
+          for (const p of poly) {
+            const xy = _normalizeXY(p);
+            if (xy) checkPt(xy[0], xy[1]);
+          }
+        }
+      } else if (Array.isArray(t.points)) {
         for (const p of t.points) {
           const xy = _normalizeXY(p);
           if (xy) checkPt(xy[0], xy[1]);
@@ -4523,16 +4546,19 @@
           const refPathColor = idx === 0 ? "#0369a1" : baseColor;
 
           if (shape === "polygon") {
-            _appendReviewPath(svg, target && target.points, {
-              closed: true,
-              naturalW,
-              naturalH,
-              stroke: refPathColor,
-              outerHaloStroke: "#ffffff",
-              fill: _withAlpha(refPathColor, isBad ? 0.14 : 0.18),
-              strokeWidth: isBad ? 5 : 4,
-              targetIndex: idx,
-              indexBadge: { label: idx + 1, fill: refPathColor },
+            const polyList = _getTargetPolygons(target);
+            (polyList.length ? polyList : [target && target.points]).forEach((polyPts) => {
+              _appendReviewPath(svg, polyPts, {
+                closed: true,
+                naturalW,
+                naturalH,
+                stroke: refPathColor,
+                outerHaloStroke: "#ffffff",
+                fill: _withAlpha(refPathColor, isBad ? 0.14 : 0.18),
+                strokeWidth: isBad ? 5 : 4,
+                targetIndex: idx,
+                indexBadge: { label: idx + 1, fill: refPathColor },
+              });
             });
           } else if (shape === "freehand") {
             _appendReviewPath(svg, target && target.points, {
@@ -4612,17 +4638,20 @@
       targets.forEach((target, idx) => {
         if (!state.foundClickTargets.has(idx)) return; // only found targets
         const shape = _getTargetShape(target);
-        if (shape === "polygon" || (!shape && Array.isArray(target && target.points) && target.points.length >= 3)) {
-          _appendReviewPath(svg, target.points, {
-            closed: true,
-            naturalW,
-            naturalH,
-            stroke: successColor,
-            fill: _withAlpha(successColor, 0.15),
-            strokeWidth: 3,
-            strokeDasharray: "5 3",
-            targetIndex: idx,
-            reviewKey: `found-target:${idx}`,
+        if (shape === "polygon" || (!shape && _getTargetPolygons(target).length > 0)) {
+          const polyList = _getTargetPolygons(target);
+          (polyList.length ? polyList : [target.points]).forEach((polyPts) => {
+            _appendReviewPath(svg, polyPts, {
+              closed: true,
+              naturalW,
+              naturalH,
+              stroke: successColor,
+              fill: _withAlpha(successColor, 0.15),
+              strokeWidth: 3,
+              strokeDasharray: "5 3",
+              targetIndex: idx,
+              reviewKey: `found-target:${idx}`,
+            });
           });
         } else if (shape === "freehand" || (!shape && Array.isArray(target && target.points) && target.points.length >= 2)) {
           _appendReviewPath(svg, target.points, {
@@ -4838,17 +4867,20 @@
       const displayIdx = Number.isInteger(displayIndexes[idx]) ? displayIndexes[idx] : idx + 1;
 
       if (shape === "polygon") {
-        _appendReviewPath(svg, target && target.points, {
-          closed: true,
-          naturalW,
-          naturalH,
-          stroke: refPathColor,
-          outerHaloStroke: "#ffffff",
-          fill: _withAlpha(refPathColor, isBad ? 0.14 : 0.2),
-          strokeWidth: isBad ? 4 : 4.5,
-          strokeDasharray: isBad ? "8 5" : undefined,
-          targetIndex: idx,
-          reviewKey: `target:${idx}`,
+        const polyList = _getTargetPolygons(target);
+        (polyList.length ? polyList : [target && target.points]).forEach((polyPts) => {
+          _appendReviewPath(svg, polyPts, {
+            closed: true,
+            naturalW,
+            naturalH,
+            stroke: refPathColor,
+            outerHaloStroke: "#ffffff",
+            fill: _withAlpha(refPathColor, isBad ? 0.14 : 0.2),
+            strokeWidth: isBad ? 4 : 4.5,
+            strokeDasharray: isBad ? "8 5" : undefined,
+            targetIndex: idx,
+            reviewKey: `target:${idx}`,
+          });
         });
       } else if (shape === "freehand") {
         _appendReviewPath(svg, target && target.points, {

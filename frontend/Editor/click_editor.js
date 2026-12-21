@@ -105,6 +105,8 @@ class ClickEditor extends BaseEditor {
 
         this.drawingPolygon = false;
         this.currentPolygonPoints = [];
+        this.addingPartForAnnotationIndex = null;
+        this.mergingSourceAnnotationIndex = null;
         this.imageMetrics = {
             naturalWidth: 0,
             naturalHeight: 0,
@@ -4317,40 +4319,213 @@ class ClickEditor extends BaseEditor {
             .filter(Boolean);
     }
 
+    getAnnotationPolygons(ann) {
+        if (!ann || ann.type === "freehand") return [];
+        if (Array.isArray(ann.polygons) && ann.polygons.length > 0) {
+            const valid = ann.polygons.filter((poly) => Array.isArray(poly) && poly.length >= 3);
+            if (valid.length > 0) return valid;
+        }
+        if (Array.isArray(ann.points) && ann.points.length >= 3) {
+            return [ann.points];
+        }
+        return [];
+    }
+
+    cancelCompositeModes(options = {}) {
+        const hadMode = this.addingPartForAnnotationIndex !== null || this.mergingSourceAnnotationIndex !== null;
+        this.addingPartForAnnotationIndex = null;
+        this.mergingSourceAnnotationIndex = null;
+        if (hadMode && options.rerender !== false) {
+            this.renderAnnotations();
+            this.renderAnnotationList();
+        }
+    }
+
+    startAddPolygonPart(index) {
+        const ann = this.annotations[index];
+        if (!ann || ann.type !== "polygon") return;
+        if (this.addingPartForAnnotationIndex === index) {
+            this.addingPartForAnnotationIndex = null;
+            this.cancelPolygonDrawing();
+            this.updateStatusBadge(wt("ce.composite_add_cancelled", "Добавление части отменено."), { tone: "info" });
+            this.renderAnnotationList();
+            return;
+        }
+        this.mergingSourceAnnotationIndex = null;
+        if (this.currentTool !== "polygon") {
+            this.setTool("polygon");
+        }
+        this.addingPartForAnnotationIndex = index;
+        this.selectedAnnotationIndex = index;
+        this.resetVertexEditingState();
+        this.renderAnnotations();
+        this.renderAnnotationList();
+        this.updateStatusBadge(
+            wt("ce.composite_add_hint", "Нарисуйте ещё один контур для цели №{n} («{label}»).")
+                .replace("{n}", String(index + 1))
+                .replace("{label}", ann.label || ""),
+            { tone: "info" }
+        );
+    }
+
+    startMergeAnnotation(index) {
+        const ann = this.annotations[index];
+        if (!ann || ann.type !== "polygon") return;
+        if (this.mergingSourceAnnotationIndex === index) {
+            this.mergingSourceAnnotationIndex = null;
+            this.updateStatusBadge(wt("ce.composite_merge_cancelled", "Объединение отменено."), { tone: "info" });
+            this.renderAnnotationList();
+            return;
+        }
+        this.addingPartForAnnotationIndex = null;
+        this.cancelPolygonDrawing();
+        this.mergingSourceAnnotationIndex = index;
+        this.selectedAnnotationIndex = index;
+        this.renderAnnotations();
+        this.renderAnnotationList();
+        this.updateStatusBadge(
+            wt("ce.composite_merge_hint", "Выберите второй контур в списке или на снимке для объединения с №{n}.")
+                .replace("{n}", String(index + 1)),
+            { tone: "info" }
+        );
+    }
+
+    completeMergeAnnotation(sourceIdx, targetIdx) {
+        if (sourceIdx === targetIdx) {
+            this.cancelCompositeModes();
+            return;
+        }
+        const sourceAnn = this.annotations[sourceIdx];
+        const targetAnn = this.annotations[targetIdx];
+        if (!sourceAnn || !targetAnn || sourceAnn.type !== "polygon" || targetAnn.type !== "polygon") {
+            this.cancelCompositeModes();
+            return;
+        }
+        const combinedPolygons = [
+            ...this.getAnnotationPolygons(sourceAnn),
+            ...this.getAnnotationPolygons(targetAnn),
+        ];
+        if (combinedPolygons.length < 2) {
+            this.cancelCompositeModes();
+            return;
+        }
+        const prevAnnotations = JSON.parse(JSON.stringify(this.annotations));
+        const prevSelectedIndex = this.selectedAnnotationIndex;
+        const prevRequiredCorrect = this.requiredCorrectInput ? this.requiredCorrectInput.value : null;
+
+        sourceAnn.polygons = combinedPolygons;
+        sourceAnn.points = combinedPolygons[0];
+
+        this.annotations.splice(targetIdx, 1);
+        const nextSelected = targetIdx < sourceIdx ? sourceIdx - 1 : sourceIdx;
+        this.mergingSourceAnnotationIndex = null;
+        this.addingPartForAnnotationIndex = null;
+        this.selectedAnnotationIndex = nextSelected;
+        this.resetVertexEditingState();
+        this.updateAnnotationCount();
+        this.syncRequiredCorrectThreshold({ clampToMax: true });
+        this.renderAnnotations();
+        this.renderAnnotationList();
+        this.updateStatusBadge(
+            wt("ce.composite_merged", "Контуры объединены в одну цель ({count} ч.).").replace("{count}", String(combinedPolygons.length)),
+            { tone: "success" }
+        );
+        this.markUnsaved();
+        this.showToast(
+            wt("ce.composite_merged_toast", "Контуры объединены успешно"),
+            "success",
+            4000,
+            {
+                actionLabel: wt("ce.composite_cancel_short", "Отмена"),
+                onAction: () => {
+                    this.annotations = prevAnnotations;
+                    this.selectedAnnotationIndex = prevSelectedIndex;
+                    this.addingPartForAnnotationIndex = null;
+                    this.mergingSourceAnnotationIndex = null;
+                    this.resetVertexEditingState();
+                    this.updateAnnotationCount();
+                    if (this.requiredCorrectInput && prevRequiredCorrect !== null) {
+                        this.requiredCorrectInput.value = prevRequiredCorrect;
+                    }
+                    this.syncRequiredCorrectThreshold({ clampToMax: true });
+                    this.renderAnnotations();
+                    this.renderAnnotationList();
+                    this.updateStatusBadge(wt("ce.composite_merge_undone", "Объединение отменено."), { tone: "info" });
+                    this.markUnsaved();
+                },
+            }
+        );
+    }
+
+    removePolygonPart(annIndex, partIndex) {
+        const ann = this.annotations[annIndex];
+        if (!ann || ann.type !== "polygon") return;
+        const parts = this.getAnnotationPolygons(ann);
+        if (parts.length <= 1 || partIndex < 0 || partIndex >= parts.length) return;
+        const nextParts = parts.filter((_, idx) => idx !== partIndex);
+        ann.points = nextParts[0];
+        if (nextParts.length > 1) {
+            ann.polygons = nextParts;
+        } else {
+            delete ann.polygons;
+        }
+        this.resetVertexEditingState();
+        this.renderAnnotations();
+        this.renderAnnotationList();
+        this.updateStatusBadge(wt("ce.composite_part_removed", "Часть контура удалена."), { tone: "info" });
+        this.markUnsaved();
+    }
+
     normalizeAnnotations(rawList) {
         if (!Array.isArray(rawList)) return [];
+        const sanitizePointList = (pts) => {
+            if (!Array.isArray(pts)) return [];
+            return pts
+                .map((point) => {
+                    const [x, y] = Array.isArray(point) ? point : [point?.x, point?.y];
+                    const nx = Number.isFinite(Number(point?.x)) ? Number(point.x) : Number(x);
+                    const ny = Number.isFinite(Number(point?.y)) ? Number(point.y) : Number(y);
+                    const fx = Number(nx);
+                    const fy = Number(ny);
+                    if (Number.isFinite(fx) && Number.isFinite(fy)) {
+                        return [fx, fy];
+                    }
+                    return null;
+                })
+                .filter(Boolean);
+        };
         return rawList
             .filter(Boolean)
             .map((ann, index) => {
-                const annType = ann.type || "polygon";
-                if (!["polygon", "freehand"].includes(annType) || !Array.isArray(ann.points)) {
+                const rawType = ann.type || "polygon";
+                const annType = rawType === "multi_polygon" ? "polygon" : rawType;
+                if (!["polygon", "freehand"].includes(annType)) {
                     return null;
                 }
-                const sanitizedPoints = ann.points
-                    .map((point) => {
-                        const [x, y] = point;
-                        const nx = Number.isFinite(Number(point?.x)) ? Number(point.x) : Number(x);
-                        const ny = Number.isFinite(Number(point?.y)) ? Number(point.y) : Number(y);
-                        const fx = Number(nx);
-                        const fy = Number(ny);
-                        if (Number.isFinite(fx) && Number.isFinite(fy)) {
-                            return [fx, fy];
-                        }
-                        return null;
-                    })
-                    .filter(Boolean);
+                const sanitizedPolygons =
+                    annType === "polygon" && Array.isArray(ann.polygons)
+                        ? ann.polygons.map(sanitizePointList).filter((p) => p.length >= 3)
+                        : [];
+                const sanitizedPoints = Array.isArray(ann.points)
+                    ? sanitizePointList(ann.points)
+                    : (sanitizedPolygons[0] || []);
                 const minPoints = annType === "polygon" ? 3 : 2;
-                if (sanitizedPoints.length < minPoints) return null;
+                if (sanitizedPoints.length < minPoints && sanitizedPolygons.length === 0) return null;
 
+                const primaryPoints = sanitizedPoints.length >= minPoints ? sanitizedPoints : sanitizedPolygons[0];
                 const color = ann.color || this.pickColor(index);
-                return {
+                const normalized = {
                     type: annType,
                     label: ann.label || (annType === "freehand" ? wt("click_editor.line_n", "Линия {n}").replace("{n}", index + 1) : wt("click_editor.region_n", "Область {n}").replace("{n}", index + 1)),
-                    points: sanitizedPoints,
+                    points: primaryPoints,
                     color,
                     hidden: ann.hidden ?? false,
                     labelVisible: Boolean(ann.labelVisible)
                 };
+                if (sanitizedPolygons.length > 1) {
+                    normalized.polygons = sanitizedPolygons;
+                }
+                return normalized;
             })
             .filter(Boolean);
     }
@@ -5675,6 +5850,8 @@ class ClickEditor extends BaseEditor {
     cancelPolygonDrawing() {
         this.drawingPolygon = false;
         this.currentPolygonPoints = [];
+        this.addingPartForAnnotationIndex = null;
+        this.mergingSourceAnnotationIndex = null;
         this.resetVertexEditingState();
         this.syncDrawingActiveState();
         this.updateDrawingControlsState();
@@ -5687,6 +5864,42 @@ class ClickEditor extends BaseEditor {
             return;
         }
 
+        const roundedPoints = this.currentPolygonPoints.map(([x, y]) => [
+            Number(x.toFixed(2)),
+            Number(y.toFixed(2))
+        ]);
+
+        if (
+            this.addingPartForAnnotationIndex !== null &&
+            this.annotations[this.addingPartForAnnotationIndex] &&
+            this.annotations[this.addingPartForAnnotationIndex].type === "polygon"
+        ) {
+            const targetIdx = this.addingPartForAnnotationIndex;
+            const targetAnn = this.annotations[targetIdx];
+            const existingParts = this.getAnnotationPolygons(targetAnn);
+            const nextParts = [...existingParts, roundedPoints];
+            targetAnn.polygons = nextParts;
+            targetAnn.points = nextParts[0];
+
+            this.addingPartForAnnotationIndex = null;
+            this.drawingPolygon = false;
+            this.currentPolygonPoints = [];
+            this.selectedAnnotationIndex = targetIdx;
+            this.syncDrawingActiveState();
+            this.updateAnnotationCount();
+            this.updateDrawingControlsState();
+            this.updateStatusBadge(
+                wt("ce.composite_part_added", "Добавлена часть {part} к цели №{n}.")
+                    .replace("{part}", String(nextParts.length))
+                    .replace("{n}", String(targetIdx + 1)),
+                { tone: "success" }
+            );
+            this.renderAnnotations();
+            this.renderAnnotationList();
+            this.markUnsaved();
+            return;
+        }
+
         let color = this.pickColor(this.annotations.length);
         if (this.isContourContrastLow(this.currentPolygonPoints, color, true)) {
             color = this.generateRandomContourColor(-1, this.currentPolygonPoints);
@@ -5695,10 +5908,7 @@ class ClickEditor extends BaseEditor {
         const polygon = {
             type: "polygon",
             label: this.generateAnnotationLabel(wt("click_editor.contour", "Контур"), "polygon"),
-            points: this.currentPolygonPoints.map(([x, y]) => [
-                Number(x.toFixed(2)),
-                Number(y.toFixed(2))
-            ]),
+            points: roundedPoints,
             color,
             labelVisible: false
         };
@@ -5706,6 +5916,8 @@ class ClickEditor extends BaseEditor {
         this.annotations.push(polygon);
         this.drawingPolygon = false;
         this.currentPolygonPoints = [];
+        this.addingPartForAnnotationIndex = null;
+        this.mergingSourceAnnotationIndex = null;
         this.syncDrawingActiveState();
         this.updateAnnotationCount();
         this.updateDrawingControlsState();
@@ -5791,6 +6003,14 @@ class ClickEditor extends BaseEditor {
 
     selectAnnotation(index, options = {}) {
         if (index < 0 || index >= this.annotations.length) return;
+        if (
+            this.mergingSourceAnnotationIndex !== null &&
+            this.mergingSourceAnnotationIndex !== index &&
+            this.annotations[index]?.type === "polygon"
+        ) {
+            this.completeMergeAnnotation(this.mergingSourceAnnotationIndex, index);
+            return;
+        }
         this.selectedAnnotationIndex = index;
         if (!options.preserveVertex) {
             this.resetVertexEditingState();
@@ -5823,6 +6043,8 @@ class ClickEditor extends BaseEditor {
         this.annotations = [];
         this.currentPolygonPoints = [];
         this.selectedAnnotationIndex = -1;
+        this.addingPartForAnnotationIndex = null;
+        this.mergingSourceAnnotationIndex = null;
         this.resetVertexEditingState();
         this.cancelPolygonDrawing();
         this.cancelFreehandDrawing();
@@ -5965,23 +6187,63 @@ class ClickEditor extends BaseEditor {
                 const strokeColor = isHighlighted ? "#facc15" : color;
                 const fillOpacity = isHighlighted ? 0.26 : isSelected ? 0.18 : 0.12;
                 const strokeWidth = this.getAdaptiveStrokeWidth(isHighlighted ? Math.max(baseStrokeWidth, 3) : baseStrokeWidth);
+                const polyParts = this.getAnnotationPolygons(annotation);
 
-                const polygon = this.createSvgElement("path", {
-                    d: this.buildPathData(displayPoints, true),
-                    fill: color,
-                    "fill-opacity": fillOpacity,
-                    stroke: strokeColor,
-                    "stroke-opacity": 0.92,
-                    "stroke-width": strokeWidth,
-                    "stroke-linejoin": "round",
-                    "stroke-linecap": "round",
-                    class: shapeClass.join(" "),
-                    "data-annotation-index": index
+                polyParts.forEach((partPts, partIdx) => {
+                    const partDisplay = this.getDisplayPoints(partPts);
+                    if (partDisplay.length < 2) return;
+                    const polygon = this.createSvgElement("path", {
+                        d: this.buildPathData(partDisplay, true),
+                        fill: color,
+                        "fill-opacity": fillOpacity,
+                        stroke: strokeColor,
+                        "stroke-opacity": 0.92,
+                        "stroke-width": strokeWidth,
+                        "stroke-linejoin": "round",
+                        "stroke-linecap": "round",
+                        class: shapeClass.join(" "),
+                        "data-annotation-index": index,
+                        "data-part-index": partIdx
+                    });
+                    layers.shapes.appendChild(polygon);
+                    if (isHighlighted && polygon.parentNode) {
+                        polygon.parentNode.appendChild(polygon);
+                    }
+
+                    if (polyParts.length > 1) {
+                        const pCentroid = this.getCentroid(partPts);
+                        const pDisp = Array.isArray(pCentroid) ? this.naturalToDisplay(pCentroid) : partDisplay[0];
+                        if (pDisp) {
+                            const badgeG = this.createSvgElement("g", {
+                                class: "annotation-part-badge",
+                                "data-annotation-index": index,
+                                "data-part-index": partIdx
+                            });
+                            const badgeR = this.getAdaptiveHandleRadius(9);
+                            const badgeCircle = this.createSvgElement("circle", {
+                                cx: pDisp[0],
+                                cy: pDisp[1],
+                                r: badgeR,
+                                fill: strokeColor,
+                                stroke: "#ffffff",
+                                "stroke-width": this.getAdaptiveStrokeWidth(1.6)
+                            });
+                            const badgeText = this.createSvgElement("text", {
+                                x: pDisp[0],
+                                y: pDisp[1] + Math.max(3, badgeR * 0.36),
+                                "text-anchor": "middle",
+                                fill: "#ffffff",
+                                "font-size": Math.max(9, Math.round(badgeR * 1.05)),
+                                "font-weight": "700",
+                                "pointer-events": "none"
+                            });
+                            badgeText.textContent = `${index + 1}.${partIdx + 1}`;
+                            badgeG.appendChild(badgeCircle);
+                            badgeG.appendChild(badgeText);
+                            layers.labels.appendChild(badgeG);
+                        }
+                    }
                 });
-                layers.shapes.appendChild(polygon);
-                if (isHighlighted && polygon.parentNode) {
-                    polygon.parentNode.appendChild(polygon);
-                }
 
                 if (isSelected) {
                     displayPoints.forEach(([x, y], vertexIndex) => {
@@ -6542,14 +6804,24 @@ class ClickEditor extends BaseEditor {
                 }`;
             badge.textContent = index + 1;
 
+            const polyParts = isFreehand ? [] : this.getAnnotationPolygons(ann);
+            const totalPolyPoints = isFreehand
+                ? ann.points.length
+                : polyParts.reduce((sum, pts) => sum + pts.length, 0);
+            const polygonCountInList = this.annotations.filter((a) => a && a.type === "polygon").length;
+
             const meta = document.createElement("div");
             meta.className = "flex flex-col flex-1";
             const title = document.createElement("span");
             title.className = "text-xs uppercase tracking-wide text-text-muted";
-            title.textContent = isFreehand ? wt("ce.k052", "Линия") : wt("ce.k053", "Контур");
+            title.textContent = isFreehand
+                ? wt("ce.k052", "Линия")
+                : (polyParts.length > 1 ? wt("ce.composite_contour", "Составной контур") : wt("ce.k053", "Контур"));
             const stats = document.createElement("span");
             stats.className = "text-[11px] text-text-disabled";
-            stats.textContent = `${ann.points.length}${wt('ce.k083', ' точек')}`;
+            stats.textContent = polyParts.length > 1
+                ? `${polyParts.length} ${wt("ce.composite_parts_short", "ч.")} · ${totalPolyPoints}${wt('ce.k083', ' точек')}`
+                : `${totalPolyPoints}${wt('ce.k083', ' точек')}`;
             meta.appendChild(title);
             meta.appendChild(stats);
 
@@ -6644,6 +6916,87 @@ class ClickEditor extends BaseEditor {
 
             li.appendChild(header);
             li.appendChild(actionsRow);
+
+            if (!isFreehand) {
+                const compositeRow = document.createElement("div");
+                compositeRow.className = "flex items-center gap-2";
+
+                const isAddingHere = this.addingPartForAnnotationIndex === index;
+                const addPartBtn = document.createElement("button");
+                addPartBtn.type = "button";
+                addPartBtn.className = `flex-1 inline-flex items-center justify-center gap-1 text-xs font-semibold px-2 py-1 rounded-lg border transition ${
+                    isAddingHere
+                        ? "border-primary bg-primary text-white"
+                        : "border-dashed border-primary text-primary bg-surface-1 hover:bg-primary-lighter"
+                }`;
+                addPartBtn.innerHTML = `<span class="material-symbols-outlined text-[15px]">add_circle</span>${
+                    isAddingHere ? wt("ce.composite_cancel_short", "Отмена") : wt("ce.composite_add_part", "+ Часть")
+                }`;
+                addPartBtn.title = wt("ce.composite_add_part_title", "Дорисовать ещё один контур к этой же цели");
+                addPartBtn.addEventListener("click", (event) => {
+                    event.stopPropagation();
+                    this.startAddPolygonPart(index);
+                });
+                compositeRow.appendChild(addPartBtn);
+
+                if (polygonCountInList >= 2) {
+                    const isMergeSource = this.mergingSourceAnnotationIndex === index;
+                    const isMergeTarget = this.mergingSourceAnnotationIndex !== null && this.mergingSourceAnnotationIndex !== index;
+                    const mergeBtn = document.createElement("button");
+                    mergeBtn.type = "button";
+                    mergeBtn.className = `flex-1 inline-flex items-center justify-center gap-1 text-xs font-semibold px-2 py-1 rounded-lg border transition ${
+                        isMergeTarget
+                            ? "border-primary bg-primary text-white"
+                            : isMergeSource
+                                ? "border-warning text-warning-darker bg-warning-lighter"
+                                : "border-subtle text-text-secondary bg-surface-1 hover:border-strong hover:text-text-main"
+                    }`;
+                    if (isMergeTarget) {
+                        mergeBtn.innerHTML = `<span class="material-symbols-outlined text-[15px]">merge</span>${
+                            wt("ce.composite_merge_with_n", "Слить с №{n}").replace("{n}", String(this.mergingSourceAnnotationIndex + 1))
+                        }`;
+                        mergeBtn.addEventListener("click", (event) => {
+                            event.stopPropagation();
+                            this.completeMergeAnnotation(this.mergingSourceAnnotationIndex, index);
+                        });
+                    } else {
+                        mergeBtn.innerHTML = `<span class="material-symbols-outlined text-[15px]">merge</span>${
+                            isMergeSource ? wt("ce.composite_cancel_short", "Отмена") : wt("ce.composite_merge", "Объединить")
+                        }`;
+                        mergeBtn.title = wt("ce.composite_merge_title", "Объединить с другим контуром в одну цель");
+                        mergeBtn.addEventListener("click", (event) => {
+                            event.stopPropagation();
+                            this.startMergeAnnotation(index);
+                        });
+                    }
+                    compositeRow.appendChild(mergeBtn);
+                }
+
+                li.appendChild(compositeRow);
+
+                if (polyParts.length > 1) {
+                    const partsWrap = document.createElement("div");
+                    partsWrap.className = "flex flex-wrap gap-1.5";
+                    polyParts.forEach((partPts, partIdx) => {
+                        const chip = document.createElement("span");
+                        chip.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-subtle bg-surface-2 text-[11px] font-medium text-text-secondary";
+                        chip.textContent = `${wt("ce.composite_part_n", "Часть")} ${index + 1}.${partIdx + 1} (${partPts.length})`;
+                        const rmBtn = document.createElement("button");
+                        rmBtn.type = "button";
+                        rmBtn.className = "ml-0.5 text-text-muted hover:text-error font-bold leading-none";
+                        rmBtn.textContent = "×";
+                        rmBtn.title = wt("ce.composite_remove_part", "Удалить эту часть контура");
+                        rmBtn.addEventListener("click", (event) => {
+                            event.stopPropagation();
+                            this.removePolygonPart(index, partIdx);
+                        });
+                        chip.appendChild(rmBtn);
+                        partsWrap.appendChild(chip);
+                    });
+                    li.appendChild(partsWrap);
+                }
+            }
+
             li.appendChild(input);
             this.annotationList.appendChild(li);
         });

@@ -481,7 +481,13 @@ class TaskController:
                             # Проверяем тип аннотации
                             ann_type = ann.get('type', '')
                             points = ann.get('points', [])
-                            
+                            raw_polygons = ann.get('polygons')
+                            valid_polygons = (
+                                [p for p in raw_polygons if isinstance(p, list) and len(p) >= 3]
+                                if isinstance(raw_polygons, list)
+                                else []
+                            )
+
                             if ann_type == 'freehand' and isinstance(points, list) and len(points) >= 2:
                                 target = {
                                     'shape': 'freehand',
@@ -489,13 +495,19 @@ class TaskController:
                                     'label': ann.get('label', '')
                                 }
                                 targets.append(target)
-                            # Если это полигон и есть точки
-                            elif (ann_type == 'polygon' or (not ann_type and points)) and isinstance(points, list) and len(points) >= 3:
+                            # Если это полигон (одиночный или составной multi-polygon) и есть точки
+                            elif (
+                                (ann_type in ('polygon', 'multi_polygon') or (not ann_type and (points or valid_polygons)))
+                                and ((isinstance(points, list) and len(points) >= 3) or valid_polygons)
+                            ):
+                                primary_points = points if (isinstance(points, list) and len(points) >= 3) else valid_polygons[0]
                                 target = {
                                     'shape': 'polygon',
-                                    'points': points,
+                                    'points': primary_points,
                                     'label': ann.get('label', '')
                                 }
+                                if len(valid_polygons) > 1:
+                                    target['polygons'] = valid_polygons
                                 targets.append(target)
                             elif isinstance(points, list) and len(points) >= 2:
                                 target = {

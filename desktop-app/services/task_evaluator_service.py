@@ -2127,26 +2127,45 @@ class TaskEvaluatorService:
             return max(8.0, min(24.0, 0.012 * max_dim))
         return 12.0
 
+    @staticmethod
+    def _extract_target_polygons(target: Optional[Dict[str, Any]]) -> List[List[Any]]:
+        """Return list of polygon point-lists for a single or multi-polygon target."""
+        if not isinstance(target, dict):
+            return []
+        raw_polygons = target.get('polygons')
+        if isinstance(raw_polygons, list):
+            valid = [p for p in raw_polygons if isinstance(p, list) and len(p) >= 3]
+            if valid:
+                return valid
+        pts = target.get('points')
+        if isinstance(pts, list) and len(pts) >= 3:
+            return [pts]
+        return []
+
     def _check_polygon_target(self, click_x: float, click_y: float,
                              target: Dict, scale_factor: float,
                              offset_x: float, offset_y: float,
                              tolerance_px: Optional[float] = None) -> bool:
         """
-        Проверка попадания клика в полигональную цель (с опциональным буфером границы).
+        Проверка попадания клика в полигональную цель (одиночную или составную multi-polygon)
+        с опциональным буфером границы.
         
         ВАЖНО: click_x и click_y уже в координатах оригинального изображения
         (преобразованы в _canvas_to_image_coords), поэтому координаты полигона
         из answer_key (тоже в оригинальных координатах) используются напрямую.
         """
-        if 'points' not in target or len(target['points']) < 3:
+        polygons = self._extract_target_polygons(target)
+        if not polygons:
             return False
-        
+
         # Координаты полигона уже в координатах оригинального изображения
         # НЕ нужно применять scale_factor и offset!
-        polygon_points = [(point[0], point[1]) for point in target['points']]
         effective_tol = 0.0 if tolerance_px is None else float(tolerance_px)
-        
-        return point_in_polygon_with_tolerance(click_x, click_y, polygon_points, tolerance_px=effective_tol)
+        for poly in polygons:
+            polygon_points = [(point[0], point[1]) for point in poly]
+            if point_in_polygon_with_tolerance(click_x, click_y, polygon_points, tolerance_px=effective_tol):
+                return True
+        return False
     
     # =========================================================================
     # HELPER METHODS для проверки labels (ФАЗА 2: Уровни сложности)
@@ -2757,8 +2776,8 @@ class TaskEvaluatorService:
 
         for target_idx in polygon_targets:
             target = targets[target_idx]
-            polygon_points = target.get('points', [])
-            if not isinstance(polygon_points, list) or len(polygon_points) < 3:
+            target_polygons = self._extract_target_polygons(target)
+            if not target_polygons:
                 continue
 
             best = None
@@ -2780,14 +2799,20 @@ class TaskEvaluatorService:
                     'brush_radius': user_input.get('brush_radius')
                 }
 
-                cov = calculate_polygon_coverage(
-                    polygon_points, single,
-                    task_data=task_data,
-                    answer_key={'targets': [target]}
-                )
+                part_best = None
+                for part_points in target_polygons:
+                    part_target = dict(target)
+                    part_target['points'] = part_points
+                    cov = calculate_polygon_coverage(
+                        part_points, single,
+                        task_data=task_data,
+                        answer_key={'targets': [part_target]}
+                    )
+                    if part_best is None or cov > part_best:
+                        part_best = cov
 
-                if best is None or cov > best:
-                    best = cov
+                if part_best is not None and (best is None or part_best > best):
+                    best = part_best
                     best_idx = poly_idx
 
             if best is None:

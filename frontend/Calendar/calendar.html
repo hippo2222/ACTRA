@@ -1741,6 +1741,8 @@
 
             const badge = document.getElementById('streak-badge');
 
+            if (!badge) return;
+
             const streak = state.settings.streak_days || 0;
 
             const isHot = streak >= 7;
