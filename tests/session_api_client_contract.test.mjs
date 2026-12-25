@@ -68,9 +68,12 @@ describe("SessionAPI contract", () => {
       expect.objectContaining({
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: expect.any(String),
       })
     );
+    const sentBody = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(sentBody).toMatchObject(payload);
+    expect(typeof sentBody.client_ts).toBe("number");
     expect(result.status).toBe(200);
     expect(result.data).toEqual({ ok: true, saved: true });
   });

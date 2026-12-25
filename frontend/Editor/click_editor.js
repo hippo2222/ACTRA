@@ -6942,7 +6942,11 @@ class ClickEditor extends BaseEditor {
                 this.renderAnnotations();
                 this.markUnsaved();
             });
-            requestAnimationFrame(syncTextareaHeight);
+            if (typeof requestAnimationFrame === "function") {
+                requestAnimationFrame(syncTextareaHeight);
+            } else {
+                syncTextareaHeight();
+            }
 
             li.addEventListener("click", (event) => {
                 if (event.target.closest("textarea,input,button")) return;
@@ -7058,7 +7062,7 @@ class ClickEditor extends BaseEditor {
     }
 
     focusAnnotationLabelInput(index) {
-        requestAnimationFrame(() => {
+        const runFocus = () => {
             const selector = `#annotation-list [data-annotation-index="${index}"] .annotation-label-input`;
             const input = document.querySelector(selector);
             if (!input) return;
@@ -7067,7 +7071,12 @@ class ClickEditor extends BaseEditor {
             if (typeof input.setSelectionRange === "function") {
                 input.setSelectionRange(length, length);
             }
-        });
+        };
+        if (typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(runFocus);
+        } else {
+            runFocus();
+        }
     }
 
     highlightAnnotation(index) {
