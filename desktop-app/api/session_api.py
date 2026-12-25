@@ -1164,12 +1164,25 @@ class SessionAPI:
             return datetime.utcnow()
         return max(candidates)
 
+    @staticmethod
+    def _parse_client_ts_utc(client_ts: Optional[float]) -> Optional[datetime]:
+        if client_ts is None or isinstance(client_ts, bool):
+            return None
+        try:
+            ts_num = float(client_ts)
+            if ts_num > 1e11:
+                ts_num = ts_num / 1000.0
+            return datetime.utcfromtimestamp(ts_num)
+        except Exception:
+            return None
+
     def mark_interrupted_session_as_paused(
         self,
         session: Any,
         *,
         persist: bool = True,
         source: str = "unexpected_shutdown",
+        allow_in_memory: bool = False,
     ) -> Any:
         if not session:
             return session
@@ -1177,7 +1190,9 @@ class SessionAPI:
         session_id = str(getattr(session, "id", "") or "").strip()
         active_sessions = getattr(self._session_manager, "_active_sessions", None)
         if session_id and isinstance(active_sessions, dict) and session_id in active_sessions:
-            return active_sessions.get(session_id) or session
+            if not allow_in_memory:
+                return active_sessions.get(session_id) or session
+            session = active_sessions.get(session_id) or session
 
         if not getattr(session, "is_active", False) or getattr(session, "paused", False):
             return session
@@ -2843,45 +2858,62 @@ class SessionAPI:
                     existing_screen_type,
                 )
             else:
-                requested_task, requested_index = self._resolve_requested_queue_slot(
-                    session,
-                    task_ref=task_ref,
-                    task_index=task_index,
+                active_progress_task, active_progress_index = self._resolve_active_queue_slot_from_progress(session)
+                is_stale_history_pause = (
+                    isinstance(task_index, int)
+                    and isinstance(active_progress_index, int)
+                    and task_index < active_progress_index
                 )
-                current_task_ref = getattr(requested_task, "task_ref", None) if requested_task is not None else None
-                queue_index = requested_index if requested_task is not None else None
-                if current_task_ref:
-                    self._controller.current_task_ref = current_task_ref
-                if isinstance(queue_index, int):
-                    setattr(self._controller, "_current_queue_index", queue_index)
-
-                if not current_task_ref:
-                    current_task_ref = self._sync_controller_task_ref_from_session(session)
-                    queue_index = getattr(self._controller, "_current_queue_index", None)
-
-                logger.info(
-                    "[SessionAPI.pause_session] Persisting pause snapshot session_id=%s requested_task_ref=%s requested_task_index=%s snapshot=%s",
-                    session_id,
-                    task_ref,
-                    task_index,
-                    self._build_resolution_snapshot(
-                        session,
-                        resolved_task=requested_task,
-                        resolved_index=queue_index,
-                    ),
-                )
-
-                if current_task_ref:
-                    self._persist_task_ui_state(
-                        session,
+                if is_stale_history_pause:
+                    logger.warning(
+                        "[SessionAPI.pause_session] Ignoring stale/history slot snapshot during pause session_id=%s requested_task_index=%s active_progress_index=%s",
                         session_id,
-                        current_task_ref,
-                        queue_index,
-                        user_input=user_input,
-                        evaluation_result=evaluation_result,
-                        view_state=view_state,
-                        force=True,
+                        task_index,
+                        active_progress_index,
                     )
+                    if active_progress_task is not None and getattr(active_progress_task, "task_ref", None):
+                        self._controller.current_task_ref = active_progress_task.task_ref
+                        setattr(self._controller, "_current_queue_index", active_progress_index)
+                else:
+                    requested_task, requested_index = self._resolve_requested_queue_slot(
+                        session,
+                        task_ref=task_ref,
+                        task_index=task_index,
+                    )
+                    current_task_ref = getattr(requested_task, "task_ref", None) if requested_task is not None else None
+                    queue_index = requested_index if requested_task is not None else None
+                    if current_task_ref:
+                        self._controller.current_task_ref = current_task_ref
+                    if isinstance(queue_index, int):
+                        setattr(self._controller, "_current_queue_index", queue_index)
+
+                    if not current_task_ref:
+                        current_task_ref = self._sync_controller_task_ref_from_session(session)
+                        queue_index = getattr(self._controller, "_current_queue_index", None)
+
+                    logger.info(
+                        "[SessionAPI.pause_session] Persisting pause snapshot session_id=%s requested_task_ref=%s requested_task_index=%s snapshot=%s",
+                        session_id,
+                        task_ref,
+                        task_index,
+                        self._build_resolution_snapshot(
+                            session,
+                            resolved_task=requested_task,
+                            resolved_index=queue_index,
+                        ),
+                    )
+
+                    if current_task_ref:
+                        self._persist_task_ui_state(
+                            session,
+                            session_id,
+                            current_task_ref,
+                            queue_index,
+                            user_input=user_input,
+                            evaluation_result=evaluation_result,
+                            view_state=view_state,
+                            force=True,
+                        )
             # Always rebuild the stored pause snapshot from the latest UI/task state.
             # Otherwise a stale paused_resume_target from an older pause (for example
             # iteration results) can incorrectly override a newer pause on a task screen.
@@ -2906,22 +2938,44 @@ class SessionAPI:
         evaluation_result: Optional[Dict[str, Any]] = None,
         view_state: Optional[Dict[str, Any]] = None,
         user_id: Optional[str] = None,
+        client_ts: Optional[float] = None,
+        auto_resume: bool = True,
     ) -> Dict[str, Any]:
         session = self.get_session(session_id, user_id=user_id)
         if not session:
             return {"ok": False, "error": "session_not_found"}
+
+        keep_paused = False
+        req_dt = self._parse_client_ts_utc(client_ts)
         if getattr(session, "paused", False):
-            logger.info(
-                "[SessionAPI.save_task_ui_state] session %s is paused, auto-resuming before saving ui-state",
-                session_id,
+            paused_dt = self._coerce_session_datetime(getattr(session, "paused_at", None))
+            if paused_dt is not None and paused_dt.tzinfo is not None:
+                paused_dt = paused_dt.replace(tzinfo=None)
+            is_stale_before_pause = (
+                req_dt is not None
+                and paused_dt is not None
+                and req_dt <= paused_dt
             )
-            session = self.resume_session(
-                session_id,
-                user_id=user_id,
-                source="ui_state_auto_resume",
-            )
-            if not session:
-                return {"ok": False, "error": "session_not_found"}
+            if auto_resume is False or is_stale_before_pause:
+                keep_paused = True
+                logger.info(
+                    "[SessionAPI.save_task_ui_state] Keeping session %s paused (auto_resume=%s stale_before_pause=%s)",
+                    session_id,
+                    auto_resume,
+                    is_stale_before_pause,
+                )
+            else:
+                logger.info(
+                    "[SessionAPI.save_task_ui_state] session %s is paused, auto-resuming before saving ui-state",
+                    session_id,
+                )
+                session = self.resume_session(
+                    session_id,
+                    user_id=user_id,
+                    source="ui_state_auto_resume",
+                )
+                if not session:
+                    return {"ok": False, "error": "session_not_found"}
 
         active_task, active_index = self._resolve_active_queue_slot_from_progress(session)
         active_task_ref = getattr(active_task, "task_ref", None) if active_task is not None else None
@@ -2944,6 +2998,22 @@ class SessionAPI:
                 "active_task_index": active_index,
             }
 
+        if keep_paused and req_dt is not None:
+            existing_ui = getattr(session, "ui_state", None)
+            if isinstance(existing_ui, dict):
+                existing_dt = self._coerce_session_datetime(existing_ui.get("last_updated"))
+                if existing_dt is not None and existing_dt.tzinfo is not None:
+                    existing_dt = existing_dt.replace(tzinfo=None)
+                if existing_dt is not None and req_dt <= existing_dt:
+                    return {
+                        "ok": True,
+                        "saved": False,
+                        "paused": True,
+                        "ignored_stale": True,
+                        "task_ref": active_task_ref,
+                        "task_index": active_index,
+                    }
+
         try:
             saved = self._persist_task_ui_state(
                 session,
@@ -2953,16 +3023,19 @@ class SessionAPI:
                 user_input=user_input,
                 evaluation_result=evaluation_result,
                 view_state=view_state,
-                force=False,
+                force=keep_paused,
             )
             if not saved:
                 return {"ok": False, "error": "save_failed"}
-            return {
+            response = {
                 "ok": True,
                 "saved": True,
                 "task_ref": active_task_ref,
                 "task_index": active_index,
             }
+            if keep_paused:
+                response["paused"] = True
+            return response
         except Exception:
             logger.exception("[SessionAPI.save_task_ui_state] Failed to persist current task UI state")
             return {"ok": False, "error": "save_failed"}
@@ -3207,11 +3280,35 @@ class SessionAPI:
 
         question_order = entry.get("question_order") or list(range(len(questions)))
         answer_order_by_question = entry.get("answer_order_by_question") or {}
+        has_explicit_orig = any(
+            isinstance(q, dict)
+            and (q.get("_partial_retry_original_index") is not None or q.get("_orig_question_index") is not None)
+            for q in questions
+        )
+        questions_by_orig: Dict[int, Dict[str, Any]] = {}
+        if has_explicit_orig:
+            for pos_idx, q_item in enumerate(questions):
+                if not isinstance(q_item, dict):
+                    continue
+                raw_oi = q_item.get("_partial_retry_original_index")
+                if raw_oi is None:
+                    raw_oi = q_item.get("_orig_question_index")
+                try:
+                    oi = int(raw_oi) if raw_oi is not None else pos_idx
+                except Exception:
+                    oi = pos_idx
+                questions_by_orig[oi] = q_item
+
         shuffled_questions = []
         for orig_index in question_order:
-            if not (0 <= orig_index < len(questions)):
-                continue
-            q_src = questions[orig_index]
+            if has_explicit_orig:
+                q_src = questions_by_orig.get(orig_index)
+                if q_src is None:
+                    continue
+            else:
+                if not (0 <= orig_index < len(questions)):
+                    continue
+                q_src = questions[orig_index]
             if not isinstance(q_src, dict):
                 continue
             q = copy.deepcopy(q_src)
@@ -3558,8 +3655,11 @@ class SessionAPI:
                             for q in ctrl_questions
                         )
                     )
-                    slot_is_retry = bool(getattr(queued_task_for_state, "is_retry", False)) if queued_task_for_state is not None else False
-                    retry_shape_matches = (not ctrl_has_partial_retry) or slot_is_retry
+                    # Never reuse a partial-retry-filtered controller copy before test_shuffle /
+                    # get_current_task's own partial-retry step, otherwise test_shuffle would run
+                    # on a truncated questions list and apply question 0's option permutation to
+                    # another failed question.
+                    retry_shape_matches = not ctrl_has_partial_retry
                     if difficulty_matches and retry_shape_matches:
                         task_data = copy.deepcopy(ctrl_task_data)
                         reused_controller_task_data = True
@@ -3918,12 +4018,36 @@ class SessionAPI:
                         answer_order_by_question = entry.get("answer_order_by_question") or {}
 
                         original_questions = list(questions)
+                        has_explicit_orig = any(
+                            isinstance(q, dict)
+                            and (q.get("_partial_retry_original_index") is not None or q.get("_orig_question_index") is not None)
+                            for q in original_questions
+                        )
+                        questions_by_orig: Dict[int, Dict[str, Any]] = {}
+                        if has_explicit_orig:
+                            for pos_idx, q_item in enumerate(original_questions):
+                                if not isinstance(q_item, dict):
+                                    continue
+                                raw_oi = q_item.get("_partial_retry_original_index")
+                                if raw_oi is None:
+                                    raw_oi = q_item.get("_orig_question_index")
+                                try:
+                                    oi = int(raw_oi) if raw_oi is not None else pos_idx
+                                except Exception:
+                                    oi = pos_idx
+                                questions_by_orig[oi] = q_item
+
                         shuffled_questions = []
 
                         for orig_index in question_order:
-                            if not (0 <= orig_index < len(original_questions)):
-                                continue
-                            q_src = original_questions[orig_index]
+                            if has_explicit_orig:
+                                q_src = questions_by_orig.get(orig_index)
+                                if q_src is None:
+                                    continue
+                            else:
+                                if not (0 <= orig_index < len(original_questions)):
+                                    continue
+                                q_src = original_questions[orig_index]
                             if not isinstance(q_src, dict):
                                 continue
                             q = copy.deepcopy(q_src)

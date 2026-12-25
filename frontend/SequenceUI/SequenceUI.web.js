@@ -791,6 +791,8 @@ const SequenceUI = (function () {
       ".seq-placed-item,.seq-drag-avatar{overflow-wrap:anywhere!important;word-break:break-word!important;}" +
       ".seq-slot-target{transition:border-color 150ms ease,box-shadow 150ms ease,background-color 150ms ease,transform 150ms cubic-bezier(0.16,1,0.3,1);touch-action:manipulation;}" +
       ".seq-slot-target.seq-slot-hover{border-style:dashed!important;border-width:2px!important;border-color:var(--color-primary,#6366f1)!important;background-color:color-mix(in srgb,var(--color-primary,#6366f1) 8%,transparent)!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--color-primary,#6366f1) 18%,transparent)!important;transform:scale(1.02);}" +
+      ".seq-level-panel.seq-level-drop-hover,.seqh-node.seq-level-drop-hover{box-shadow:inset 0 0 0 2px var(--color-primary,#6366f1),0 0 0 2px color-mix(in srgb,var(--color-primary,#6366f1) 16%,transparent)!important;background-color:color-mix(in srgb,var(--color-primary,#6366f1) 7%,var(--color-bg-secondary,#f1f5f9))!important;}" +
+      ".dark .seq-level-panel.seq-level-drop-hover,[data-theme^='dark'] .seq-level-panel.seq-level-drop-hover,.dark .seqh-node.seq-level-drop-hover,[data-theme^='dark'] .seqh-node.seq-level-drop-hover{box-shadow:inset 0 0 0 2px var(--color-primary-light,#818cf8),0 0 0 2px color-mix(in srgb,var(--color-primary-light,#818cf8) 22%,transparent)!important;background-color:color-mix(in srgb,var(--color-primary-light,#818cf8) 12%,var(--color-surface-2,#1f2937))!important;}" +
       ".seq-element-entry{transition:transform 140ms cubic-bezier(0.16,1,0.3,1),box-shadow 140ms ease,border-color 140ms ease;touch-action:manipulation;}" +
       ".seq-element-entry:active:not(:disabled):not([disabled]){transform:scale(0.97)!important;}" +
       ".seq-placed-item{transition:transform 140ms cubic-bezier(0.16,1,0.3,1),box-shadow 140ms ease,border-color 140ms ease,background-color 140ms ease;touch-action:manipulation;}" +
@@ -1771,6 +1773,70 @@ const SequenceUI = (function () {
         let isDragging = false;
         let dragAvatar = null;
         let hoveredSlotTarget = null;
+        let hoveredLevelTarget = null;
+
+        function resolveDropTarget(clientX, clientY) {
+          const targetEl = document.elementFromPoint(clientX, clientY);
+          if (!targetEl) {
+            return { slotTarget: null, levelTarget: null, levelIdx: null, isSidebarDrop: false };
+          }
+
+          const isSidebarDrop = Boolean(
+            targetEl.closest("#available-inner") ||
+              targetEl.closest('[data-sequenceui="available-list"]') ||
+              targetEl.closest('[data-sequenceui="available-inline"]') ||
+              targetEl.closest('[data-sequenceui="available-sidebar"]')
+          );
+
+          let slotTarget =
+            targetEl.closest('[data-sequenceui-slot="true"]') ||
+            targetEl.closest('[data-sequenceui-placed-item="true"]');
+
+          if (slotTarget && config.originElement && slotTarget === config.originElement) {
+            slotTarget = null;
+          }
+
+          if (slotTarget) {
+            return { slotTarget, levelTarget: null, levelIdx: null, isSidebarDrop };
+          }
+
+          if (!sequenceWithinLevelMatters) {
+            const levelPanel = targetEl.closest("[data-sequenceui-level-id]");
+            if (levelPanel) {
+              const rawLevelIdx = levelPanel.dataset.sequenceuiLevelIdx;
+              const parsedLevelIdx =
+                rawLevelIdx != null && rawLevelIdx !== "" ? parseInt(rawLevelIdx, 10) : NaN;
+              const levelIdx = Number.isNaN(parsedLevelIdx) ? null : parsedLevelIdx;
+              const isSameLevel =
+                typeof config.sourceLevelIdx === "number" &&
+                levelIdx !== null &&
+                config.sourceLevelIdx === levelIdx;
+
+              if (!isSameLevel) {
+                const emptySlot = levelPanel.querySelector('[data-sequenceui-slot="true"]');
+                const visualPanel = levelPanel.querySelector(".seq-level-panel") || levelPanel;
+                if (emptySlot) {
+                  return {
+                    slotTarget: emptySlot,
+                    levelTarget: visualPanel,
+                    levelIdx,
+                    isSidebarDrop,
+                  };
+                }
+                if (userCreatesLevels && levelIdx !== null) {
+                  return {
+                    slotTarget: null,
+                    levelTarget: visualPanel,
+                    levelIdx,
+                    isSidebarDrop,
+                  };
+                }
+              }
+            }
+          }
+
+          return { slotTarget: null, levelTarget: null, levelIdx: null, isSidebarDrop };
+        }
 
         function onPointerMove(moveEvt) {
           const dx = moveEvt.clientX - startX;
@@ -1820,25 +1886,9 @@ const SequenceUI = (function () {
             if (isHierarchy) {
               updateHierarchyDragAutoScroll(moveEvt.clientX, moveEvt.clientY);
             }
-            const targetUnderCursor = document.elementFromPoint(moveEvt.clientX, moveEvt.clientY);
-            let slotTarget = targetUnderCursor
-              ? targetUnderCursor.closest('[data-sequenceui-slot="true"]') ||
-                targetUnderCursor.closest('[data-sequenceui-placed-item="true"]')
-              : null;
-
-            if (slotTarget && config.originElement && slotTarget === config.originElement) {
-              slotTarget = null;
-            }
-
-            if (!slotTarget && targetUnderCursor) {
-              const levelPanel = targetUnderCursor.closest("[data-sequenceui-level-id]");
-              if (levelPanel) {
-                const emptySlot = levelPanel.querySelector('[data-sequenceui-slot="true"]');
-                if (emptySlot) {
-                  slotTarget = emptySlot;
-                }
-              }
-            }
+            const resolved = resolveDropTarget(moveEvt.clientX, moveEvt.clientY);
+            const slotTarget = resolved.slotTarget;
+            const levelTarget = resolved.levelTarget;
 
             if (hoveredSlotTarget && hoveredSlotTarget !== slotTarget) {
               hoveredSlotTarget.classList.remove("seq-slot-hover");
@@ -1849,7 +1899,16 @@ const SequenceUI = (function () {
               hoveredSlotTarget.classList.add("seq-slot-hover");
             }
 
-            const isOverTarget = Boolean(slotTarget);
+            if (hoveredLevelTarget && hoveredLevelTarget !== levelTarget) {
+              hoveredLevelTarget.classList.remove("seq-level-drop-hover");
+              hoveredLevelTarget = null;
+            }
+            if (levelTarget && levelTarget !== hoveredLevelTarget) {
+              hoveredLevelTarget = levelTarget;
+              hoveredLevelTarget.classList.add("seq-level-drop-hover");
+            }
+
+            const isOverTarget = Boolean(slotTarget || levelTarget);
             const avatarScale = isOverTarget ? 0.98 : 1.02;
             const avatarRotate = isOverTarget ? "0deg" : "1deg";
             dragAvatar.style.transform = `translate3d(${moveEvt.clientX - w / 2}px, ${moveEvt.clientY - h / 2}px, 0) scale(${avatarScale}) rotate(${avatarRotate})`;
@@ -1874,6 +1933,10 @@ const SequenceUI = (function () {
             hoveredSlotTarget.classList.remove("seq-slot-hover");
             hoveredSlotTarget = null;
           }
+          if (hoveredLevelTarget) {
+            hoveredLevelTarget.classList.remove("seq-level-drop-hover");
+            hoveredLevelTarget = null;
+          }
 
           if (isDragging && dragAvatar) {
             if (typeof config.onDragEnd === "function") {
@@ -1885,33 +1948,10 @@ const SequenceUI = (function () {
             const w = dragAvatar.offsetWidth || 140;
             const h = dragAvatar.offsetHeight || 36;
 
-            const dropTarget = document.elementFromPoint(dropX, dropY);
-            let targetSlot = dropTarget
-              ? dropTarget.closest('[data-sequenceui-slot="true"]') ||
-                dropTarget.closest('[data-sequenceui-placed-item="true"]')
-              : null;
-
-            if (targetSlot && config.originElement && targetSlot === config.originElement) {
-              targetSlot = null;
-            }
-
-            if (!targetSlot && dropTarget) {
-              const levelPanel = dropTarget.closest("[data-sequenceui-level-id]");
-              if (levelPanel) {
-                const emptySlot = levelPanel.querySelector('[data-sequenceui-slot="true"]');
-                if (emptySlot) {
-                  targetSlot = emptySlot;
-                }
-              }
-            }
-
-            const isSidebarDrop = Boolean(
-              dropTarget &&
-                (dropTarget.closest("#available-inner") ||
-                  dropTarget.closest('[data-sequenceui="available-list"]') ||
-                  dropTarget.closest('[data-sequenceui="available-inline"]') ||
-                  dropTarget.closest('[data-sequenceui="available-sidebar"]'))
-            );
+            const resolvedDrop = resolveDropTarget(dropX, dropY);
+            const targetSlot = resolvedDrop.slotTarget;
+            const targetLevelIdx = resolvedDrop.levelIdx;
+            const isSidebarDrop = resolvedDrop.isSidebarDrop;
 
             const dropRect = {
               left: dropX - w / 2,
@@ -1920,12 +1960,13 @@ const SequenceUI = (function () {
               height: h,
             };
 
-            if ((targetSlot || isSidebarDrop) && typeof config.onDrop === "function") {
+            if ((targetSlot || targetLevelIdx !== null || isSidebarDrop) && typeof config.onDrop === "function") {
               dragAvatar.remove();
               config.onDrop(
                 targetSlot,
                 dropRect,
-                isSidebarDrop
+                isSidebarDrop,
+                targetLevelIdx
               );
             } else {
               dragAvatar.remove();
@@ -2023,12 +2064,14 @@ const SequenceUI = (function () {
           onDragEnd: () => {
             lastDragEndedAt = Date.now();
           },
-          onDrop: (targetSlot, dropRect) => {
+          onDrop: (targetSlot, dropRect, _isSidebarDrop, targetLevelIdx) => {
             lastDragEndedAt = Date.now();
             if (targetSlot) {
               const levelIndex = parseInt(targetSlot.dataset.sequenceuiLevelIdx, 10);
               const slotIndex = parseInt(targetSlot.dataset.sequenceuiSlotIdx, 10);
               placeElementIntoLevel(levelIndex, slotIndex, representativeId, dropRect);
+            } else if (typeof targetLevelIdx === "number" && !Number.isNaN(targetLevelIdx)) {
+              placeElementIntoLevel(targetLevelIdx, undefined, representativeId, dropRect);
             } else if (btn) {
               btn.style.opacity = "";
               btn.style.transform = "";
@@ -3074,6 +3117,7 @@ const SequenceUI = (function () {
         const wrap = document.createElement("div");
         wrap.className = "seq-level-entry";
         wrap.dataset.sequenceuiLevelId = String(lvl.level_id || idx);
+        wrap.dataset.sequenceuiLevelIdx = String(idx);
 
         const headerRow = document.createElement("div");
         headerRow.className = `seq-level-header-row flex items-center justify-between ${levels.length >= 3 ? "mb-1.5" : "mb-3"}`;
@@ -3292,16 +3336,16 @@ const SequenceUI = (function () {
           headerRow.appendChild(badge);
         }
 
-        const allowClickOnLevel = difficulty === 1 && !sequenceWithinLevelMatters;
+        const allowClickOnLevel = !sequenceWithinLevelMatters && (difficulty === 1 || userCreatesLevels);
         const emptySlotCount = Array.isArray(blocks)
           ? blocks.reduce((count, blockId) => count + (blockId == null ? 1 : 0), 0)
           : 0;
-        const levelHasEmptySlot = emptySlotCount > 0;
+        const levelHasEmptySlot = emptySlotCount > 0 || userCreatesLevels;
         const levelClickable =
           allowClickOnLevel &&
           canEdit() &&
           !!state.selectedAvailableId &&
-          emptySlotCount === 1;
+          levelHasEmptySlot;
 
         if (allowClickOnLevel && canEdit() && !!state.selectedAvailableId) {
           if (levelHasEmptySlot) {
@@ -3521,10 +3565,11 @@ const SequenceUI = (function () {
                 elemId: placedId,
                 labelText: label,
                 originElement: btn,
+                sourceLevelIdx: idx,
                 onDragEnd: () => {
                   lastPlacedDragEndedAt = Date.now();
                 },
-                onDrop: (targetSlot, dropRect, isSidebarDrop) => {
+                onDrop: (targetSlot, dropRect, isSidebarDrop, droppedLevelIdx) => {
                   lastPlacedDragEndedAt = Date.now();
                   if (isSidebarDrop) {
                     removeFromLevel(idx, i, dropRect);
@@ -3539,6 +3584,10 @@ const SequenceUI = (function () {
                       return;
                     }
                     movePlacedElement(idx, i, targetLevelIdx, targetSlotIdx, dropRect);
+                    return;
+                  }
+                  if (typeof droppedLevelIdx === "number" && !Number.isNaN(droppedLevelIdx) && droppedLevelIdx !== idx) {
+                    movePlacedElement(idx, i, droppedLevelIdx, undefined, dropRect);
                     return;
                   }
                   btn.style.opacity = "";
@@ -4892,6 +4941,7 @@ const SequenceUI = (function () {
       card.dataset.slotCount = String(totalSlots);
       card.setAttribute("data-node-id", node.node_id);
       card.setAttribute("data-sequenceui-level-id", node.node_id);
+      card.dataset.sequenceuiLevelIdx = String(placementIdx);
       card.setAttribute("data-slot-count", String(totalSlots));
       card.setAttribute("role", "group");
 
@@ -5231,10 +5281,11 @@ const SequenceUI = (function () {
               elemId: placedId,
               labelText: label,
               originElement: btn,
+              sourceLevelIdx: placementIdx,
               onDragEnd: () => {
                 lastPlacedDragEndedAt = Date.now();
               },
-              onDrop: (targetSlot, dropRect, isSidebarDrop) => {
+              onDrop: (targetSlot, dropRect, isSidebarDrop, droppedLevelIdx) => {
                 lastPlacedDragEndedAt = Date.now();
                 if (isSidebarDrop) {
                   removeFromLevel(placementIdx, slotIdx, dropRect);
@@ -5249,6 +5300,10 @@ const SequenceUI = (function () {
                     return;
                   }
                   movePlacedElement(placementIdx, slotIdx, targetIdx, targetSlotIdx, dropRect);
+                  return;
+                }
+                if (typeof droppedLevelIdx === "number" && !Number.isNaN(droppedLevelIdx) && droppedLevelIdx !== placementIdx) {
+                  movePlacedElement(placementIdx, slotIdx, droppedLevelIdx, undefined, dropRect);
                   return;
                 }
                 btn.style.opacity = "";

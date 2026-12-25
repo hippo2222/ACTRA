@@ -229,16 +229,16 @@ def _find_paused_session_for_mode(
                 continue
             candidates.append(loaded)
 
+    active_fallback = None
     for candidate in candidates:
-        if (
-            candidate
-            and _same_lane(candidate)
-            and getattr(candidate, "is_active", False)
-            and getattr(candidate, "paused", False)
-        ):
+        if not candidate or not _same_lane(candidate) or not getattr(candidate, "is_active", False):
+            continue
+        if getattr(candidate, "paused", False):
             return candidate
+        if active_fallback is None:
+            active_fallback = candidate
 
-    return None
+    return active_fallback
 
 
 def _find_paused_session(session_api: Any, complex_id: str, user_id: str) -> Optional[Any]:
@@ -272,15 +272,16 @@ def _find_paused_session(session_api: Any, complex_id: str, user_id: str) -> Opt
                 continue
             candidates.append(loaded)
 
+    active_fallback = None
     for candidate in candidates:
-        if (
-            candidate
-            and getattr(candidate, "is_active", False)
-            and getattr(candidate, "paused", False)
-        ):
+        if not candidate or not getattr(candidate, "is_active", False):
+            continue
+        if getattr(candidate, "paused", False):
             return candidate
+        if active_fallback is None:
+            active_fallback = candidate
 
-    return None
+    return active_fallback
 
 
 def _premium_archive_response(exc: PremiumArchivedContentError) -> Any:
@@ -557,17 +558,47 @@ def start_complex_session(complex_id: str) -> Any:
             session_api, complex_id, user_id, session_mode
         )
     if existing and not force:
-        return (
-            jsonify(
-                {
-                    "ok": False,
-                    "error": "paused_session_exists",
-                    "session_id": existing.id,
-                    "paused_at": _json_safe(getattr(existing, "paused_at", None)),
-                }
-            ),
-            409,
-        )
+        if not getattr(existing, "paused", False):
+            normalizer = getattr(session_api, "mark_interrupted_session_as_paused", None)
+            if callable(normalizer):
+                try:
+                    existing = normalizer(
+                        existing,
+                        allow_in_memory=True,
+                        source="reentry_auto_pause",
+                    ) or existing
+                except TypeError:
+                    try:
+                        existing = normalizer(existing) or existing
+                    except Exception:
+                        logger.debug(
+                            "[HTTP] Failed to auto-pause active session %s on reentry",
+                            getattr(existing, "id", None),
+                            exc_info=True,
+                        )
+                except Exception:
+                    logger.debug(
+                        "[HTTP] Failed to auto-pause active session %s on reentry",
+                        getattr(existing, "id", None),
+                        exc_info=True,
+                    )
+        conflict_payload: Dict[str, Any] = {
+            "ok": False,
+            "error": "paused_session_exists",
+            "session_id": existing.id,
+            "paused_at": _json_safe(getattr(existing, "paused_at", None)),
+        }
+        get_resume_target = getattr(session_api, "get_resume_target", None)
+        if callable(get_resume_target):
+            try:
+                conflict_payload["resume_target"] = _json_safe(get_resume_target(existing))
+            except Exception:
+                logger.debug(
+                    "[HTTP] Failed to serialize resume_target on start conflict for %s",
+                    getattr(existing, "id", None),
+                    exc_info=True,
+                )
+        return jsonify(conflict_payload), 409
 
     if existing and force:
         sm = getattr(session_api, "_session_manager", None)

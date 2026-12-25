@@ -148,4 +148,110 @@ describe("SessionControls beforeunload guard", () => {
     expect(guardedEvent.preventDefault).not.toHaveBeenCalled();
     expect(guardedEvent.returnValue).toBeUndefined();
   });
+
+  it("pauses on pagehide and deduplicates when beforeunload also fires", () => {
+    const SessionControls = loadSessionControls();
+    SessionControls.initBeforeUnloadGuard();
+
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new Event("beforeunload"));
+
+    expect(window.navigator.sendBeacon).toHaveBeenCalledTimes(1);
+    expect(window.SessionState.paused).toBe(true);
+  });
+
+  it("flushes draft with auto_resume=false on visibilitychange hidden without pausing tab", () => {
+    window.navigator.sendBeacon = undefined;
+    window.SessionRoutes.API.SAVE_UI_STATE = vi.fn((sid) => `/api/session/${sid}/ui-state`);
+    const SessionControls = loadSessionControls();
+    SessionControls.initBeforeUnloadGuard();
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    expect(window.SessionState.paused).toBe(false);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toBe("/api/session/sess-1/ui-state");
+    expect(opts.keepalive).toBe(true);
+    expect(JSON.parse(opts.body)).toMatchObject({
+      task_ref: "module/topic/task-1",
+      task_index: 2,
+      user_input: { answer: "draft" },
+      auto_resume: false,
+      client_ts: expect.any(Number),
+    });
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+  });
+
+  it("persists activeTaskSnapshot instead of historical slot when unloading in historyReviewMode", () => {
+    window.navigator.sendBeacon = undefined;
+    window.SessionState.historyReviewMode = true;
+    window.SessionState.currentTask = {
+      task_id: "old-task-0",
+      task_ref: "module/topic/old-task-0",
+      iteration: 1,
+      queue: { index: 0, total: 5 },
+    };
+    window.SessionState.activeTaskSnapshot = {
+      task: {
+        task_id: "active-task-4",
+        task_ref: "module/topic/active-task-4",
+        iteration: 1,
+        queue: { index: 4, total: 5 },
+      },
+      currentTaskChecked: false,
+      pendingManualJudgement: false,
+      currentEvaluationResult: null,
+      userAnswer: { answer: "frontier answer" },
+    };
+    const SessionControls = loadSessionControls();
+    SessionControls.initBeforeUnloadGuard();
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [, opts] = global.fetch.mock.calls[0];
+    expect(JSON.parse(opts.body)).toMatchObject({
+      task_ref: "module/topic/active-task-4",
+      task_index: 4,
+      user_input: { answer: "frontier answer" },
+      pause_source: "unload_beacon",
+    });
+  });
+
+  it("strips heavy questions array from test unload payload to stay under 64KB beacon limit", () => {
+    window.navigator.sendBeacon = undefined;
+    window.TaskRenderer.getCurrentEffectiveTaskType.mockReturnValue("test");
+    window.TestUI = {
+      getUserAnswerPayload: vi.fn(() => ({
+        type: "test",
+        questions: [{ id: "q1", text: "x".repeat(80000) }],
+        answers: { q1: 2 },
+        text_answers: {},
+      })),
+    };
+    const SessionControls = loadSessionControls();
+    SessionControls.initBeforeUnloadGuard();
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [, opts] = global.fetch.mock.calls[0];
+    const parsed = JSON.parse(opts.body);
+    expect(parsed.user_input).toEqual({
+      type: "test",
+      answers: { q1: 2 },
+      text_answers: {},
+    });
+    expect(parsed.user_input.questions).toBeUndefined();
+    delete window.TestUI;
+  });
 });

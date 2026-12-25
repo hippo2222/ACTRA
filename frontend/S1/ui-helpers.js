@@ -272,6 +272,60 @@
         // Could update UI indicators if any
     }
 
+    function setAutosaveStatus(status = "saved") {
+        const indicator = document.getElementById("s1-autosave-indicator");
+        if (!indicator) return;
+        const icon = indicator.querySelector(".material-symbols-outlined");
+        const isPreview = Boolean(
+            SessionState && (
+                (typeof SessionState.isEphemeralSession === "function" && SessionState.isEphemeralSession()) ||
+                SessionState.isPreview === true
+            )
+        );
+        if (status === "hidden" || isPreview) {
+            indicator.classList.add("hidden");
+            return;
+        }
+        indicator.classList.remove("hidden");
+        indicator.classList.remove("text-text-secondary", "text-warning", "text-primary");
+        if (status === "offline") {
+            indicator.classList.add("text-warning");
+            if (icon) {
+                icon.textContent = "cloud_off";
+                icon.classList.remove("animate-spin");
+            }
+            const offlineTitle = wt(
+                "s1.autosave_offline_title",
+                "Нет связи с сервером — черновик сохранён локально в браузере"
+            );
+            indicator.title = offlineTitle;
+            indicator.setAttribute("aria-label", offlineTitle);
+            return;
+        }
+        if (status === "saving") {
+            indicator.classList.add("text-primary");
+            if (icon) {
+                icon.textContent = "sync";
+                icon.classList.add("animate-spin");
+            }
+            const savingTitle = wt("s1.autosave_saving_title", "Сохраняем прогресс…");
+            indicator.title = savingTitle;
+            indicator.setAttribute("aria-label", savingTitle);
+            return;
+        }
+        indicator.classList.add("text-text-secondary");
+        if (icon) {
+            icon.textContent = "cloud_done";
+            icon.classList.remove("animate-spin");
+        }
+        const syncedTitle = wt(
+            "s1.autosave_synced_title",
+            "Прогресс сохраняется автоматически — можно безопасно закрыть вкладку"
+        );
+        indicator.title = syncedTitle;
+        indicator.setAttribute("aria-label", syncedTitle);
+    }
+
     // --- Navigation Buttons ---
 
     function syncActionBarVisibility() {
@@ -515,6 +569,7 @@
         hideResumeModal,
         setPausedUI,
         setPaused: setPausedUI,
+        setAutosaveStatus,
         setCanGoNext,
         setLoading,
         updateNextButtonState,

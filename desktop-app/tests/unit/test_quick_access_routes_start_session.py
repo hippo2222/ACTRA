@@ -419,3 +419,58 @@ def test_get_quick_access_marks_repository_restored_active_session_as_paused(mon
     assert payload["items"][0]["complex"]["id"] == "complex_alpha"
     assert payload["items"][0]["paused_session"]["paused"] is True
     assert payload["items"][0]["paused_session"]["session_id"] == "session_orphan"
+
+
+def test_start_complex_session_blocks_and_auto_pauses_in_memory_active_unpaused_session(monkeypatch):
+    app = Flask(__name__)
+    now = datetime.utcnow()
+    running_session = SimpleNamespace(
+        id="session_running_in_mem",
+        user_id="audit_user",
+        complex_id="complex_alpha",
+        session_mode="stage",
+        paused=False,
+        paused_at=None,
+        is_active=True,
+        start_time=now - timedelta(minutes=8),
+        ui_state={"screen_type": "iteration_results", "iteration_number": 1},
+    )
+    normalized_calls = []
+
+    def fake_mark_interrupted(session, *, allow_in_memory=False, source="unexpected_shutdown"):
+        normalized_calls.append((session.id, allow_in_memory, source))
+        session.paused = True
+        session.paused_at = now - timedelta(minutes=2)
+        return session
+
+    repo = SimpleNamespace(load_all_sessions=lambda user_id: [])
+    fake_session_api = SimpleNamespace(
+        _session_manager=SimpleNamespace(
+            session_repository=repo,
+            _active_sessions={running_session.id: running_session},
+        ),
+        mark_interrupted_session_as_paused=fake_mark_interrupted,
+        get_resume_target=lambda session: {
+            "screen_type": "iteration_results",
+            "iteration_number": 1,
+            "url": f"/session/{session.id}/iteration/1",
+        },
+        start_session=lambda **kwargs: {"ok": True, "session_id": "should_not_create"},
+    )
+    fake_ctx = SimpleNamespace(session_api=fake_session_api)
+    monkeypatch.setattr(quick_access_routes, "get_ctx", lambda: fake_ctx)
+
+    with app.test_request_context(
+        "/api/session/complex_alpha/start",
+        method="POST",
+        json={"user_id": "audit_user", "mode": "stage", "stage": 1},
+    ):
+        response, status = quick_access_routes.start_complex_session("complex_alpha")
+
+    assert status == 409
+    assert normalized_calls == [("session_running_in_mem", True, "reentry_auto_pause")]
+    payload = response.get_json()
+    assert payload["ok"] is False
+    assert payload["error"] == "paused_session_exists"
+    assert payload["session_id"] == "session_running_in_mem"
+    assert payload["resume_target"]["url"] == "/session/session_running_in_mem/iteration/1"

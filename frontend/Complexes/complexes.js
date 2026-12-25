@@ -23,13 +23,40 @@ function wt(key, fallback) {
             return Number.isFinite(parsed) ? parsed : 0;
           }
 
+          function getSessionLane(session) {
+            return String(session?.session_mode || "legacy").trim().toLowerCase() === "review"
+              ? "review"
+              : "main";
+          }
+
+          function isSessionResumable(session) {
+            return Boolean(session && (session.paused || session.is_active));
+          }
+
+          function getSessionProgressInfo(session) {
+            if (!session) return { current: null, total: null, percent: 0 };
+            const total = typeof session.total_tasks === "number" && session.total_tasks > 0
+              ? session.total_tasks
+              : null;
+            const displayIndex = typeof session.display_index === "number"
+              ? session.display_index
+              : (typeof session.display_task_index === "number"
+                ? session.display_task_index + 1
+                : (typeof session.current_task_index === "number"
+                  ? Math.max(1, session.current_task_index)
+                  : null));
+            const current = (typeof displayIndex === "number" && displayIndex > 0)
+              ? (total ? Math.min(total, displayIndex) : displayIndex)
+              : null;
+            const percent = (current && total && total > 0)
+              ? Math.min(100, Math.round((current / total) * 100))
+              : 0;
+            return { current, total, percent };
+          }
+
           function pickPreferredSession(existing, incoming) {
             if (!incoming) return existing || null;
             if (!existing) return incoming;
-
-            if (!!incoming.paused !== !!existing.paused) {
-              return incoming.paused ? incoming : existing;
-            }
 
             const incomingTs = Math.max(
               parseSessionTime(incoming.paused_at),
@@ -41,14 +68,22 @@ function wt(key, fallback) {
               parseSessionTime(existing.updated_at),
               parseSessionTime(existing.start_time)
             );
-            return incomingTs >= existingTs ? incoming : existing;
+            if (incomingTs !== existingTs) {
+              return incomingTs > existingTs ? incoming : existing;
+            }
+            if (!!incoming.paused !== !!existing.paused) {
+              return incoming.paused ? incoming : existing;
+            }
+            return incoming;
           }
 
           function formatPausedAt(value) {
             if (!value) return "";
             const date = new Date(value);
             if (Number.isNaN(date.getTime())) return "";
-            return date.toLocaleString("ru-RU", {
+            const currentLang = window.i18n?.getLang?.() || "ru";
+            const localeCode = currentLang === "en" ? "en-US" : currentLang === "uk" ? "uk-UA" : "ru-RU";
+            return date.toLocaleString(localeCode, {
               day: "2-digit",
               month: "2-digit",
               year: "numeric",
@@ -2551,9 +2586,8 @@ function wt(key, fallback) {
             safeComplexId,
             safeComplexName,
             healthEntry,
-            isPaused,
-            safePausedSessionId,
-            safeResumeUrl,
+            mainSession,
+            reviewSession,
             theoryId,
             compositeTheoryIds,
             theoryActionLabel,
@@ -2578,21 +2612,6 @@ function wt(key, fallback) {
                 </button>`);
             }
 
-            // Paused session: Restart (secondary) + Continue (primary rightmost)
-            if (isPaused) {
-              tiles.push(`
-                <button type="button" class="restart-session-btn ltm-action-tile ltm-action-tile--secondary" data-complex-id="${safeComplexId}" data-session-id="${safePausedSessionId}" ${blockedActionAttr} title="${escapeHtml(wt('complexes.btn_restart_title', 'Сбросить текущую попытку и начать заново'))}">
-                  <span class="material-symbols-outlined" aria-hidden="true">restart_alt</span>
-                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.btn_restart', 'Заново'))}</span>
-                </button>`);
-              tiles.push(`
-                <button type="button" class="start-btn ltm-action-tile ltm-action-tile--primary" data-complex-id="${safeComplexId}" data-session-id="${safePausedSessionId}" data-resume-url="${safeResumeUrl}" ${blockedActionAttr}>
-                  <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.btn_continue', 'Продолжить'))}</span>
-                </button>`);
-              return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
-            }
-
             const unlockedTier = Number(healthEntry?.unlocked_tier || 0);
             const weakCount = Number(healthEntry?.weak_items_count || 0);
             const plan = healthEntry?.active_stage_plan && typeof healthEntry.active_stage_plan === "object"
@@ -2600,6 +2619,47 @@ function wt(key, fallback) {
               : null;
             const nextStageNum = Math.min(3, unlockedTier + 1);
             const nextTier = getLtmTierMeta(nextStageNum);
+
+            const hasMainResumable = isSessionResumable(mainSession) && Boolean(mainSession?.session_id);
+            const hasReviewResumable = isSessionResumable(reviewSession) && Boolean(reviewSession?.session_id);
+            const safeMainSessionId = hasMainResumable ? escapeHtml(mainSession.session_id || "") : "";
+            const safeMainResumeUrl = hasMainResumable ? escapeHtml(mainSession?.resume_target?.url || "") : "";
+            const safeReviewSessionId = hasReviewResumable ? escapeHtml(reviewSession.session_id || "") : "";
+            const safeReviewResumeUrl = hasReviewResumable ? escapeHtml(reviewSession?.resume_target?.url || "") : "";
+
+            const buildReviewResumeTile = (tileVariant = "secondary") => {
+              const revProg = getSessionProgressInfo(reviewSession);
+              const metaText = (revProg.current && revProg.total)
+                ? `${wt('complexes.btn_continue', 'Продолжить')} · ${revProg.current}/${revProg.total}`
+                : wt('complexes.btn_continue', 'Продолжить');
+              return `
+                <button type="button" class="start-btn ltm-action-tile ltm-action-tile--${tileVariant}" data-complex-id="${safeComplexId}" data-session-id="${safeReviewSessionId}" data-resume-url="${safeReviewResumeUrl}" data-start-mode="review" ${blockedActionAttr} title="${escapeHtml(wt('complexes.btn_continue_review_title', 'Продолжить незавершённое повторение'))}">
+                  <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.ltm_btn_review', 'Повторить'))}</span>
+                  <span class="ltm-action-tile__meta">${escapeHtml(metaText)}</span>
+                </button>`;
+            };
+
+            // Resumable main session: optional Review resume + Restart (secondary) + Continue (primary rightmost)
+            if (hasMainResumable) {
+              const mainIter = Number(mainSession?.iteration || 0);
+              const mainRestartStage = mainIter >= 1 && mainIter <= 3 ? mainIter : nextStageNum;
+              const mainStartMode = "stage";
+              if (hasReviewResumable) {
+                tiles.push(buildReviewResumeTile("secondary"));
+              }
+              tiles.push(`
+                <button type="button" class="restart-session-btn ltm-action-tile ltm-action-tile--secondary" data-complex-id="${safeComplexId}" data-session-id="${safeMainSessionId}" data-start-mode="${mainStartMode}" data-start-stage="${mainRestartStage}" ${blockedActionAttr} title="${escapeHtml(wt('complexes.btn_restart_title', 'Сбросить текущую попытку и начать заново'))}">
+                  <span class="material-symbols-outlined" aria-hidden="true">restart_alt</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.btn_restart', 'Заново'))}</span>
+                </button>`);
+              tiles.push(`
+                <button type="button" class="start-btn ltm-action-tile ltm-action-tile--primary" data-complex-id="${safeComplexId}" data-session-id="${safeMainSessionId}" data-resume-url="${safeMainResumeUrl}" data-start-mode="${mainStartMode}" data-start-stage="${mainRestartStage}" ${blockedActionAttr}>
+                  <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.btn_continue', 'Продолжить'))}</span>
+                </button>`);
+              return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
+            }
 
             // Urgent review state: Next tier (secondary/metallic) + Urgent Review (primary rightmost)
             if (needsReview && unlockedTier >= 1) {
@@ -2611,15 +2671,19 @@ function wt(key, fallback) {
                     <span class="ltm-action-tile__meta">${escapeHtml(formatLtmMinutesEstimate(tasksCount))}</span>
                   </button>`);
               }
-              const reviewMeta = weakCount > 0
-                ? `${weakCount} · ${formatLtmMinutesEstimate(weakCount)}`
-                : formatLtmMinutesEstimate(Math.min(10, Math.max(3, tasksCount)));
-              tiles.push(`
-                <button type="button" class="start-btn ltm-action-tile ltm-action-tile--primary" data-complex-id="${safeComplexId}" data-start-mode="review" ${blockedActionAttr}>
-                  <span class="material-symbols-outlined" aria-hidden="true">replay</span>
-                  <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.ltm_btn_review', 'Повторить'))}</span>
-                  <span class="ltm-action-tile__meta">${escapeHtml(reviewMeta)}</span>
-                </button>`);
+              if (hasReviewResumable) {
+                tiles.push(buildReviewResumeTile("primary"));
+              } else {
+                const reviewMeta = weakCount > 0
+                  ? `${weakCount} · ${formatLtmMinutesEstimate(weakCount)}`
+                  : formatLtmMinutesEstimate(Math.min(10, Math.max(3, tasksCount)));
+                tiles.push(`
+                  <button type="button" class="start-btn ltm-action-tile ltm-action-tile--primary" data-complex-id="${safeComplexId}" data-start-mode="review" ${blockedActionAttr}>
+                    <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+                    <span class="ltm-action-tile__label">${escapeHtml(wt('complexes.ltm_btn_review', 'Повторить'))}</span>
+                    <span class="ltm-action-tile__meta">${escapeHtml(reviewMeta)}</span>
+                  </button>`);
+              }
               return `<div class="cx-card-actions cx-card-actions--tiles">${tiles.join("")}</div>`;
             }
 
@@ -2632,7 +2696,9 @@ function wt(key, fallback) {
               const nextPartNum = Math.min(totalParts, doneParts + 1);
               const perPartTasks = Math.max(1, Math.round((Number(tasksCount) || totalParts * 10) / totalParts));
 
-              if (weakCount > 0) {
+              if (hasReviewResumable) {
+                tiles.push(buildReviewResumeTile("secondary"));
+              } else if (weakCount > 0) {
                 tiles.push(`
                   <button type="button" class="start-btn ltm-action-tile ltm-action-tile--secondary" data-complex-id="${safeComplexId}" data-start-mode="review" ${blockedActionAttr}>
                     <span class="material-symbols-outlined" aria-hidden="true">replay</span>
@@ -2667,6 +2733,9 @@ function wt(key, fallback) {
 
             // Gold completed: Review / Refresh (rightmost)
             if (unlockedTier >= 3) {
+              if (hasReviewResumable) {
+                tiles.push(buildReviewResumeTile("secondary"));
+              }
               tiles.push(`
                 <button type="button" class="start-btn ltm-action-tile ltm-action-tile--gold" data-complex-id="${safeComplexId}" data-start-mode="stage" data-start-stage="3" ${blockedActionAttr}>
                   <span class="material-symbols-outlined" aria-hidden="true">replay</span>
@@ -2677,6 +2746,9 @@ function wt(key, fallback) {
             }
 
             // Default: Start Bronze / Silver / Gold (with split part-picker if tasksCount > 15 or custom parts plan)
+            if (hasReviewResumable) {
+              tiles.push(buildReviewResumeTile("secondary"));
+            }
             const savedPrefParts = Number(healthEntry?.sprint_preferences?.planned_parts_count || 0);
             const estimatedParts = savedPrefParts >= 1
               ? savedPrefParts
@@ -4330,6 +4402,177 @@ function wt(key, fallback) {
             return card;
           }
 
+          function createDailyMixSessionComplexCard(session) {
+            const card = document.createElement("article");
+            card.className = "p-4 @container cx-card border-primary/40 bg-surface-1 shadow-sm";
+            card.setAttribute("data-complex-card-id", "daily_mix");
+            card.setAttribute("data-complex-status", "in_progress");
+            card.setAttribute("data-complex-paused", "true");
+            card.setAttribute("data-complex-owned", "true");
+            card.setAttribute("data-is-daily-mix", "true");
+
+            const progressInfo = getSessionProgressInfo(session);
+            const totalTasks = progressInfo.total || Number(session.total_tasks || 1);
+            const displayIndex = progressInfo.current || 1;
+            const percent = progressInfo.percent || Math.min(100, Math.round((displayIndex / Math.max(1, totalTasks)) * 100));
+            const isPaused = Boolean(session.paused);
+            const pausedAtLabel = formatPausedAt(session.paused_at || session.updated_at || session.start_time);
+            const cardTitle = wt('complexes.daily_mix_card_title', 'Daily Mix — подборка дня');
+            const searchTerms = [
+              cardTitle,
+              'daily mix',
+              wt('complexes.daily_mix_badge', 'Daily Mix'),
+              wt('complexes.daily_mix_card_desc', 'Незавершённая подборка повторения из календаря. Можно продолжить с текущего шага или сбросить.'),
+            ].join(' ').toLowerCase();
+            card.setAttribute("data-complex-search", searchTerms);
+
+            const statusPillHtml = isPaused
+              ? `<span class="cx-card-badge pill pill-sm pill-warning">
+                  <span class="material-symbols-outlined text-sm">pause</span>
+                  ${escapeHtml(wt('complexes.status_paused', 'На паузе'))}
+                </span>`
+              : `<span class="cx-card-badge pill pill-sm ltm-pill-active">
+                  <span class="material-symbols-outlined text-sm">play_circle</span>
+                  ${escapeHtml(wt('complexes.status_in_progress', 'В работе'))}
+                </span>`;
+
+            const timeLabelPrefix = isPaused
+              ? wt('complexes.paused_at_label', 'Пауза')
+              : wt('complexes.in_progress_at_label', 'В работе');
+
+            card.innerHTML = `
+              <div class="flex flex-col gap-3 h-full">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span class="cx-card-badge pill pill-sm pill-primary">
+                      <span class="material-symbols-outlined text-sm">cached</span>
+                      ${escapeHtml(wt('complexes.daily_mix_badge', 'Daily Mix'))}
+                    </span>
+                    ${statusPillHtml}
+                  </div>
+                </div>
+
+                <div class="min-w-0 flex-1">
+                  <h3 class="text-base font-bold text-text-main truncate" title="${escapeHtml(cardTitle)}">
+                    ${escapeHtml(cardTitle)}
+                  </h3>
+                  <p class="text-xs text-text-secondary line-clamp-2 mt-1">
+                    ${escapeHtml(wt('complexes.daily_mix_card_desc', 'Незавершённая подборка повторения из календаря. Можно продолжить с текущего шага или сбросить.'))}
+                  </p>
+                </div>
+
+                <div class="cx-card-inline-meta text-xs text-text-secondary">
+                  <span>${pausedAtLabel ? `${escapeHtml(timeLabelPrefix)}: ${escapeHtml(pausedAtLabel)}` : ''}</span>
+                  <span class="inline-flex items-center gap-2 whitespace-nowrap">
+                    <span>${escapeHtml(wt('complexes.progress_label', 'Прогресс'))} ${displayIndex}/${totalTasks}</span>
+                    <span class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-bg-secondary">
+                      <span class="block h-1.5 rounded-full ${isPaused ? 'bg-warning' : 'bg-primary'} transition-all" style="width: ${percent}%"></span>
+                    </span>
+                  </span>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle mt-auto">
+                  <button type="button" data-action="cancel-daily-mix" class="p-2 text-text-disabled hover:text-error-dark hover:bg-error-lighter rounded-lg transition-colors text-xs font-semibold flex items-center gap-1" title="${escapeHtml(wt('complexes.daily_mix_cancel_title', 'Сбросить незавершённую сессию Daily Mix'))}">
+                    <span class="material-symbols-outlined text-[16px]">close</span>
+                    ${escapeHtml(wt('complexes.daily_mix_discard', 'Сбросить'))}
+                  </button>
+                  <div class="flex items-center gap-2">
+                    <button type="button" data-action="resume-daily-mix" class="btn--primary px-4 py-1.5 text-xs font-semibold rounded-lg bg-primary text-primary-contrast hover:bg-primary-dark transition-colors flex items-center gap-1 shadow-sm">
+                      <span class="material-symbols-outlined text-[16px]">play_arrow</span>
+                      ${escapeHtml(wt('complexes.btn_continue', 'Продолжить'))}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            `;
+
+            const resumeBtn = card.querySelector('[data-action="resume-daily-mix"]');
+            resumeBtn?.addEventListener('click', async () => {
+              const targetSessionId = session.session_id || session.id;
+              if (!targetSessionId) return;
+              resumeBtn.disabled = true;
+              try {
+                const userId = await resolveCurrentComplexesUserId();
+                const res = await fetch(`/api/session/${encodeURIComponent(targetSessionId)}/resume`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(withUserIdPayload({ source: 'complexes_daily_mix' }, userId)),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data?.ok) {
+                  resumeBtn.disabled = false;
+                  showComplexVoiceToast({
+                    severity: 'error',
+                    what: wt('complexes.resume_fail_what', 'Сессию не удалось возобновить.'),
+                    impact: wt('complexes.resume_fail_impact', 'Переход в тренажёр отменён.'),
+                    next: data?.error ? `${wt('complexes.check_reason_prefix', 'Проверьте причину')} (${data.error}) ${wt('complexes.and_retry', 'и повторите.')}.` : wt('complexes.retry_later', 'Повторите попытку чуть позже.'),
+                  });
+                  return;
+                }
+                const targetUrl =
+                  (typeof data?.resume_target?.url === 'string' && data.resume_target.url) ||
+                  (typeof session?.resume_target?.url === 'string' && session.resume_target.url) ||
+                  `/session/${encodeURIComponent(targetSessionId)}`;
+                window.navigateWithTransition(targetUrl);
+              } catch (err) {
+                console.error('resume daily_mix failed', err);
+                resumeBtn.disabled = false;
+                showComplexVoiceToast({
+                  severity: 'error',
+                  what: wt('complexes.session_network_fail_what', 'Сессия не запущена из-за сетевой ошибки.'),
+                  impact: wt('complexes.resume_fail_impact', 'Переход в тренажёр отменён.'),
+                  next: wt('complexes.check_network_retry', 'Проверьте сеть и повторите попытку.'),
+                });
+              }
+            });
+
+            const cancelBtn = card.querySelector('[data-action="cancel-daily-mix"]');
+            cancelBtn?.addEventListener('click', async () => {
+              const targetSessionId = session.session_id || session.id;
+              if (!targetSessionId) return;
+              const confirmed = typeof NotificationUI !== 'undefined' && typeof NotificationUI.confirm === 'function'
+                ? await NotificationUI.confirm({
+                    title: wt('complexes.daily_mix_cancel_confirm_title', 'Сбросить сессию Daily Mix?'),
+                    message: wt('complexes.daily_mix_cancel_confirm_msg', 'Текущий прогресс подборки Daily Mix будет удалён.'),
+                    confirmText: wt('complexes.daily_mix_discard', 'Сбросить'),
+                    cancelText: wt('complexes.btn_cancel', 'Отмена'),
+                    variant: 'error',
+                  })
+                : window.confirm(wt('complexes.daily_mix_cancel_confirm_msg', 'Текущий прогресс подборки Daily Mix будет удалён.'));
+              if (!confirmed) return;
+
+              cancelBtn.disabled = true;
+              try {
+                const userId = await resolveCurrentComplexesUserId();
+                const res = await fetch(`/api/session/${encodeURIComponent(targetSessionId)}/cancel`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(withUserIdPayload({}, userId)),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok && data?.ok) {
+                  showComplexVoiceToast({
+                    severity: 'info',
+                    what: wt('complexes.daily_mix_cancelled_what', 'Сессия Daily Mix сброшена.'),
+                  });
+                  fetchComplexes();
+                } else {
+                  cancelBtn.disabled = false;
+                  showComplexVoiceToast({
+                    severity: 'error',
+                    what: wt('complexes.delete_session_fail_what', 'Сохранённую сессию не удалось удалить.'),
+                    next: wt('complexes.retry_later_short', 'Повторите чуть позже.'),
+                  });
+                }
+              } catch (err) {
+                console.error('cancel daily_mix failed', err);
+                cancelBtn.disabled = false;
+              }
+            });
+
+            return card;
+          }
+
           async function fetchComplexes() {
             const listEl = document.getElementById("complexes-list");
             const emptyEl = document.getElementById("empty-state");
@@ -4459,31 +4702,54 @@ function wt(key, fallback) {
                 }
               } catch (_) {}
 
-              const pausedMap = new Map();
+              const sessionsByComplex = new Map();
+              const upsertComplexLaneSession = (complexId, session) => {
+                if (!complexId || !isSessionResumable(session)) return;
+                if (session.is_preview || complexId === "task_preview" || complexId === "daily_mix") return;
+                const lane = getSessionLane(session);
+                const existingEntry = sessionsByComplex.get(complexId) || { main: null, review: null };
+                existingEntry[lane] = pickPreferredSession(existingEntry[lane], session);
+                sessionsByComplex.set(complexId, existingEntry);
+              };
+
               sessions.forEach((session) => {
                 const complexId = normalizeComplexId(session && session.complex_id);
-                if (!complexId) return;
-                const existing = pausedMap.get(complexId);
-                pausedMap.set(complexId, pickPreferredSession(existing, session));
+                upsertComplexLaneSession(complexId, session);
               });
               if (quickAccessData && Array.isArray(quickAccessData.items)) {
                 quickAccessData.items.forEach((item) => {
                   const complexId = normalizeComplexId(item?.complex?.id);
                   const pausedSession = item?.paused_session;
-                  if (!complexId || !pausedSession) return;
-                  const existing = pausedMap.get(complexId);
-                  pausedMap.set(complexId, pickPreferredSession(existing, pausedSession));
+                  upsertComplexLaneSession(complexId, pausedSession);
                 });
               }
 
-              const previewSession = sessions.find((session) => session && (session.is_preview || session.complex_id === "task_preview"));
-              const libraryItems = items.filter((complex) => complex && normalizeComplexId(complex.id) !== "task_preview" && !complex.is_preview);
+              const previewSession = sessions.find(
+                (session) => isSessionResumable(session) && (session.is_preview || session.complex_id === "task_preview")
+              );
+              const dailyMixSession = sessions.reduce((best, session) => {
+                if (!isSessionResumable(session)) return best;
+                if (normalizeComplexId(session.complex_id) !== "daily_mix") return best;
+                return pickPreferredSession(best, session);
+              }, null);
+              const libraryItems = items.filter(
+                (complex) =>
+                  complex &&
+                  normalizeComplexId(complex.id) !== "task_preview" &&
+                  normalizeComplexId(complex.id) !== "daily_mix" &&
+                  !complex.is_preview
+              );
 
               if (libraryItems.length === 0) {
                 listEl.innerHTML = "";
                 setComplexSelectionMode(false);
-                if (previewSession) {
-                  listEl.appendChild(createPreviewSessionComplexCard(previewSession));
+                if (previewSession || dailyMixSession) {
+                  if (previewSession) {
+                    listEl.appendChild(createPreviewSessionComplexCard(previewSession));
+                  }
+                  if (dailyMixSession) {
+                    listEl.appendChild(createDailyMixSessionComplexCard(dailyMixSession));
+                  }
                   if (emptyEl) emptyEl.hidden = true;
                   applyComplexFilters();
                 } else {
@@ -4496,6 +4762,9 @@ function wt(key, fallback) {
               listEl.innerHTML = "";
               if (previewSession) {
                 listEl.appendChild(createPreviewSessionComplexCard(previewSession));
+              }
+              if (dailyMixSession) {
+                listEl.appendChild(createDailyMixSessionComplexCard(dailyMixSession));
               }
               const sortedItems = sortComplexItems(libraryItems, activeComplexSort);
               let renderIndex = 0;
@@ -4511,32 +4780,38 @@ function wt(key, fallback) {
                 const adaptiveOn = !!(complex.settings && complex.settings.adaptive_difficulty);
                 const tasksList = Array.isArray(complex.tasks) ? complex.tasks : [];
                 const tasksCount = resolveComplexTasksCount(complex);
-                const pausedSession = pausedMap.get(complexId);
-                const isPaused = !!(pausedSession && pausedSession.paused);
-                const pausedAtLabel = formatPausedAt(pausedSession && (pausedSession.paused_at || pausedSession.updated_at || pausedSession.start_time));
-                const pausedDisplayIndex = pausedSession && typeof pausedSession.display_task_index === "number"
-                  ? pausedSession.display_task_index
-                  : (pausedSession && typeof pausedSession.current_task_index === "number"
-                    ? Math.max(0, pausedSession.current_task_index - 1)
-                    : null);
-                const pausedProgress = typeof pausedDisplayIndex === "number" ? pausedDisplayIndex + 1 : null;
-                const pausedTotal = pausedSession && typeof pausedSession.total_tasks === "number" ? pausedSession.total_tasks : null;
+                const laneSessions = sessionsByComplex.get(complexId) || { main: null, review: null };
+                const mainSession = isSessionResumable(laneSessions.main) ? laneSessions.main : null;
+                const reviewSession = isSessionResumable(laneSessions.review) ? laneSessions.review : null;
+                const primarySession = mainSession || reviewSession;
+                const isResumable = !!primarySession;
+                const isPaused = !!(primarySession && primarySession.paused);
+                const isActiveInProgress = !!(primarySession && !primarySession.paused && primarySession.is_active);
+                const pausedAtLabel = formatPausedAt(primarySession && (primarySession.paused_at || primarySession.updated_at || primarySession.start_time));
+                const primaryProgress = getSessionProgressInfo(primarySession);
+                const pausedProgress = primaryProgress.current;
+                const pausedTotal = primaryProgress.total;
                 const pausedBadge = isPaused
                   ? `<span class="cx-card-badge pill pill-sm pill-warning"><span class="material-symbols-outlined text-sm">pause</span> ${wt('complexes.status_paused', 'На паузе')}</span>`
-                  : "";
-                const pausedPercent = (isPaused && pausedProgress && pausedTotal && pausedTotal > 0)
+                  : isActiveInProgress
+                    ? `<span class="cx-card-badge pill pill-sm ltm-pill-active"><span class="material-symbols-outlined text-sm">play_circle</span> ${wt('complexes.status_in_progress', 'В работе')}</span>`
+                    : "";
+                const pausedPercent = (isResumable && pausedProgress && pausedTotal && pausedTotal > 0)
                   ? Math.round((pausedProgress / pausedTotal) * 100)
                   : 0;
-                const pausedProgressInline = (isPaused && pausedProgress && pausedTotal)
-                  ? `<span class="inline-flex items-center gap-2 whitespace-nowrap"><span>${wt('complexes.progress_label', 'Прогресс')} ${pausedProgress}/${pausedTotal}</span><span class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-bg-secondary"><span class="block h-1.5 rounded-full bg-warning transition-all" style="width: ${pausedPercent}%"></span></span></span>`
+                const pausedProgressInline = (isResumable && pausedProgress && pausedTotal)
+                  ? `<span class="inline-flex items-center gap-2 whitespace-nowrap"><span>${wt('complexes.progress_label', 'Прогресс')} ${pausedProgress}/${pausedTotal}</span><span class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-bg-secondary"><span class="block h-1.5 rounded-full ${isPaused ? 'bg-warning' : 'bg-primary'} transition-all" style="width: ${pausedPercent}%"></span></span></span>`
                   : "";
-                const pausedInfo = isPaused
-                  ? `<div class="cx-card-inline-meta"><span>${pausedAtLabel ? `${wt('complexes.paused_at_label', 'Пауза')}: ${pausedAtLabel}` : wt('complexes.paused_attempt', 'Попытка на паузе')}</span>${pausedProgressInline}</div>`
+                const resumableStatusText = isPaused
+                  ? (pausedAtLabel ? `${wt('complexes.paused_at_label', 'Пауза')}: ${pausedAtLabel}` : wt('complexes.paused_attempt', 'Попытка на паузе'))
+                  : (pausedAtLabel ? `${wt('complexes.in_progress_at_label', 'В работе')}: ${pausedAtLabel}` : wt('complexes.in_progress_attempt', 'Незавершённая попытка'));
+                const pausedInfo = isResumable
+                  ? `<div class="cx-card-inline-meta"><span>${resumableStatusText}</span>${pausedProgressInline}</div>`
                   : "";
                 const calendarStatus = statusByComplexId.get(complexId) || "new";
                 const isPinned = pinnedComplexIds.has(complexId);
                 const needsReview = reviewStateByComplexId.get(complexId) === true;
-                const statusBadge = isPaused
+                const statusBadge = isResumable
                   ? ""
                   : calendarStatus === "frozen"
                     ? `<span class="cx-card-badge pill pill-sm pill-neutral"><span class="material-symbols-outlined text-sm">ac_unit</span> ${wt('complexes.status_frozen', 'Заморожен')}</span>`
@@ -4621,8 +4896,8 @@ function wt(key, fallback) {
                     : tasksCount > 0
                       ? `<div class="cx-detail-list">${detailRows}</div>`
                       : `<p class="text-sm text-text-secondary">${wt('complexes.no_tasks', 'Нет заданий')}</p>`;
-                const safePausedSessionId = isPaused ? escapeHtml(pausedSession.session_id || "") : "";
-                const safeResumeUrl = isPaused ? escapeHtml(pausedSession?.resume_target?.url || "") : "";
+                const safeMainSessionId = mainSession ? escapeHtml(mainSession.session_id || "") : "";
+                const safeReviewSessionId = reviewSession ? escapeHtml(reviewSession.session_id || "") : "";
                 const pinBtnClass = isPinned
                   ? "pin-btn cx-card-action-btn--icon border-primary-light bg-primary-lighter text-primary"
                   : "pin-btn cx-card-action-btn--icon";
@@ -4630,7 +4905,7 @@ function wt(key, fallback) {
                 card.setAttribute("aria-labelledby", `cx-title-${safeComplexId}`);
                 card.setAttribute("data-complex-search", normalizeComplexSearch(searchSource));
                 card.setAttribute("data-complex-status", calendarStatus);
-                card.setAttribute("data-complex-paused", isPaused ? "true" : "false");
+                card.setAttribute("data-complex-paused", isResumable ? "true" : "false");
                 card.setAttribute("data-complex-pinned", isPinned ? "true" : "false");
                 card.setAttribute("data-complex-critical", needsReview ? "true" : "false");
                 card.setAttribute("data-complex-theory-id", theoryId || "");
@@ -4642,7 +4917,7 @@ function wt(key, fallback) {
                 const healthEntry = healthByComplexId.get(complexId) || null;
                 const medallionHtml = buildLtmMedallionHtml(healthEntry);
                 const memoryMeterHtml = buildLtmMemoryMeterHtml(healthEntry);
-                const ltmStatusPill = isPaused
+                const ltmStatusPill = isResumable
                   ? pausedBadge
                   : needsReview
                     ? `<span class="cx-card-badge pill pill-sm ltm-pill-urgent"><span class="material-symbols-outlined" aria-hidden="true">priority_high</span> ${escapeHtml(wt('complexes.ltm_status_review_due', 'Пора повторить'))}</span>`
@@ -4658,9 +4933,8 @@ function wt(key, fallback) {
                   safeComplexId,
                   safeComplexName,
                   healthEntry,
-                  isPaused,
-                  safePausedSessionId,
-                  safeResumeUrl,
+                  mainSession,
+                  reviewSession,
                   theoryId,
                   compositeTheoryIds,
                   theoryActionLabel,
@@ -4706,10 +4980,16 @@ function wt(key, fallback) {
                       <span class="material-symbols-outlined">download</span>
                       <span class="truncate">${wt('complexes.btn_export', 'Экспорт')}</span>
                     </button>
-                    ${isPaused ? `
-                      <button type="button" role="menuitem" class="delete-session-btn cx-card-menu-item" data-complex-id="${safeComplexId}" data-session-id="${safePausedSessionId}">
+                    ${safeMainSessionId ? `
+                      <button type="button" role="menuitem" class="delete-session-btn cx-card-menu-item" data-complex-id="${safeComplexId}" data-session-id="${safeMainSessionId}">
                         <span class="material-symbols-outlined">delete_sweep</span>
                         <span class="truncate">${wt('complexes.btn_delete_session', 'Удалить сессию')}</span>
+                      </button>
+                    ` : ""}
+                    ${safeReviewSessionId ? `
+                      <button type="button" role="menuitem" class="delete-session-btn cx-card-menu-item" data-complex-id="${safeComplexId}" data-session-id="${safeReviewSessionId}">
+                        <span class="material-symbols-outlined">delete_sweep</span>
+                        <span class="truncate">${safeMainSessionId ? wt('complexes.btn_delete_review_session', 'Удалить сессию повторения') : wt('complexes.btn_delete_session', 'Удалить сессию')}</span>
                       </button>
                     ` : ""}
                     <div class="cx-card-menu-divider" role="separator"></div>
@@ -4773,6 +5053,9 @@ function wt(key, fallback) {
 
             const selectableCards = document.querySelectorAll("[data-complex-card-id]");
             selectableCards.forEach((card) => {
+              if (card.getAttribute("data-is-preview") === "true" || card.getAttribute("data-is-daily-mix") === "true") {
+                return;
+              }
               card.addEventListener("click", (event) => {
                 if (selectionMode) {
                   if (event.target.closest("button, a, input, label, [role='button']")) return;
@@ -4874,7 +5157,7 @@ function wt(key, fallback) {
                   variant: "primary",
                 });
                 if (resume) {
-                  return resumePausedSession(complexId, data.session_id, "");
+                  return resumePausedSession(complexId, data.session_id, data?.resume_target?.url || "");
                 }
                 return startOrRestartSession(complexId, { force: true, mode, stage, partsCount });
               }
@@ -4939,10 +5222,36 @@ function wt(key, fallback) {
                 event.preventDefault();
                 event.stopPropagation();
                 const complexId = btn.getAttribute("data-complex-id");
+                const sessionId = btn.getAttribute("data-session-id") || "";
+                const startMode = btn.getAttribute("data-start-mode") || "stage";
+                const startStage = btn.getAttribute("data-start-stage") || null;
                 if (!complexId) return;
                 btn.setAttribute("disabled", "true");
                 try {
-                  const restarted = await startOrRestartSession(complexId, { force: true });
+                  if (sessionId) {
+                    const userId = await resolveCurrentComplexesUserId();
+                    const cancelResp = await fetch(`/api/session/${encodeURIComponent(sessionId)}/cancel`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify(withUserIdPayload({}, userId)),
+                    });
+                    const cancelData = await cancelResp.json().catch(() => ({}));
+                    if (!cancelResp.ok && cancelData?.error !== "session_not_found") {
+                      showComplexVoiceToast({
+                        severity: "error",
+                        what: wt('complexes.restart_fail_what', 'Сессию не удалось перезапустить.'),
+                        impact: wt('complexes.restart_fail_impact', 'Старая попытка пока остаётся на паузе.'),
+                        next: cancelData?.error ? `${wt('complexes.check_reason_prefix', 'Проверьте причину')} (${cancelData.error}) ${wt('complexes.and_retry', 'и повторите.')}.` : wt('complexes.retry_later_short', 'Повторите чуть позже.'),
+                      });
+                      btn.removeAttribute("disabled");
+                      return;
+                    }
+                  }
+                  const restarted = await startOrRestartSession(complexId, {
+                    force: true,
+                    mode: startMode,
+                    stage: startStage,
+                  });
                   if (!restarted) btn.removeAttribute("disabled");
                 } catch (err) {
                   console.error("Error restarting session", err);
@@ -6416,4 +6725,10 @@ function wt(key, fallback) {
               });
             }
             syncComplexSelectionUi();
+          });
+
+          window.addEventListener("pageshow", (event) => {
+            if (event && event.persisted) {
+              fetchComplexes();
+            }
           });

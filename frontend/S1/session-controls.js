@@ -353,14 +353,23 @@
     }
 
     function buildAutosavePayload() {
-        if (!SessionState || !SessionState.sessionId || !SessionState.currentTask || SessionState.paused) {
+        if (
+            !SessionState ||
+            !SessionState.sessionId ||
+            !SessionState.currentTask ||
+            SessionState.paused ||
+            SessionState.historyReviewMode
+        ) {
             return null;
         }
 
         const taskRef = buildCurrentTaskRef();
         if (!taskRef) return null;
 
-        const userInput = getCurrentAnswerPayload();
+        const userInput = compactUserInputForPersistence(
+            getCurrentEffectiveTaskType(),
+            getCurrentAnswerPayload()
+        );
         const viewState = getCurrentViewState();
         const payload = buildPausePayload(userInput, viewState);
 
@@ -441,6 +450,9 @@
         }
 
         uiStateAutosaveInFlight = true;
+        if (typeof UIHelpers !== "undefined" && typeof UIHelpers.setAutosaveStatus === "function") {
+            UIHelpers.setAutosaveStatus("saving");
+        }
         try {
             persistDraftSnapshotLocally(payload);
             const { status, data } = await SessionAPI.saveTaskUiState(
@@ -449,10 +461,21 @@
             );
             if (status === 200 && data && data.ok === true) {
                 lastUiStateAutosaveSignature = signature;
+                if (typeof UIHelpers !== "undefined" && typeof UIHelpers.setAutosaveStatus === "function") {
+                    UIHelpers.setAutosaveStatus("saved");
+                }
                 return true;
+            }
+            if (typeof UIHelpers !== "undefined" && typeof UIHelpers.setAutosaveStatus === "function") {
+                UIHelpers.setAutosaveStatus("offline");
             }
             return false;
         } catch (err) {
+            if (err && err.name !== "AbortError") {
+                if (typeof UIHelpers !== "undefined" && typeof UIHelpers.setAutosaveStatus === "function") {
+                    UIHelpers.setAutosaveStatus("offline");
+                }
+            }
             return false;
         } finally {
             uiStateAutosaveInFlight = false;
@@ -495,6 +518,12 @@
         uiStateAutosaveListenerBound = true;
 
         const scheduleFromEvent = (ev) => {
+            if (
+                (typeof document !== "undefined" && document.visibilityState === "hidden") ||
+                (SessionState && (SessionState.paused || SessionState.historyReviewMode))
+            ) {
+                return;
+            }
             const target = ev && ev.target;
             if (shouldIgnoreUiAutosaveEvent(target)) return;
             if (!isTaskSurfaceEventTarget(target)) return;
@@ -907,23 +936,29 @@
             return;
         }
         clearPendingUiStateAutosave();
+        if (typeof SessionAPI !== "undefined" && typeof SessionAPI.abortPendingUiStateSave === "function") {
+            SessionAPI.abortPendingUiStateSave();
+        }
         setPauseInFlight(true);
         showStatus("");
         try {
-            const payload = getCurrentAnswerPayload();
-            const viewState = getCurrentViewState();
+            const pauseSnapshot = getEffectiveActiveSnapshotForPause();
+            const payload = pauseSnapshot.userInput;
+            const viewState = pauseSnapshot.viewState;
+            const draftKey = buildCurrentDraftStorageKey(pauseSnapshot.task);
             if (
                 payload &&
+                !pauseSnapshot.currentTaskChecked &&
                 typeof DraftStorage !== "undefined" &&
-                SessionState.currentTask &&
-                buildCurrentDraftStorageKey()
+                pauseSnapshot.task &&
+                draftKey
             ) {
-                DraftStorage.saveDraft(SessionState.sessionId, buildCurrentDraftStorageKey(), payload);
+                DraftStorage.saveDraft(SessionState.sessionId, draftKey, payload);
             }
 
             const { status, data } = await SessionAPI.pauseSession(
                 SessionState.sessionId,
-                buildPausePayload(payload, viewState)
+                buildPausePayload(payload, viewState, pauseSnapshot)
             );
             const resp = data;
             if (status === 409 && resp && resp.error === "session_paused") {
@@ -2033,8 +2068,26 @@
     }
 
     // -------------------------------------------------------------------
-    // MISSING-1 & MISSING-2: beforeunload — save draft + warn on leave
+    // MISSING-1 & MISSING-2: beforeunload / pagehide / visibilitychange
     // -------------------------------------------------------------------
+    const UNLOAD_BEACON_MAX_BYTES = 58000;
+
+    function compactUserInputForPersistence(taskType, userInput) {
+        if (!userInput || typeof userInput !== "object") return userInput;
+        if (taskType === "test") {
+            const compact = {};
+            if (userInput.type) compact.type = userInput.type;
+            if (userInput.answers && typeof userInput.answers === "object" && !Array.isArray(userInput.answers)) {
+                compact.answers = userInput.answers;
+            }
+            if (userInput.text_answers && typeof userInput.text_answers === "object" && !Array.isArray(userInput.text_answers)) {
+                compact.text_answers = userInput.text_answers;
+            }
+            return compact;
+        }
+        return userInput;
+    }
+
     function getCurrentAnswerPayload() {
         const taskType = getCurrentEffectiveTaskType();
         if (!taskType) return null;
@@ -2045,8 +2098,14 @@
                 return SequenceUI.getUserAnswerPayload() || null;
             } else if (taskType === "image_labeling" && typeof ImageLabelUI !== "undefined" && typeof ImageLabelUI.getUserAnswerPayload === "function") {
                 return ImageLabelUI.getUserAnswerPayload() || null;
-            } else if (taskType === "click" && typeof ClickUI !== "undefined" && typeof ClickUI.getUserAnswerPayload === "function") {
-                return ClickUI.getUserAnswerPayload() || null;
+            } else if (taskType === "click") {
+                const subtype = getTaskSubtype(SessionState && SessionState.currentTask);
+                if (subtype === "error_detection" && typeof MistakesUI !== "undefined" && typeof MistakesUI.getUserAnswerPayload === "function") {
+                    return MistakesUI.getUserAnswerPayload() || null;
+                }
+                if (typeof ClickUI !== "undefined" && typeof ClickUI.getUserAnswerPayload === "function") {
+                    return ClickUI.getUserAnswerPayload() || null;
+                }
             } else if (taskType === "open_answer" && typeof OpenAnswerUI !== "undefined" && typeof OpenAnswerUI.getUserAnswerPayload === "function") {
                 return OpenAnswerUI.getUserAnswerPayload() || null;
             } else if (taskType === "draw" && typeof DrawUI !== "undefined" && typeof DrawUI.getUserAnswerPayload === "function") {
@@ -2079,10 +2138,53 @@
         return null;
     }
 
-    function buildPausePayload(userInput, viewState) {
+    function getEffectiveActiveSnapshotForPause() {
+        if (
+            SessionState &&
+            SessionState.historyReviewMode &&
+            SessionState.activeTaskSnapshot &&
+            SessionState.activeTaskSnapshot.task
+        ) {
+            const snap = SessionState.activeTaskSnapshot;
+            const taskType =
+                typeof TaskRenderer !== "undefined" && typeof TaskRenderer.pickEffectiveTaskType === "function"
+                    ? TaskRenderer.pickEffectiveTaskType(snap.task)
+                    : getCurrentEffectiveTaskType();
+            return {
+                task: snap.task,
+                userInput: compactUserInputForPersistence(taskType, snap.userAnswer || null),
+                viewState: null,
+                currentTaskChecked: !!snap.currentTaskChecked,
+                pendingManualJudgement: !!snap.pendingManualJudgement,
+                currentEvaluationResult: snap.currentEvaluationResult || null,
+            };
+        }
+        const taskType = getCurrentEffectiveTaskType();
+        return {
+            task: SessionState ? SessionState.currentTask : null,
+            userInput: compactUserInputForPersistence(taskType, getCurrentAnswerPayload()),
+            viewState: getCurrentViewState(),
+            currentTaskChecked: !!(SessionState && SessionState.currentTaskChecked),
+            pendingManualJudgement: !!(SessionState && SessionState.pendingManualJudgement),
+            currentEvaluationResult: (SessionState && SessionState.currentEvaluationResult) || null,
+        };
+    }
+
+    function buildPausePayload(userInput, viewState, snapshotOverride = null) {
         const payload = {};
-        const taskRef = buildCurrentTaskRef();
-        const queueIndex = buildCurrentTaskQueueIndex();
+        const task = snapshotOverride && snapshotOverride.task
+            ? snapshotOverride.task
+            : (SessionState && SessionState.currentTask ? SessionState.currentTask : null);
+        const taskRef = task
+            ? (task.task_ref
+                ? String(task.task_ref)
+                : (task.module_id && task.topic_id && task.task_id
+                    ? `${task.module_id}/${task.topic_id}/${task.task_id}`
+                    : null))
+            : buildCurrentTaskRef();
+        const queueIndex = task && task.queue && Number.isInteger(task.queue.index)
+            ? task.queue.index
+            : buildCurrentTaskQueueIndex();
         if (taskRef) {
             payload.task_ref = taskRef;
         }
@@ -2095,13 +2197,14 @@
         if (viewState && typeof viewState === "object") {
             payload.view_state = viewState;
         }
-        if (
-            SessionState &&
-            SessionState.currentEvaluationResult &&
-            (SessionState.currentTaskChecked || SessionState.pendingManualJudgement) &&
-            typeof SessionState.currentEvaluationResult === "object"
-        ) {
-            payload.evaluation_result = SessionState.currentEvaluationResult;
+        const evalResult = snapshotOverride
+            ? snapshotOverride.currentEvaluationResult
+            : (SessionState ? SessionState.currentEvaluationResult : null);
+        const hasCheckedOrPending = snapshotOverride
+            ? (snapshotOverride.currentTaskChecked || snapshotOverride.pendingManualJudgement)
+            : (SessionState && (SessionState.currentTaskChecked || SessionState.pendingManualJudgement));
+        if (evalResult && hasCheckedOrPending && typeof evalResult === "object") {
+            payload.evaluation_result = evalResult;
         }
         return payload;
     }
@@ -2176,19 +2279,24 @@
         }
     }
 
-    function tryPauseSessionOnUnload(userInput, viewState) {
-        if (!SessionState || !SessionState.sessionId || SessionState.paused) return false;
-        const pauseUrl =
-            SessionRoutes &&
-            SessionRoutes.API &&
-            typeof SessionRoutes.API.PAUSE === "function"
-                ? SessionRoutes.API.PAUSE(SessionState.sessionId)
-                : null;
-        if (!pauseUrl) return false;
-        const basePayload = buildPausePayload(userInput, viewState);
-        basePayload.pause_source = "unload_beacon";
-        basePayload.client_ts = Date.now();
-        const requestBody = JSON.stringify(basePayload);
+    function measureJsonBytes(jsonStr) {
+        try {
+            if (typeof Blob !== "undefined") {
+                return new Blob([jsonStr]).size;
+            }
+        } catch (_) {
+            // fallback
+        }
+        return String(jsonStr || "").length * 2;
+    }
+
+    function sendBeaconOrKeepalive(url, payloadObj) {
+        let requestBody = JSON.stringify(payloadObj);
+        if (measureJsonBytes(requestBody) > UNLOAD_BEACON_MAX_BYTES && payloadObj && payloadObj.user_input) {
+            const trimmed = { ...payloadObj };
+            delete trimmed.user_input;
+            requestBody = JSON.stringify(trimmed);
+        }
 
         let requested = false;
         try {
@@ -2196,7 +2304,7 @@
                 const body = typeof Blob !== "undefined"
                     ? new Blob([requestBody], { type: "application/json" })
                     : requestBody;
-                requested = navigator.sendBeacon(pauseUrl, body) === true;
+                requested = navigator.sendBeacon(url, body) === true;
             }
         } catch (err) {
             requested = false;
@@ -2205,7 +2313,7 @@
         if (!requested) {
             try {
                 if (typeof fetch === "function") {
-                    fetch(pauseUrl, {
+                    fetch(url, {
                         method: "POST",
                         credentials: "same-origin",
                         keepalive: true,
@@ -2218,12 +2326,86 @@
                 requested = false;
             }
         }
+        return requested;
+    }
 
+    function tryPauseSessionOnUnload(userInput, viewState, snapshotOverride = null) {
+        if (!SessionState || !SessionState.sessionId || SessionState.paused) return false;
+        const pauseUrl =
+            SessionRoutes &&
+            SessionRoutes.API &&
+            typeof SessionRoutes.API.PAUSE === "function"
+                ? SessionRoutes.API.PAUSE(SessionState.sessionId)
+                : null;
+        if (!pauseUrl) return false;
+
+        clearPendingUiStateAutosave(false);
+        if (typeof SessionAPI !== "undefined" && typeof SessionAPI.abortPendingUiStateSave === "function") {
+            SessionAPI.abortPendingUiStateSave();
+        }
+
+        const basePayload = buildPausePayload(userInput, viewState, snapshotOverride);
+        basePayload.pause_source = "unload_beacon";
+        basePayload.client_ts = Date.now();
+        if (typeof SessionAPI !== "undefined" && typeof SessionAPI.getCachedUserId === "function") {
+            const cachedUid = SessionAPI.getCachedUserId(SessionState.sessionId);
+            if (cachedUid) {
+                basePayload.user_id = cachedUid;
+            }
+        }
+
+        const requested = sendBeaconOrKeepalive(pauseUrl, basePayload);
         if (requested) {
             rememberPendingUnloadPause(SessionState.sessionId);
             SessionState.paused = true;
         }
         return requested;
+    }
+
+    function flushDraftOnVisibilityHidden() {
+        if (
+            !SessionState ||
+            !SessionState.sessionId ||
+            !SessionState.currentTask ||
+            SessionState.paused ||
+            SessionState.skipBeforeUnloadPrompt ||
+            SessionState.historyReviewMode ||
+            isEphemeralPreviewSession()
+        ) {
+            return false;
+        }
+
+        clearPendingTestDraftAutosave();
+        clearPendingUiStateAutosave(false);
+
+        const payload = buildAutosavePayload();
+        if (!payload) return false;
+
+        persistDraftSnapshotLocally(payload);
+
+        const uiStateUrl =
+            SessionRoutes &&
+            SessionRoutes.API &&
+            typeof SessionRoutes.API.SAVE_UI_STATE === "function"
+                ? SessionRoutes.API.SAVE_UI_STATE(SessionState.sessionId)
+                : null;
+        if (!uiStateUrl) return false;
+
+        const signature = computeUiStateAutosaveSignature(payload);
+        if (signature && signature === lastUiStateAutosaveSignature) {
+            return false;
+        }
+
+        const flushPayload = {
+            ...payload,
+            client_ts: Date.now(),
+            auto_resume: false,
+        };
+        const sent = sendBeaconOrKeepalive(uiStateUrl, flushPayload);
+        if (sent && signature) {
+            lastUiStateAutosaveSignature = signature;
+        }
+        return sent;
     }
 
     function tryCancelPreviewSessionOnUnload() {
@@ -2261,11 +2443,34 @@
         return requested;
     }
 
+    let unloadGuardDispatched = false;
+    let unloadGuardBound = false;
+
     function initBeforeUnloadGuard() {
         if (typeof window === "undefined") return;
-        window.addEventListener("beforeunload", (e) => {
+        unloadGuardDispatched = false;
+        if (unloadGuardBound) return;
+        unloadGuardBound = true;
+
+        if (window.__s1UnloadGuardCleanup && typeof window.__s1UnloadGuardCleanup === "function") {
+            try {
+                window.__s1UnloadGuardCleanup();
+            } catch (_) {
+                // ignore
+            }
+        }
+
+        const handlePageLeaveUnload = () => {
+            if (unloadGuardDispatched) return;
             if (!SessionState.sessionId || !SessionState.currentTask) return;
             if (SessionState.skipBeforeUnloadPrompt) return;
+            unloadGuardDispatched = true;
+
+            clearPendingTestDraftAutosave();
+            clearPendingUiStateAutosave(false);
+            if (typeof SessionAPI !== "undefined" && typeof SessionAPI.abortPendingUiStateSave === "function") {
+                SessionAPI.abortPendingUiStateSave();
+            }
 
             if (isEphemeralPreviewSession()) {
                 try {
@@ -2276,15 +2481,18 @@
                 return;
             }
 
-            let payload = null;
-            let viewState = null;
+            let pauseSnapshot = null;
             try {
-                payload = getCurrentAnswerPayload();
-                viewState = getCurrentViewState();
-                if (payload && typeof DraftStorage !== "undefined") {
-                    const draftKey = buildCurrentDraftStorageKey();
+                pauseSnapshot = getEffectiveActiveSnapshotForPause();
+                if (
+                    pauseSnapshot &&
+                    pauseSnapshot.userInput &&
+                    !pauseSnapshot.currentTaskChecked &&
+                    typeof DraftStorage !== "undefined"
+                ) {
+                    const draftKey = buildCurrentDraftStorageKey(pauseSnapshot.task);
                     if (draftKey) {
-                        DraftStorage.saveDraft(SessionState.sessionId, draftKey, payload);
+                        DraftStorage.saveDraft(SessionState.sessionId, draftKey, pauseSnapshot.userInput);
                     }
                 }
             } catch (err) {
@@ -2292,12 +2500,28 @@
             }
 
             try {
-                tryPauseSessionOnUnload(payload, viewState);
+                tryPauseSessionOnUnload(
+                    pauseSnapshot ? pauseSnapshot.userInput : null,
+                    pauseSnapshot ? pauseSnapshot.viewState : null,
+                    pauseSnapshot
+                );
             } catch (err) {
                 // best-effort
             }
-        });
-        window.addEventListener("pageshow", (e) => {
+        };
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === "hidden") {
+                try {
+                    flushDraftOnVisibilityHidden();
+                } catch (err) {
+                    // best-effort
+                }
+            }
+        };
+
+        const handlePageShow = (e) => {
+            unloadGuardDispatched = false;
             if (!e || !e.persisted) return;
             if (!SessionState || !SessionState.sessionId || !SessionState.paused) return;
             SessionState.paused = false;
@@ -2308,7 +2532,23 @@
             if (reloadTask) {
                 void reloadTask();
             }
-        });
+        };
+
+        window.addEventListener("beforeunload", handlePageLeaveUnload);
+        window.addEventListener("pagehide", handlePageLeaveUnload);
+        if (typeof document !== "undefined") {
+            document.addEventListener("visibilitychange", handleVisibilityChange);
+        }
+        window.addEventListener("pageshow", handlePageShow);
+
+        window.__s1UnloadGuardCleanup = () => {
+            window.removeEventListener("beforeunload", handlePageLeaveUnload);
+            window.removeEventListener("pagehide", handlePageLeaveUnload);
+            if (typeof document !== "undefined") {
+                document.removeEventListener("visibilitychange", handleVisibilityChange);
+            }
+            window.removeEventListener("pageshow", handlePageShow);
+        };
     }
 
     function getExitTargetUrl() {

@@ -1210,7 +1210,9 @@
             <div class="s1-toolbar-main flex items-center text-text-main">
               <button id="back-to-complexes-btn"
                 class="flex shrink-0 whitespace-nowrap h-9 min-w-0 max-w-[480px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-transparent hover:bg-surface-2 hover:text-text-main px-2.5 text-sm font-medium leading-normal tracking-[0.01em] text-text-secondary transition-all disabled:cursor-default disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 s1-btn"
-                type="button">
+                type="button"
+                title="К списку — прогресс сохраняется автоматически"
+                data-i18n-title="s1.back_to_list_title">
                 <span aria-hidden="true">←</span>
                 <span data-i18n="s1.back_to_list">К списку</span>
               </button>
@@ -1249,10 +1251,22 @@
             </div>
             <div class="s1-toolbar-actions">
               <div class="s1-progress-cluster relative flex flex-col" data-onboarding-target="s1-progress">
-                <div class="flex items-center justify-between gap-3 min-w-0">
-                  <p id="progress-label" class="text-xs font-medium leading-normal text-text-secondary whitespace-nowrap shrink-0" data-i18n="s1.progress_label_prefix">
-                    Задание –
-                  </p>
+                <div class="flex items-center justify-between gap-2 min-w-0">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <p id="progress-label" class="text-xs font-medium leading-normal text-text-secondary whitespace-nowrap shrink-0" data-i18n="s1.progress_label_prefix">
+                      Задание –
+                    </p>
+                    <span id="s1-autosave-indicator"
+                      class="hidden inline-flex items-center text-text-secondary shrink-0 cursor-help"
+                      role="status"
+                      aria-live="polite"
+                      title="Прогресс сохраняется автоматически — можно безопасно закрыть вкладку"
+                      data-i18n-title="s1.autosave_synced_title"
+                      aria-label="Прогресс сохраняется автоматически — можно безопасно закрыть вкладку"
+                      data-i18n-aria="s1.autosave_synced_title">
+                      <span class="material-symbols-outlined text-[14px] leading-none" aria-hidden="true">cloud_done</span>
+                    </span>
+                  </div>
                   <p id="difficulty-label" class="hidden text-xs font-normal leading-normal text-text-secondary shrink-0 whitespace-nowrap" data-i18n="s1.difficulty_label_prefix">
                     Уровень: –
                   </p>
@@ -1313,7 +1327,7 @@
                       Поставить на паузу и выйти?
                     </h2>
                     <p class="mt-1 text-sm text-text-secondary" data-i18n="s1.pause_message">
-                      Прогресс будет сохранён. Вы сможете продолжить позже.
+                      Прогресс и черновик сохраняются автоматически — даже если закрыть вкладку. Вы сможете продолжить с этого же места.
                     </p>
                   </div>
                 </div>

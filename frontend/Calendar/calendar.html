@@ -404,6 +404,8 @@
 
             microcardsSummary: null, // Microcards summary from /api/microcards/summary
 
+            activeDailyMixSession: null, // Active or paused daily_mix session from /api/sessions/active
+
             ui: {
 
                 isDragging: false,
@@ -998,6 +1000,7 @@
             state.complexes = [];
             state.restDays = {};
             state.microcardsSummary = null;
+            state.activeDailyMixSession = null;
 
         }
 
@@ -1268,6 +1271,31 @@
                     }
                 } catch (mcErr) {
                     console.debug('[calendar] microcards summary not available:', mcErr);
+                }
+
+                // Best-effort check for active/paused daily_mix session
+                state.activeDailyMixSession = null;
+                try {
+                    const activeSessionsRes = await fetch(`${API_BASE}/sessions/active`);
+                    if (activeSessionsRes.ok) {
+                        const activeSessionsData = await activeSessionsRes.json();
+                        if (activeSessionsData && activeSessionsData.ok && Array.isArray(activeSessionsData.items)) {
+                            const dmCandidates = activeSessionsData.items.filter(
+                                (s) => s && String(s.complex_id || '').trim() === 'daily_mix' && (s.paused || s.is_active) && s.session_id
+                            );
+                            if (dmCandidates.length > 0) {
+                                dmCandidates.sort((a, b) => {
+                                    if (!!a.paused !== !!b.paused) return a.paused ? -1 : 1;
+                                    const tsA = Date.parse(a.paused_at || a.updated_at || a.start_time || '') || 0;
+                                    const tsB = Date.parse(b.paused_at || b.updated_at || b.start_time || '') || 0;
+                                    return tsB - tsA;
+                                });
+                                state.activeDailyMixSession = dmCandidates[0];
+                            }
+                        }
+                    }
+                } catch (dmErr) {
+                    console.debug('[calendar] active sessions check not available:', dmErr);
                 }
 
             } catch (e) {
@@ -1546,7 +1574,57 @@
 
         }
 
-        async function startComplexSessionById(complexId) {
+        async function confirmResumeOrRestart({ title, message, confirmText, cancelText }) {
+            if (typeof NotificationUI !== 'undefined' && typeof NotificationUI.confirm === 'function') {
+                return await NotificationUI.confirm({
+                    title,
+                    message,
+                    confirmText,
+                    cancelText,
+                    variant: 'primary',
+                });
+            }
+            return window.confirm(message);
+        }
+
+        async function resumeCalendarSessionById(sessionId, fallbackResumeUrl = '', source = 'calendar') {
+            if (!sessionId) return false;
+            try {
+                const resumeRes = await fetch(`${API_BASE}/session/${encodeURIComponent(sessionId)}/resume`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ source }),
+                });
+                const resumeData = await resumeRes.json().catch(() => ({}));
+                if (!resumeRes.ok || !resumeData?.ok) {
+                    if (
+                        (resumeRes.status === 404 || resumeData?.error === 'session_not_found')
+                        && state.activeDailyMixSession?.session_id === sessionId
+                    ) {
+                        state.activeDailyMixSession = null;
+                        renderRecipeCards();
+                    }
+                    showNotification(
+                        wt('calendar.err_resume_session', 'Не удалось продолжить сессию: {error}')
+                            .replace('{error}', resumeData?.error || wt('calendar.unknown_error', 'неизвестная ошибка')),
+                        'error'
+                    );
+                    return false;
+                }
+                const targetUrl =
+                    (typeof resumeData?.resume_target?.url === 'string' && resumeData.resume_target.url) ||
+                    (typeof fallbackResumeUrl === 'string' && fallbackResumeUrl) ||
+                    `/session/${encodeURIComponent(sessionId)}`;
+                window.navigateWithTransition(targetUrl);
+                return true;
+            } catch (e) {
+                console.error('Failed to resume session:', e);
+                showNotification(wt('calendar.err_network_complex', 'Ошибка сети при запуске комплекса'), 'error');
+                return false;
+            }
+        }
+
+        async function startComplexSessionById(complexId, { force = false } = {}) {
 
             if (!complexId) {
 
@@ -1558,17 +1636,19 @@
 
             try {
 
+                const payload = force ? { mode: 'stage', force: true } : { mode: 'stage' };
+
                 const res = await fetch(`${API_BASE}/session/${encodeURIComponent(complexId)}/start`, {
 
                     method: 'POST',
 
                     headers: { 'Content-Type': 'application/json' },
 
-                    body: JSON.stringify({})
+                    body: JSON.stringify(payload)
 
                 });
 
-                const data = await res.json();
+                const data = await res.json().catch(() => ({}));
 
                 const ok = data.ok ?? data.success;
 
@@ -1582,9 +1662,18 @@
 
                 if (res.status === 409 && data.error === 'paused_session_exists' && data.session_id) {
 
-                    window.navigateWithTransition(`/session/${data.session_id}`);
+                    const shouldResume = await confirmResumeOrRestart({
+                        title: wt('calendar.unfinished_session_title', 'Найдена незавершённая сессия'),
+                        message: wt('calendar.unfinished_session_msg', 'Найдена незавершённая сессия: продолжить её или начать заново?'),
+                        confirmText: wt('calendar.btn_continue', 'Продолжить'),
+                        cancelText: wt('calendar.btn_restart', 'Начать заново'),
+                    });
 
-                    return true;
+                    if (shouldResume) {
+                        return await resumeCalendarSessionById(data.session_id, data?.resume_target?.url || '', 'calendar');
+                    }
+
+                    return await startComplexSessionById(complexId, { force: true });
 
                 }
 
@@ -1602,46 +1691,78 @@
 
         }
 
+        async function startDailyMixSession({ force = false } = {}) {
+            try {
+                if (!force && state.activeDailyMixSession && state.activeDailyMixSession.session_id) {
+                    const existingDm = state.activeDailyMixSession;
+                    const shouldResume = await confirmResumeOrRestart({
+                        title: wt('calendar.daily_mix_unfinished_title', 'Найдена незавершённая сессия Daily Mix'),
+                        message: wt('calendar.daily_mix_unfinished_msg', 'Найдена незавершённая сессия Daily Mix: продолжить её или начать заново?'),
+                        confirmText: wt('calendar.btn_continue', 'Продолжить'),
+                        cancelText: wt('calendar.btn_restart', 'Начать заново'),
+                    });
+                    if (shouldResume) {
+                        return await resumeCalendarSessionById(
+                            existingDm.session_id,
+                            existingDm?.resume_target?.url || '',
+                            'calendar_daily_mix'
+                        );
+                    }
+                    return await startDailyMixSession({ force: true });
+                }
+
+                const bodyPayload = force
+                    ? { session_type: 'daily_mix', force: true }
+                    : { session_type: 'daily_mix' };
+
+                const res = await fetch(`${API_BASE}/calendar/session/start`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(bodyPayload),
+                });
+
+                const data = await res.json().catch(() => ({}));
+                const ok = data.ok ?? data.success;
+
+                if (ok && data.session_id) {
+                    state.activeDailyMixSession = null;
+                    window.navigateWithTransition(`/session/${data.session_id}`);
+                    return true;
+                }
+
+                if (res.status === 409 && data.error === 'paused_session_exists' && data.session_id) {
+                    const shouldResume = await confirmResumeOrRestart({
+                        title: wt('calendar.daily_mix_unfinished_title', 'Найдена незавершённая сессия Daily Mix'),
+                        message: wt('calendar.daily_mix_unfinished_msg', 'Найдена незавершённая сессия Daily Mix: продолжить её или начать заново?'),
+                        confirmText: wt('calendar.btn_continue', 'Продолжить'),
+                        cancelText: wt('calendar.btn_restart', 'Начать заново'),
+                    });
+                    if (shouldResume) {
+                        return await resumeCalendarSessionById(
+                            data.session_id,
+                            data?.resume_target?.url || '',
+                            'calendar_daily_mix'
+                        );
+                    }
+                    return await startDailyMixSession({ force: true });
+                }
+
+                showNotification(wt('calendar.err_start_daily_mix', 'Не удалось запустить Daily Mix: {error}').replace('{error}', data.error || data.message || wt('calendar.unknown_error', 'неизвестная ошибка')), 'error');
+                return false;
+            } catch (e) {
+                console.error('Failed to start Daily Mix:', e);
+                showNotification(wt('calendar.err_network_daily_mix', 'Ошибка сети при запуске Daily Mix'), 'error');
+                return false;
+            }
+        }
+
         async function startSession(type) {
 
             if (type === 'daily_mix') {
 
-                // Start Daily Mix via Calendar API
-
-                try {
-
-                    const res = await fetch(`${API_BASE}/calendar/session/start`, {
-
-                        method: 'POST',
-
-                        headers: { 'Content-Type': 'application/json' },
-
-                        body: JSON.stringify({ session_type: 'daily_mix' })
-
-                    });
-
-                    const data = await res.json();
-
-                    const ok = data.ok ?? data.success;
-
-                    if (ok && data.session_id) {
-
-                        window.navigateWithTransition(`/session/${data.session_id}`);
-
-                        return;
-
-                    }
-
-                    showNotification(wt('calendar.err_start_daily_mix', 'Не удалось запустить Daily Mix: {error}').replace('{error}', data.error || data.message || wt('calendar.unknown_error', 'неизвестная ошибка')), 'error');
-                    return;
-
-                } catch (e) {
-
-                    console.error('Failed to start Daily Mix:', e);
-                    showNotification(wt('calendar.err_network_daily_mix', 'Ошибка сети при запуске Daily Mix'), 'error');
-                    return;
-
-                }
+                // Start or resume Daily Mix via Calendar API
+                await startDailyMixSession({ force: false });
+                return;
 
             } else if (type === 'new_material') {
 
@@ -1924,7 +2045,9 @@
 
             // Daily Mix Card
 
-            if (!hasActiveComplexes || (!hasDailyMix && !state.hasData)) {
+            const activeDailyMix = state.activeDailyMixSession;
+
+            if (!activeDailyMix && (!hasActiveComplexes || (!hasDailyMix && !state.hasData))) {
 
                 // Strict empty state for Daily Mix: нет активных комплексов
 
@@ -1967,7 +2090,10 @@
                 const dailyMixReasonEl = document.getElementById('daily-mix-reason');
                 const subtitleEl = document.getElementById('subtitle');
 
-                if (dailyMixBadgeEl) dailyMixBadgeEl.textContent = wt('calendar.badge_review', 'Повторение');
+                if (dailyMixBadgeEl) {
+                    dailyMixBadgeEl.className = 'pill-kicker pill-sm pill-neutral';
+                    dailyMixBadgeEl.textContent = wt('calendar.badge_review', 'Повторение');
+                }
 
                 if (dailyMixDescEl) dailyMixDescEl.textContent = wt('calendar.daily_mix_desc', 'Персонализированная подборка для закрепления материала.');
 
@@ -2009,7 +2135,7 @@
 
                 }
 
-                if (!hasDailyMix) {
+                if (!hasDailyMix && !activeDailyMix) {
 
                     if (dailyMixDescEl) dailyMixDescEl.textContent = wt('calendar.daily_mix_no_tasks', 'Пока нет задач на повторение. Начните проходить комплексы!');
 
@@ -2023,6 +2149,36 @@
 
                     }
 
+                }
+
+                if (activeDailyMix) {
+                    const dmTotal = Number(activeDailyMix.total_tasks || 0);
+                    const dmStepRaw = typeof activeDailyMix.display_index === 'number'
+                        ? activeDailyMix.display_index
+                        : (typeof activeDailyMix.display_task_index === 'number'
+                            ? activeDailyMix.display_task_index + 1
+                            : (typeof activeDailyMix.current_task_index === 'number'
+                                ? Math.max(1, activeDailyMix.current_task_index)
+                                : 1));
+                    const dmStep = dmTotal > 0 ? Math.min(dmTotal, Math.max(1, dmStepRaw)) : Math.max(1, dmStepRaw);
+                    if (dailyMixBadgeEl) {
+                        dailyMixBadgeEl.className = `pill-kicker pill-sm ${activeDailyMix.paused ? 'pill-warning' : 'pill-info'}`;
+                        dailyMixBadgeEl.textContent = wt('calendar.badge_continue', 'Продолжить');
+                    }
+                    if (dailyMixBtnTextEl) {
+                        dailyMixBtnTextEl.textContent = wt('calendar.btn_continue', 'Продолжить');
+                    }
+                    if (dmTotal > 0) {
+                        if (dailyMixCountEl) dailyMixCountEl.textContent = `${dmStep}/${dmTotal}`;
+                        if (dailyMixTimeEl) {
+                            dailyMixTimeEl.textContent = activeDailyMix.paused
+                                ? wt('calendar.daily_mix_paused_step', 'на паузе · шаг {current} из {total}').replace('{current}', dmStep).replace('{total}', dmTotal)
+                                : wt('calendar.daily_mix_active_step', 'в работе · шаг {current} из {total}').replace('{current}', dmStep).replace('{total}', dmTotal);
+                        }
+                    }
+                    if (dailyMixReasonEl) {
+                        dailyMixReasonEl.textContent = wt('calendar.daily_mix_resume_reason', 'Есть незавершённая сессия Daily Mix — можно продолжить с текущего шага или начать заново.');
+                    }
                 }
 
             }

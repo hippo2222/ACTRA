@@ -3927,17 +3927,62 @@
             });
         }
 
-        // Auto-pause session on tab/browser closure via modern keepalive fetch
-        // (combo/SW already live on the server — scored per answer).
-        window.addEventListener('beforeunload', () => {
-            if (state.view === 'session' && state.session) {
-                fetch(`/api/v2/microcards/session/${state.session.id}/pause`, {
+        // Auto-pause session on tab/browser closure (pagehide + beforeunload,
+        // deduplicated per unload cycle and reset on pageshow) and flush a
+        // non-pausing checkpoint on visibilitychange (hidden) so progress is
+        // persisted without breaking seamless return from Alt+Tab / app switch.
+        let unloadPauseDispatched = false;
+
+        function postSessionLifecycleBeacon(sessionId, payload) {
+            const url = `/api/v2/microcards/session/${encodeURIComponent(sessionId)}/pause`;
+            const body = JSON.stringify(payload || {});
+            try {
+                if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+                    const blob = new Blob([body], { type: 'application/json' });
+                    if (navigator.sendBeacon(url, blob)) {
+                        return true;
+                    }
+                }
+            } catch (e) {}
+            try {
+                fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({}),
-                    keepalive: true
-                });
+                    body,
+                    keepalive: true,
+                    credentials: 'same-origin'
+                }).catch(() => {});
+                return true;
+            } catch (e) {
+                return false;
             }
+        }
+
+        function getActivePersistableSession() {
+            if (state.view !== 'session' || !state.session || !state.session.id) return null;
+            if (state.session.completed || state.session.id === 'mc-demo-session') return null;
+            return state.session;
+        }
+
+        function handleSessionUnloadPause() {
+            if (unloadPauseDispatched) return;
+            const active = getActivePersistableSession();
+            if (!active) return;
+            unloadPauseDispatched = true;
+            postSessionLifecycleBeacon(active.id, {});
+        }
+
+        window.addEventListener('pagehide', handleSessionUnloadPause);
+        window.addEventListener('beforeunload', handleSessionUnloadPause);
+        window.addEventListener('pageshow', () => {
+            unloadPauseDispatched = false;
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'hidden') return;
+            if (unloadPauseDispatched) return;
+            const active = getActivePersistableSession();
+            if (!active) return;
+            postSessionLifecycleBeacon(active.id, { checkpoint_only: true });
         });
 
         // Bind swipe-style grading rails

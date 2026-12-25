@@ -2789,11 +2789,15 @@
             const parsed = Date.parse(value);
             return Number.isFinite(parsed) ? parsed : 0;
         };
+        const isReviewLane = (session) => String(session?.session_mode || "legacy").trim().toLowerCase() === "review";
+        const isResumableSession = (session) => Boolean(session && (session.paused || session.is_active));
         const pickPreferredSession = (existing, incoming) => {
-            if (!incoming) return existing || null;
-            if (!existing) return incoming;
-            if (!!incoming.paused !== !!existing.paused) {
-                return incoming.paused ? incoming : existing;
+            if (!isResumableSession(incoming)) return isResumableSession(existing) ? existing : null;
+            if (!isResumableSession(existing)) return incoming;
+            const incomingIsReview = isReviewLane(incoming);
+            const existingIsReview = isReviewLane(existing);
+            if (incomingIsReview !== existingIsReview) {
+                return incomingIsReview ? existing : incoming;
             }
             const incomingTs = Math.max(
                 parseSessionTime(incoming.paused_at),
@@ -2805,7 +2809,13 @@
                 parseSessionTime(existing.updated_at),
                 parseSessionTime(existing.start_time)
             );
-            return incomingTs >= existingTs ? incoming : existing;
+            if (incomingTs !== existingTs) {
+                return incomingTs > existingTs ? incoming : existing;
+            }
+            if (!!incoming.paused !== !!existing.paused) {
+                return incoming.paused ? incoming : existing;
+            }
+            return incoming;
         };
         const formatPausedAt = (value) => {
             if (!value) return "";
@@ -2822,7 +2832,7 @@
         };
         const pausedMap = new Map();
         sessions.forEach(s => {
-            if (s && s.complex_id) {
+            if (s && s.complex_id && isResumableSession(s)) {
                 const existing = pausedMap.get(s.complex_id);
                 pausedMap.set(s.complex_id, pickPreferredSession(existing, s));
             }
@@ -2832,15 +2842,18 @@
             if (!item || !item.complex || !item.complex.id) return null;
             const complexId = item.complex.id;
             const complexName = item.complex.name || wt('main.session_continue_label', 'текущий комплекс');
-            const pausedSession = pausedMap.get(complexId) || item.paused_session || null;
+            const pausedSession = pickPreferredSession(pausedMap.get(complexId), item.paused_session || null);
+            const isResumable = isResumableSession(pausedSession);
             const isPaused = !!(pausedSession && pausedSession.paused);
 
-            if (isPaused && pausedSession.session_id) {
+            if (isResumable && pausedSession.session_id) {
                 return {
-                    title: wt('main.session_paused_title', 'Вернитесь к сессии на паузе'),
+                    title: isPaused
+                        ? wt('main.session_paused_title', 'Вернитесь к сессии на паузе')
+                        : wt('main.session_in_progress_title', 'Продолжите незавершённую сессию'),
                     reason: wt('main.session_paused_reason', 'Незавершённая сессия по комплексу «{name}» уже ждёт вас.').replace('{name}', complexName),
                     label: wt('main.session_paused_label', 'Продолжить сессию'),
-                    icon: 'restart_alt',
+                    icon: isPaused ? 'restart_alt' : 'play_arrow',
                     action: () => window.handleStartSession(
                         complexId,
                         pausedSession.session_id,
@@ -2906,7 +2919,8 @@
             const complexName = String(complex.name || '');
             const safeComplexInitials = complexName.slice(0, 2);
             const complexId = complex.id;
-            const pausedSession = pausedMap.get(complex.id) || item.paused_session || null;
+            const pausedSession = pickPreferredSession(pausedMap.get(complex.id), item.paused_session || null);
+            const isResumable = isResumableSession(pausedSession);
             const isPaused = !!(pausedSession && pausedSession.paused);
             const stats = item.stats || {};
             const health = item.health || {};
@@ -2915,7 +2929,7 @@
                 pausedSession && pausedSession.resume_target && typeof pausedSession.resume_target.url === "string"
                     ? pausedSession.resume_target.url
                     : "";
-            const pausedAtLabel = formatPausedAt(pausedSession && pausedSession.paused_at);
+            const pausedAtLabel = formatPausedAt(pausedSession && (pausedSession.paused_at || pausedSession.updated_at || pausedSession.start_time));
             const pausedDisplayIndex = pausedSession && typeof pausedSession.display_task_index === "number"
                 ? pausedSession.display_task_index
                 : (pausedSession && typeof pausedSession.current_task_index === "number"
@@ -2931,7 +2945,7 @@
             const isMastered = progress >= 100;
 
             const activateCard = () => {
-                if (isPaused) {
+                if (isResumable && pausedSessionId) {
                     window.handleStartSession(complexId, pausedSessionId, pausedResumeUrl);
                 } else {
                     window.handleStartSession(complexId);
@@ -2963,15 +2977,19 @@
             let actionLabel = wt('main.card_action_launch', 'Запустить');
             let actionIcon = 'play_arrow';
 
-            if (isPaused) {
-                cardTone = 'paused';
-                statusPill = wt('main.card_status_paused', 'НА ПАУЗЕ');
+            if (isResumable) {
+                cardTone = isPaused ? 'paused' : 'active';
+                statusPill = isPaused
+                    ? wt('main.card_status_paused', 'НА ПАУЗЕ')
+                    : wt('main.card_status_in_progress', 'В РАБОТЕ');
                 metaTag = (pausedProgress && pausedTotal)
                     ? wt('main.card_step_indicator', 'Шаг {current}/{total}').replace('{current}', pausedProgress).replace('{total}', pausedTotal)
                     : wt('main.card_has_session', 'Есть начатая сессия');
-                description = pausedAtLabel
-                    ? wt('main.card_paused_resume', 'Пауза с {date}. Можно продолжить с последнего задания.').replace('{date}', pausedAtLabel)
-                    : wt('main.card_desc_paused_session', 'Сессия на паузе. Продолжайте в комфортном ритме.');
+                description = isPaused
+                    ? (pausedAtLabel
+                        ? wt('main.card_paused_resume', 'Пауза с {date}. Можно продолжить с последнего задания.').replace('{date}', pausedAtLabel)
+                        : wt('main.card_desc_paused_session', 'Сессия на паузе. Продолжайте в комфортном ритме.'))
+                    : wt('main.card_desc_active_session', 'Активная сессия готова к продолжению прямо сейчас.');
                 progressLabel = (pausedProgress && pausedTotal)
                     ? wt('main.card_now_step', 'Сейчас {current}/{total}').replace('{current}', pausedProgress).replace('{total}', pausedTotal)
                     : wt('main.card_ready_continue', 'Готов к продолжению');
@@ -2979,7 +2997,7 @@
                     ? Math.round((pausedProgress / pausedTotal) * 100)
                     : Math.max(progress, 8);
                 actionLabel = wt('main.card_action_continue', 'Продолжить');
-                actionIcon = 'restart_alt';
+                actionIcon = isPaused ? 'restart_alt' : 'play_arrow';
             } else if (health.is_critical) {
                 cardTone = 'critical';
                 statusPill = wt('main.card_status_critical', 'НУЖЕН ПОВТОР');
@@ -3230,7 +3248,7 @@
                 variant: 'primary'
             });
             if (resume) {
-                return resumePausedComplexSession(complexId, data.session_id);
+                return resumePausedComplexSession(complexId, data.session_id, data?.resume_target?.url || "");
             }
             return startOrRestartComplexSession(complexId, true);
         }
@@ -3304,6 +3322,12 @@
         }
         loadCurrentUser().catch(() => {});
         loadPremiumArchiveBanner().catch(() => {});
+    });
+
+    window.addEventListener('pageshow', (event) => {
+        if (event && event.persisted) {
+            loadQuickAccess().catch(() => {});
+        }
     });
 
     window.addEventListener('actra:premium_activated', () => {

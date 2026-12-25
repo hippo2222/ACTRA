@@ -25,6 +25,7 @@
     const CURRENT_USER_ENDPOINT = "/api/users/current";
     let cachedCurrentUserId = null;
     let currentUserIdPromise = null;
+    let activeUiStateAbortController = null;
 
     function ensureRoutes() {
         if (!SessionRoutes || !SessionRoutes.API) {
@@ -35,6 +36,14 @@
     function fetchWithTimeout(url, opts = {}) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+        const externalSignal = opts && opts.signal ? opts.signal : null;
+        if (externalSignal) {
+            if (externalSignal.aborted) {
+                controller.abort();
+            } else {
+                externalSignal.addEventListener("abort", () => controller.abort(), { once: true });
+            }
+        }
         return fetch(url, { ...opts, signal: controller.signal }).finally(() => clearTimeout(timer));
     }
 
@@ -154,6 +163,23 @@
     }
 
     return {
+        getCachedUserId(sessionId = null) {
+            return cachedCurrentUserId || inferUserIdFromSessionId(sessionId);
+        },
+
+        resolveCurrentUserId,
+
+        abortPendingUiStateSave() {
+            if (activeUiStateAbortController) {
+                try {
+                    activeUiStateAbortController.abort();
+                } catch (_) {
+                    // ignore
+                }
+                activeUiStateAbortController = null;
+            }
+        },
+
         async getCurrentTask(sessionId) {
             return requestJson(SessionRoutes.API.GET_TASK(sessionId), {
                 method: "GET",
@@ -166,16 +192,37 @@
             });
         },
 
-        async saveTaskUiState(sessionId, uiStatePayload = null) {
+        async saveTaskUiState(sessionId, uiStatePayload = null, options = null) {
             const payload =
                 uiStatePayload && typeof uiStatePayload === "object"
-                    ? uiStatePayload
+                    ? { ...uiStatePayload }
                     : {};
-            return requestJson(SessionRoutes.API.SAVE_UI_STATE(sessionId), {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload),
-            });
+            if (payload.client_ts == null) {
+                payload.client_ts = Date.now();
+            }
+            if (options && typeof options.autoResume === "boolean") {
+                payload.auto_resume = options.autoResume;
+            }
+            const abortController = typeof AbortController === "function" ? new AbortController() : null;
+            activeUiStateAbortController = abortController;
+            try {
+                const fetchOpts = {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                };
+                if (abortController) {
+                    fetchOpts.signal = abortController.signal;
+                }
+                if (options && options.keepalive === true) {
+                    fetchOpts.keepalive = true;
+                }
+                return await requestJson(SessionRoutes.API.SAVE_UI_STATE(sessionId), fetchOpts);
+            } finally {
+                if (activeUiStateAbortController === abortController) {
+                    activeUiStateAbortController = null;
+                }
+            }
         },
 
         async pauseSession(sessionId, pausePayload = null) {

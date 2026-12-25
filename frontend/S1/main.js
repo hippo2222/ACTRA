@@ -727,6 +727,9 @@
         }
 
         state.sessionId = sessionId;
+        if (api && typeof api.resolveCurrentUserId === 'function') {
+            void api.resolveCurrentUserId(sessionId);
+        }
         setCanGoNext(false);
         renderTheorySessionContext(null);
         const sessionLabel = document.getElementById('session-id-label');
@@ -902,6 +905,9 @@
             }
             if (typeof resetUiStateAutosaveTracking === 'function') {
                 resetUiStateAutosaveTracking();
+            }
+            if (typeof UIHelpers !== 'undefined' && typeof UIHelpers.setAutosaveStatus === 'function') {
+                UIHelpers.setAutosaveStatus(state.isPreview ? 'hidden' : 'saved');
             }
             renderTask(response.task);
             const effectiveTaskType =

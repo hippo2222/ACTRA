@@ -708,23 +708,12 @@
     const wordsWrap = document.createElement("div");
     wordsWrap.className = `${isShortText ? "text-xl leading-[1.8]" : "text-lg leading-[1.75]"} font-normal text-text-main dark:text-text-on-dark flex flex-col gap-3${isLongPassage ? " words-long-text" : ""}`;
 
-    function handleWordClick(el, idx) {
-      if (state.locked || state.selections.has(idx)) return;
+    function applyWordSelectionVisual(el, idx) {
+      if (!el || state.selections.has(idx)) return false;
       state.selections.add(idx);
       const isCorrect = state.correctSet.has(idx);
       el.classList.remove("word-neutral");
       el.classList.add(isCorrect ? "word-correct" : "word-incorrect");
-      try {
-        const rect = el.getBoundingClientRect();
-        console.info("[MistakesUI] word click", {
-          idx,
-          isCorrect,
-          classes: el.className,
-          rect: { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) },
-        });
-      } catch (e) {
-        // ignore
-      }
 
       if (!isCorrect) {
         el.title = wt("mistakesui.false_positive_tooltip", "Вы отметили верное слово");
@@ -753,12 +742,31 @@
           el.classList.add("word-correct-only");
         }
       }
+      return true;
+    }
+
+    function handleWordClick(el, idx) {
+      if (state.locked || state.selections.has(idx)) return;
+      applyWordSelectionVisual(el, idx);
+      const isCorrect = state.correctSet.has(idx);
+      try {
+        const rect = el.getBoundingClientRect();
+        console.info("[MistakesUI] word click", {
+          idx,
+          isCorrect,
+          classes: el.className,
+          rect: { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) },
+        });
+      } catch (e) {
+        // ignore
+      }
 
       logUiSnapshot("before-updateStatus", { clickedIdx: idx, isCorrect });
       notifyState();
       updateStatus();
     }
 
+    const wordElementsByIdx = new Map();
     let currentPara = document.createElement("p");
     currentPara.className = "flex flex-wrap items-baseline gap-x-[0.18em] gap-y-1.5 m-0";
     wordsWrap.appendChild(currentPara);
@@ -769,6 +777,7 @@
         wordsWrap.appendChild(currentPara);
       }
       const wordEl = renderWordSpan(w, idx, errorSpans, handleWordClick);
+      wordElementsByIdx.set(idx, wordEl);
       currentPara.appendChild(wordEl);
     });
 
@@ -889,6 +898,9 @@
       referenceControls,
       refButton,
       refHint,
+      wordElementsByIdx,
+      applyWordSelectionVisual,
+      updateStatus: null,
     };
 
     function logUiSnapshot(stage, extra = {}) {
@@ -946,6 +958,10 @@
       }
       updateSidebarInPlace(found.length, rejected.length, state.totalErrors, completed, state.lastResult);
       logUiSnapshot("after-updateStatus", { found: found.length, rejected: rejected.length, completed, thresholdMet: canShowThresholdButton || completed });
+    }
+
+    if (state.errorsUiRefs) {
+      state.errorsUiRefs.updateStatus = updateStatus;
     }
 
     notifyState();
@@ -1290,8 +1306,86 @@
     };
   }
 
+  function restoreInput(draft) {
+    if (!draft || typeof draft !== "object") return;
+    if (state.mode === "text_errors" && state.errorsUiRefs) {
+      const indices = Array.isArray(draft.selected_indices) ? draft.selected_indices : [];
+      if (!indices.length) return;
+      const { wordElementsByIdx, applyWordSelectionVisual, updateStatus } = state.errorsUiRefs;
+      let changed = false;
+      indices.forEach((rawIdx) => {
+        const idx = Number(rawIdx);
+        if (!Number.isInteger(idx) || idx < 0) return;
+        const wordEl = wordElementsByIdx && wordElementsByIdx.get(idx);
+        if (wordEl && typeof applyWordSelectionVisual === "function") {
+          if (applyWordSelectionVisual(wordEl, idx)) {
+            changed = true;
+          }
+        }
+      });
+      if (changed && typeof updateStatus === "function") {
+        updateStatus();
+      }
+      return;
+    }
+
+    if (state.mode === "text_choice" && state.choiceUiRefs) {
+      const { grid, counterPill, options, isMultiChoice } = state.choiceUiRefs;
+      if (!grid || !Array.isArray(options)) return;
+      if (isMultiChoice) {
+        const rawIds = Array.isArray(draft.selected_option_ids)
+          ? draft.selected_option_ids.map(String)
+          : (draft.selected_option_id != null ? [String(draft.selected_option_id)] : []);
+        state.selectedOptionIds = new Set(rawIds);
+        grid.querySelectorAll(".choice-card").forEach((card) => {
+          const cardKey = card.dataset.optionId !== undefined ? String(card.dataset.optionId) : String(card.dataset.optionIndex);
+          const isSelected = state.selectedOptionIds.has(cardKey);
+          card.classList.toggle("selected", isSelected);
+          const btn = card.querySelector(".choice-btn");
+          if (btn) {
+            btn.classList.toggle("selected", isSelected);
+            setChoiceButtonContent(
+              btn,
+              isSelected ? wt("mistakesui.option_selected", "Выбрано") : wt("mistakesui.option_select", "Выбрать"),
+              isSelected ? "check" : ""
+            );
+          }
+        });
+        if (counterPill) {
+          counterPill.textContent = wt("mistakesui.multi_choice_progress", "Выбрано: {selected} из {required}")
+            .replace("{selected}", String(state.selectedOptionIds.size))
+            .replace("{required}", String(state.requiredChoiceCount));
+        }
+      } else {
+        const optId = draft.selected_option_id ?? draft.selected_option ?? null;
+        const optIdx = Number.isInteger(draft.selected_option_index) ? draft.selected_option_index : null;
+        if (optId == null && optIdx == null) return;
+        state.selectedOptionId = optId;
+        state.selectedOptionIndex = optIdx;
+        grid.querySelectorAll(".choice-card").forEach((card) => {
+          const cardId = card.dataset.optionId;
+          const cardIdx = Number(card.dataset.optionIndex);
+          const isSelected =
+            (optId !== null && cardId !== undefined && String(optId) === String(cardId)) ||
+            (optIdx !== null && cardIdx === optIdx);
+          card.classList.toggle("selected", isSelected);
+          const btn = card.querySelector(".choice-btn");
+          if (btn) {
+            btn.classList.toggle("selected", isSelected);
+            setChoiceButtonContent(
+              btn,
+              isSelected ? wt("mistakesui.option_selected", "Выбрано") : wt("mistakesui.option_select", "Выбрать"),
+              isSelected ? "check" : ""
+            );
+          }
+        });
+      }
+    }
+  }
+
   MistakesUI.render = render;
   MistakesUI.getUserAnswerPayload = getUserAnswerPayload;
+  MistakesUI.restoreInput = restoreInput;
 
   // Phase 2: Cleanup method to prevent memory leaks
   MistakesUI.cleanup = function cleanup() {

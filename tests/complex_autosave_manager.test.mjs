@@ -102,5 +102,37 @@ describe("ComplexAutoSaveManager", () => {
     expect(updateStatus).toHaveBeenLastCalledWith(null);
     nowSpy.mockRestore();
   });
+
+  it("loads and clears synchronous drafts flushed to localStorage on pagehide/visibilitychange", () => {
+    const Manager = getManagerClass();
+    const flushedDraft = {
+      id: "cx-42",
+      timestamp: 5500,
+      ownerUserId: "user-1",
+      data: {
+        name: "Unsaved complex",
+        description: "Flushed on hide",
+        tasks: ["m1/t1/task_1"],
+        chains: [],
+      },
+    };
+    localStorage.setItem("complex_draft_cx-42", JSON.stringify(flushedDraft));
+
+    const manager = new Manager(
+      { captureState: () => null },
+      { complexId: "cx-42" },
+    );
+
+    const loaded = manager.loadDraft();
+    expect(loaded).not.toBeNull();
+    expect(loaded.id).toBe("cx-42");
+    expect(loaded.timestamp).toBe(5500);
+    expect(loaded.data).toEqual(flushedDraft.data);
+    expect(manager.hasFresherDraft(4000)).toBe(true);
+    expect(manager.hasFresherDraft(6000)).toBe(false);
+
+    manager.clearDraft();
+    expect(localStorage.getItem("complex_draft_cx-42")).toBeNull();
+  });
 });
 

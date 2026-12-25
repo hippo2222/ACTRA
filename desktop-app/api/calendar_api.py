@@ -353,6 +353,98 @@ def create_calendar_routes(app, calendar_service, complex_service=None, session_
             
             # For daily_mix we proxy to SessionAPI to create a custom session with task_refs
             if session_type == "daily_mix" and session_api:
+                force_restart = bool(data.get("force", False))
+                effective_user_id = str(
+                    getattr(calendar_service, "user_id", None)
+                    or data.get("user_id")
+                    or ""
+                ).strip()
+                sm = getattr(session_api, "_session_manager", None)
+                existing_daily_mix = []
+                if sm is not None and effective_user_id:
+                    seen_dm_ids = set()
+                    repo = getattr(sm, "session_repository", None)
+                    if repo is not None and hasattr(repo, "load_all_sessions"):
+                        try:
+                            for loaded in (repo.load_all_sessions(effective_user_id) or []):
+                                if (
+                                    loaded
+                                    and getattr(loaded, "complex_id", None) == "daily_mix"
+                                    and getattr(loaded, "is_active", False)
+                                ):
+                                    sid = str(getattr(loaded, "id", "") or "").strip()
+                                    if sid and sid not in seen_dm_ids:
+                                        seen_dm_ids.add(sid)
+                                        existing_daily_mix.append(loaded)
+                        except Exception:
+                            logger.debug("[calendar.start_session] Failed scanning repo for daily_mix", exc_info=True)
+                    in_mem = getattr(sm, "_active_sessions", {})
+                    if isinstance(in_mem, dict):
+                        for loaded in in_mem.values():
+                            if (
+                                loaded
+                                and getattr(loaded, "complex_id", None) == "daily_mix"
+                                and getattr(loaded, "is_active", False)
+                                and str(getattr(loaded, "user_id", "") or "").strip() == effective_user_id
+                            ):
+                                sid = str(getattr(loaded, "id", "") or "").strip()
+                                if sid and sid not in seen_dm_ids:
+                                    seen_dm_ids.add(sid)
+                                    existing_daily_mix.append(loaded)
+
+                if existing_daily_mix and not force_restart:
+                    existing_dm = sorted(
+                        existing_daily_mix,
+                        key=lambda s: (
+                            int(bool(getattr(s, "paused", False))),
+                            str(getattr(s, "paused_at", None) or getattr(s, "start_time", None) or ""),
+                            str(getattr(s, "id", "") or ""),
+                        ),
+                        reverse=True,
+                    )[0]
+                    if not getattr(existing_dm, "paused", False):
+                        normalizer = getattr(session_api, "mark_interrupted_session_as_paused", None)
+                        if callable(normalizer):
+                            try:
+                                existing_dm = normalizer(
+                                    existing_dm,
+                                    allow_in_memory=True,
+                                    source="reentry_auto_pause",
+                                ) or existing_dm
+                            except TypeError:
+                                try:
+                                    existing_dm = normalizer(existing_dm) or existing_dm
+                                except Exception:
+                                    pass
+                            except Exception:
+                                pass
+                    paused_at_val = getattr(existing_dm, "paused_at", None)
+                    conflict_resp = {
+                        "ok": False,
+                        "success": False,
+                        "error": "paused_session_exists",
+                        "session_id": existing_dm.id,
+                        "paused_at": paused_at_val.isoformat() if hasattr(paused_at_val, "isoformat") else paused_at_val,
+                    }
+                    get_resume_target = getattr(session_api, "get_resume_target", None)
+                    if callable(get_resume_target):
+                        try:
+                            conflict_resp["resume_target"] = get_resume_target(existing_dm)
+                        except Exception:
+                            pass
+                    return conflict_resp, 409
+
+                if existing_daily_mix and force_restart and sm is not None and hasattr(sm, "cancel_session"):
+                    for stale_dm in existing_daily_mix:
+                        try:
+                            sm.cancel_session(stale_dm.id, user_id=effective_user_id)
+                        except Exception:
+                            logger.warning(
+                                "[calendar.start_session] Failed to cancel previous daily_mix session %s",
+                                getattr(stale_dm, "id", None),
+                                exc_info=True,
+                            )
+
                 # Build today's plan to get daily_mix tasks
                 context = _build_calendar_data_context()
                 task_pool = context["task_pool"]

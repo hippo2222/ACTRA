@@ -293,7 +293,7 @@ html, body { height: 100%; }
 
 .st-metric-card:hover,
 .st-metric-card:focus-within {
-  z-index: 100;
+  z-index: 20;
   transform: translateY(-2px);
   border-color: var(--color-primary-light);
 }
@@ -587,7 +587,7 @@ html, body { height: 100%; }
 
 .st-side-card:hover,
 .st-side-card:focus-within {
-  z-index: 100;
+  z-index: 20;
   border-color: var(--color-primary-light);
 }
 
@@ -1314,7 +1314,7 @@ span.tooltip-parent {
 }
 
 .card-with-tooltip:hover,
-.card-with-tooltip:focus-within { z-index: 100; }
+.card-with-tooltip:focus-within { z-index: 20; }
 
 .card-with-tooltip .tooltip-dot {
   position: absolute;

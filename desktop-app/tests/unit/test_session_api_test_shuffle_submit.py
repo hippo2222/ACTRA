@@ -527,3 +527,125 @@ def test_ensure_test_shuffle_entry_persists_session_and_survives_model_dump():
     dumped = session.model_dump(mode="python")
     restored = ComplexSession.model_validate(dumped)
     assert restored.test_shuffle == session.test_shuffle
+
+
+def test_partial_retry_does_not_apply_q0_option_order_to_failed_q1():
+    """Regression: on partial retry of Q1, reusing controller's filtered task_data
+    must NOT cause test_shuffle to apply Q0's answer_order_by_question['0'] to Q1."""
+    full_task_data = {
+        "type": "test",
+        "settings": {"shuffle_questions": True, "shuffle_answers": True},
+        "content": {
+            "questions": [
+                {
+                    "id": "q0",
+                    "question": "Q0?",
+                    "answers": [
+                        {"text": "Q0_A", "is_correct": True},
+                        {"text": "Q0_B", "is_correct": False},
+                        {"text": "Q0_C", "is_correct": False},
+                    ],
+                },
+                {
+                    "id": "q1",
+                    "question": "Q1?",
+                    "answers": [
+                        {"text": "Q1_A_WRONG", "is_correct": False},
+                        {"text": "Q1_B_CORRECT", "is_correct": True},
+                        {"text": "Q1_C_WRONG", "is_correct": False},
+                    ],
+                },
+            ]
+        },
+    }
+
+    # Controller already filtered current_task.task_data down to failed Q1 only
+    filtered_ctrl_task_data = copy.deepcopy(full_task_data)
+    q1_filtered = copy.deepcopy(full_task_data["content"]["questions"][1])
+    q1_filtered["_partial_retry_original_index"] = 1
+    filtered_ctrl_task_data["content"]["questions"] = [q1_filtered]
+
+    controller = MagicMock()
+    controller.current_session_id = "sess_retry"
+    controller.current_task_ref = "m/t/test_retry"
+    controller.task_controller = SimpleNamespace(
+        current_task=SimpleNamespace(
+            full_id="m/t/test_retry",
+            task_data=filtered_ctrl_task_data,
+        ),
+        difficulty_manager=None,
+    )
+
+    retry_slot = SimpleNamespace(
+        task_ref="m/t/test_retry",
+        difficulty=1,
+        is_retry=True,
+        origin_iteration=1,
+        display_mode=None,
+        source_task_ref=None,
+        test_question_index=None,
+        retry_question_indices=[1],
+    )
+    session = SimpleNamespace(
+        id="sess_retry",
+        user_id="u1",
+        complex_id="c1",
+        iteration=1,
+        current_task_index=0,
+        queue=[retry_slot],
+        completed_tasks=[],
+        test_shuffle={
+            "m/t/test_retry@1": {
+                "question_order": [1, 0],
+                # Distinct permutations for Q0 vs Q1 so mixing them is immediately caught
+                "answer_order_by_question": {
+                    "0": [0, 1, 2],
+                    "1": [2, 0, 1],  # Original index 1 (Q1_B_CORRECT) is at shuffled index 2!
+                },
+            }
+        },
+        test_failed_subtests={"m/t/test_retry": [1]},
+        ui_state=None,
+        paused=False,
+        is_active=True,
+    )
+
+    session_manager = MagicMock()
+    session_manager.get_session.return_value = session
+    session_manager.session_repository = None
+    session_manager._get_task_type.return_value = "test"
+    session_manager._get_task_phase.return_value = 1
+
+    storage = MagicMock()
+    storage.load_task.return_value = {
+        "task_data": copy.deepcopy(full_task_data),
+        "answer_key": {},
+        "task_dir": None,
+    }
+
+    api = SessionAPI(
+        session_controller=controller,
+        adaptive_session_manager=session_manager,
+        complex_service=MagicMock(),
+        storage_service=storage,
+        statistics_service=MagicMock(),
+    )
+
+    payload = api.get_current_task("sess_retry", user_id="u1")
+    assert payload is not None
+    qs = payload["task_data"]["content"]["questions"]
+    assert len(qs) == 1
+    assert qs[0]["id"] == "q1"
+    assert qs[0]["_orig_question_index"] == 1
+    # Must use Q1's permutation [2, 0, 1], NOT Q0's [0, 1, 2]!
+    assert [a["text"] for a in qs[0]["answers"]] == ["Q1_C_WRONG", "Q1_A_WRONG", "Q1_B_CORRECT"]
+
+    # Now verify _normalize_test_answers_from_shuffle maps clicked index 2 back to original index 1
+    remapped = api._normalize_test_answers_from_shuffle(
+        session=session,
+        current_task_ref="m/t/test_retry",
+        task_obj=controller.task_controller.current_task,
+        user_input={"answers": {"q1": 2}},
+    )
+    assert remapped["answers"]["q1"] == 1
+

@@ -1759,14 +1759,46 @@ class OpenAnswerEditor extends BaseEditor {
         });
     }
 
+    flushDraftForLifecycle() {
+        if (this.openAnswerOnboardingPreview || this.openAnswerOnboardingDemoActive) {
+            return false;
+        }
+        return super.flushDraftForLifecycle();
+    }
+
     setupBeforeUnloadWarning() {
         const params = new URLSearchParams(window.location.search || '');
         if (params.get('reference_embed') === '1' || params.get('reference_preview') === '1') return;
+        if (typeof this.setupNavigationGuards === 'function') {
+            this.setupNavigationGuards();
+            return;
+        }
+        if (this._openAnswerLifecycleBound) return;
+        this._openAnswerLifecycleBound = true;
+        const flushDraft = () => {
+            if (!this.hasUnsavedChanges || this.openAnswerOnboardingPreview || this.openAnswerOnboardingDemoActive) return;
+            if (this.autoSaveManager && typeof this.autoSaveManager.saveDraft === 'function') {
+                try {
+                    this.autoSaveManager.saveDraft();
+                } catch (err) {
+                    console.warn('[OpenAnswerEditor] Lifecycle draft flush failed:', err);
+                }
+            }
+        };
         window.addEventListener('beforeunload', (event) => {
             if (!this.hasUnsavedChanges) return;
+            flushDraft();
             event.preventDefault();
             event.returnValue = '';
         });
+        window.addEventListener('pagehide', flushDraft);
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') {
+                    flushDraft();
+                }
+            });
+        }
     }
 
     markUnsaved() {

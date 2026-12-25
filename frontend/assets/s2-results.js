@@ -2574,11 +2574,157 @@
 
   function navigateTo(url) {
     if (!url) return;
+    state.skipUnloadPause = true;
     if (typeof root.navigateWithTransition === "function") {
       root.navigateWithTransition(url);
       return;
     }
     root.location.href = url;
+  }
+
+  const S2_PENDING_UNLOAD_PAUSE_PREFIX = "s2_pending_unload_pause_v1:";
+  const S2_PENDING_UNLOAD_PAUSE_MAX_AGE_MS = 15000;
+
+  function buildS2ResumeTarget() {
+    if (!state.sessionId || state.iteration == null) return null;
+    return {
+      screen_type: "iteration_results",
+      iteration_number: state.iteration,
+      url: `/session/${encodeURIComponent(state.sessionId)}/iteration/${encodeURIComponent(String(state.iteration))}`,
+    };
+  }
+
+  function rememberS2PendingUnloadPause(sessionId) {
+    if (!sessionId || !root.sessionStorage) return;
+    try {
+      root.sessionStorage.setItem(
+        `${S2_PENDING_UNLOAD_PAUSE_PREFIX}${String(sessionId).trim()}`,
+        JSON.stringify({
+          timestamp: Date.now(),
+          path: String((root.location && root.location.pathname) || ""),
+        })
+      );
+    } catch (_) {
+      // best-effort
+    }
+  }
+
+  function consumeS2PendingUnloadPause(sessionId) {
+    if (!sessionId || !root.sessionStorage) return false;
+    const key = `${S2_PENDING_UNLOAD_PAUSE_PREFIX}${String(sessionId).trim()}`;
+    let raw = null;
+    try {
+      raw = root.sessionStorage.getItem(key);
+      root.sessionStorage.removeItem(key);
+    } catch (_) {
+      return false;
+    }
+    if (!raw) return false;
+    try {
+      const parsed = JSON.parse(raw);
+      const ts = Number(parsed && parsed.timestamp);
+      const ageMs = Date.now() - ts;
+      if (!Number.isFinite(ts) || ageMs < 0 || ageMs > S2_PENDING_UNLOAD_PAUSE_MAX_AGE_MS) {
+        return false;
+      }
+      const savedPath = String((parsed && parsed.path) || "").trim();
+      const currentPath = String((root.location && root.location.pathname) || "").trim();
+      if (savedPath && currentPath && savedPath !== currentPath) {
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function sendS2UnloadPauseBeacon() {
+    if (
+      !state.sessionId ||
+      state.skipUnloadPause ||
+      state.unloadPauseDispatched ||
+      state.hasNextIteration === false
+    ) {
+      return false;
+    }
+    state.unloadPauseDispatched = true;
+
+    const pauseUrl = `/api/session/${encodeURIComponent(state.sessionId)}/pause`;
+    const payload = {
+      pause_source: "unload_beacon",
+      client_ts: Date.now(),
+    };
+    const resumeTarget = buildS2ResumeTarget();
+    if (resumeTarget) {
+      payload.resume_target = resumeTarget;
+    }
+    if (state.currentUserId) {
+      payload.user_id = state.currentUserId;
+    }
+    const bodyStr = JSON.stringify(payload);
+
+    let sent = false;
+    try {
+      if (root.navigator && typeof root.navigator.sendBeacon === "function") {
+        const blob = typeof Blob !== "undefined"
+          ? new Blob([bodyStr], { type: "application/json" })
+          : bodyStr;
+        sent = root.navigator.sendBeacon(pauseUrl, blob) === true;
+      }
+    } catch (_) {
+      sent = false;
+    }
+
+    if (!sent && typeof root.fetch === "function") {
+      try {
+        root.fetch(pauseUrl, {
+          method: "POST",
+          credentials: "same-origin",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: bodyStr,
+        }).catch(function () {});
+        sent = true;
+      } catch (_) {
+        sent = false;
+      }
+    }
+
+    if (sent) {
+      rememberS2PendingUnloadPause(state.sessionId);
+    }
+    return sent;
+  }
+
+  function bindS2UnloadLifecycle() {
+    if (state.unloadLifecycleBound) return;
+    state.unloadLifecycleBound = true;
+    root.addEventListener("beforeunload", sendS2UnloadPauseBeacon);
+    root.addEventListener("pagehide", sendS2UnloadPauseBeacon);
+    root.addEventListener("pageshow", function () {
+      state.unloadPauseDispatched = false;
+      state.skipUnloadPause = false;
+    });
+  }
+
+  async function restoreS2SameTabReloadPause() {
+    if (!state.sessionId) return;
+    if (!consumeS2PendingUnloadPause(state.sessionId)) return;
+    try {
+      const userId = await resolveCurrentUserId(false);
+      await root.fetch(`/api/session/${encodeURIComponent(state.sessionId)}/resume`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          userId
+            ? { user_id: userId, source: "s2_reload_restore" }
+            : { source: "s2_reload_restore" }
+        ),
+      });
+    } catch (_) {
+      // best-effort
+    }
   }
 
   function showToast(message, variant, duration) {
@@ -3170,8 +3316,13 @@
     const sessionInfo = getSessionAndIterationFromLocation();
     state.sessionId = sessionInfo.sessionId;
     state.iteration = sessionInfo.iteration;
+    state.skipUnloadPause = false;
+    state.unloadPauseDispatched = false;
 
     bindStaticEventHandlers();
+    bindS2UnloadLifecycle();
+    void resolveCurrentUserId(false);
+    void restoreS2SameTabReloadPause();
     loadIterationResults();
   }
 

@@ -323,8 +323,13 @@
                 SequenceUI.restoreInput(draft);
             } else if (taskType === "image_labeling" && typeof ImageLabelUI !== "undefined" && typeof ImageLabelUI.restoreInput === "function") {
                 ImageLabelUI.restoreInput(draft);
-            } else if (taskType === "click" && typeof ClickUI !== "undefined" && typeof ClickUI.restoreInput === "function") {
-                ClickUI.restoreInput(draft);
+            } else if (taskType === "click") {
+                const subtype = getTaskSubtype(SessionState && SessionState.currentTask);
+                if (subtype === "error_detection" && typeof MistakesUI !== "undefined" && typeof MistakesUI.restoreInput === "function") {
+                    MistakesUI.restoreInput(draft);
+                } else if (typeof ClickUI !== "undefined" && typeof ClickUI.restoreInput === "function") {
+                    ClickUI.restoreInput(draft);
+                }
             } else if (taskType === "draw" && typeof DrawUI !== "undefined" && typeof DrawUI.restoreInput === "function") {
                 DrawUI.restoreInput(draft);
             } else if (taskType === "open_answer" && typeof OpenAnswerUI !== "undefined" && typeof OpenAnswerUI.restoreInput === "function") {

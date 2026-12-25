@@ -748,11 +748,14 @@ def pause_session(session_id: str):
     guest_check = _check_guest()
     if guest_check:
         return guest_check
+    raw_body = request.get_json(force=True, silent=True)
+    body = raw_body if isinstance(raw_body, dict) else {}
+    checkpoint_only = bool(body.get("checkpoint_only"))
     try:
         svc = _get_svc()
         # Combo/SW already live server-side (scored per answer) — the body
-        # carries nothing the server would trust.
-        session = svc.pause_session(session_id=session_id)
+        # carries only optional lifecycle flags such as checkpoint_only.
+        session = svc.pause_session(session_id=session_id, checkpoint_only=checkpoint_only)
         return jsonify({"ok": True, "session": session})
     except LookupError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 404

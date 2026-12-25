@@ -928,5 +928,162 @@ describe("SequenceUI render stability", () => {
     expect(placed.className).toContain("min-h-[4.75rem]");
     expect(placed.parentElement.parentElement.className).toBe(gridParent.className);
   });
+
+  it("allows dragging directly onto a level panel ONLY when sequence_within_level_matters is false", () => {
+    const origElementFromPoint = document.elementFromPoint;
+    const origAnimate = window.Element.prototype.animate;
+    window.Element.prototype.animate = function () {
+      return { cancel: () => {}, finish: () => {} };
+    };
+
+    try {
+      // 1) sequence_within_level_matters: false -> drop on level panel places into first empty slot
+      const rootUnordered = renderSequence({
+        task_data: {
+          sequence_within_level_matters: false,
+          content: {
+            sequence_within_level_matters: false,
+            elements: [
+              { id: "e1", text: "Элемент 1" },
+              { id: "e2", text: "Элемент 2" },
+            ],
+            levels: [
+              { level_id: "lvl_a", label: "Уровень A", blocks: ["s1", "s2"] },
+            ],
+          },
+        },
+      });
+
+      const availableItem = rootUnordered.querySelector('[data-sequenceui="available-item"]');
+      const levelPanel = rootUnordered.querySelector(".seq-level-panel");
+      expect(availableItem).toBeTruthy();
+      expect(levelPanel).toBeTruthy();
+
+      document.elementFromPoint = (x, y) => (x === 320 && y === 120 ? levelPanel : null);
+
+      availableItem.dispatchEvent(new window.PointerEvent("pointerdown", { clientX: 50, clientY: 50, button: 0, bubbles: true }));
+      window.dispatchEvent(new window.PointerEvent("pointermove", { clientX: 320, clientY: 120, bubbles: true }));
+      expect(levelPanel.classList.contains("seq-level-drop-hover")).toBe(true);
+      window.dispatchEvent(new window.PointerEvent("pointerup", { clientX: 320, clientY: 120, bubbles: true }));
+
+      expect(levelPanel.classList.contains("seq-level-drop-hover")).toBe(false);
+      expect(SequenceUI.getUserAnswerPayload().levels[0].blocks).toEqual(["e1", null]);
+
+      // Click-to-place onto level panel with 2 empty slots also works when unordered
+      const rootUnorderedClick = renderSequence({
+        task_data: {
+          sequence_within_level_matters: false,
+          content: {
+            sequence_within_level_matters: false,
+            elements: [
+              { id: "e1", text: "Элемент 1" },
+              { id: "e2", text: "Элемент 2" },
+            ],
+            levels: [
+              { level_id: "lvl_a", label: "Уровень A", blocks: ["s1", "s2"] },
+            ],
+          },
+        },
+      });
+      rootUnorderedClick.querySelector('[data-sequenceui="available-item"]').click();
+      rootUnorderedClick.querySelector(".seq-level-panel").click();
+      expect(SequenceUI.getUserAnswerPayload().levels[0].blocks).toEqual(["e1", null]);
+
+      // 2) sequence_within_level_matters: true -> drop on level panel (not on a specific slot) is rejected
+      const rootOrdered = renderSequence({
+        task_data: {
+          sequence_within_level_matters: true,
+          content: {
+            sequence_within_level_matters: true,
+            elements: [
+              { id: "e1", text: "Элемент 1" },
+              { id: "e2", text: "Элемент 2" },
+            ],
+            levels: [
+              { level_id: "lvl_a", label: "Уровень A", blocks: ["s1", "s2"] },
+            ],
+          },
+        },
+      });
+
+      const orderedItem = rootOrdered.querySelector('[data-sequenceui="available-item"]');
+      const orderedPanel = rootOrdered.querySelector(".seq-level-panel");
+      document.elementFromPoint = (x, y) => (x === 320 && y === 120 ? orderedPanel : null);
+
+      orderedItem.dispatchEvent(new window.PointerEvent("pointerdown", { clientX: 50, clientY: 50, button: 0, bubbles: true }));
+      window.dispatchEvent(new window.PointerEvent("pointermove", { clientX: 320, clientY: 120, bubbles: true }));
+      expect(orderedPanel.classList.contains("seq-level-drop-hover")).toBe(false);
+      window.dispatchEvent(new window.PointerEvent("pointerup", { clientX: 320, clientY: 120, bubbles: true }));
+
+      expect(SequenceUI.getUserAnswerPayload().levels[0].blocks).toEqual([]);
+    } finally {
+      document.elementFromPoint = origElementFromPoint;
+      window.Element.prototype.animate = origAnimate;
+    }
+  });
+
+  it("auto-appends a slot when dragging onto a full L2 level panel (unordered) and ignores same-level drop", () => {
+    const origElementFromPoint = document.elementFromPoint;
+    const origAnimate = window.Element.prototype.animate;
+    window.Element.prototype.animate = function () {
+      return { cancel: () => {}, finish: () => {} };
+    };
+
+    try {
+      const root = renderSequence({
+        difficulty: 2,
+        task_data: {
+          sequence_within_level_matters: false,
+          content: {
+            sequence_within_level_matters: false,
+            requires_level_names: true,
+            elements: [
+              { id: "e1", text: "Элемент 1" },
+              { id: "e2", text: "Элемент 2" },
+            ],
+            levels: [
+              { level_id: "lvl_1", label: "Группа 1", blocks: ["e1", "e2"] },
+            ],
+          },
+        },
+      });
+
+      // Create a user level in L2, then fill its initial single slot
+      const createLevelBtn = root.querySelector('button[aria-label="Создать уровень"]');
+      expect(createLevelBtn).toBeTruthy();
+      createLevelBtn.click();
+
+      root.querySelector('[data-sequenceui="available-item"]').click();
+      root.querySelector('[data-sequenceui-slot="true"]').click();
+      expect(root.querySelectorAll('[data-sequenceui-slot="true"]')).toHaveLength(0);
+
+      // Now drag second available item onto the full level panel -> should auto-append a slot
+      const secondItem = root.querySelector('[data-sequenceui="available-item"]');
+      const levelPanel = root.querySelector(".seq-level-panel");
+      document.elementFromPoint = (x, y) => (x === 320 && y === 120 ? levelPanel : null);
+
+      secondItem.dispatchEvent(new window.PointerEvent("pointerdown", { clientX: 50, clientY: 50, button: 0, bubbles: true }));
+      window.dispatchEvent(new window.PointerEvent("pointermove", { clientX: 320, clientY: 120, bubbles: true }));
+      expect(levelPanel.classList.contains("seq-level-drop-hover")).toBe(true);
+      window.dispatchEvent(new window.PointerEvent("pointerup", { clientX: 320, clientY: 120, bubbles: true }));
+
+      expect(SequenceUI.getUserAnswerPayload().levels[0].blocks).toEqual(["e1", "e2"]);
+
+      // Dragging an already-placed item onto its OWN level panel must be a no-op (must NOT append an empty slot)
+      const placedItem = root.querySelector('[data-sequenceui-placed-item="true"]');
+      const updatedPanel = root.querySelector(".seq-level-panel");
+      document.elementFromPoint = (x, y) => (x === 320 && y === 120 ? updatedPanel : null);
+
+      placedItem.dispatchEvent(new window.PointerEvent("pointerdown", { clientX: 50, clientY: 50, button: 0, bubbles: true }));
+      window.dispatchEvent(new window.PointerEvent("pointermove", { clientX: 320, clientY: 120, bubbles: true }));
+      expect(updatedPanel.classList.contains("seq-level-drop-hover")).toBe(false);
+      window.dispatchEvent(new window.PointerEvent("pointerup", { clientX: 320, clientY: 120, bubbles: true }));
+
+      expect(SequenceUI.getUserAnswerPayload().levels[0].blocks).toEqual(["e1", "e2"]);
+    } finally {
+      document.elementFromPoint = origElementFromPoint;
+      window.Element.prototype.animate = origAnimate;
+    }
+  });
 });
 

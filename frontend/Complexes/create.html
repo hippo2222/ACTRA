@@ -11116,6 +11116,7 @@
 
         updateLastSaveTimestamp(state.currentVersion || null);
         state.autosave.lastSignature = '';
+        clearLocalComplexDraft(data.item?.id || state.editingId || 'new');
         updateComplexSaveStatus({
           message: `${wt('create.saved_prefix', 'Сохранено')}: ${formatVersion(state.currentVersion || null)}`,
           tone: 'success',
@@ -12962,9 +12963,93 @@
       return params.get('reference_embed') === '1' || params.get('reference_preview') === '1';
     };
 
+    function clearLocalComplexDraft(complexId) {
+      try {
+        const cleanId = asCleanString(complexId);
+        if (cleanId) {
+          localStorage.removeItem(`complex_draft_${cleanId}`);
+        }
+        localStorage.removeItem('complex_draft_new');
+      } catch (err) {
+        console.warn('[ComplexEditor] Failed to clear local draft:', err);
+      }
+    }
+
+    function sendComplexAutosaveBeacon(complexId, payload) {
+      const url = `/api/complexes/${encodeURIComponent(complexId)}/autosave`;
+      const body = JSON.stringify(payload);
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          const blob = new Blob([body], { type: 'application/json' });
+          if (navigator.sendBeacon(url, blob)) {
+            return true;
+          }
+        }
+      } catch (_) {}
+      try {
+        fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          keepalive: true,
+          credentials: 'same-origin',
+        }).catch(() => {});
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function flushComplexDraftSync(reason = 'pagehide') {
+      if (isReferencePreviewMode()) return false;
+      if (!hasUnsavedChanges()) return false;
+
+      let payload = null;
+      try {
+        payload = buildPayload();
+      } catch (err) {
+        console.warn('[ComplexEditor] Failed to build draft payload on', reason, err);
+        return false;
+      }
+      if (!payload) return false;
+
+      const complexId = asCleanString(state.editingId) || 'new';
+      const draftKey = `complex_draft_${complexId}`;
+      const ownerUserId = asCleanString(state.publication?.currentUserId);
+      const draftRecord = {
+        id: complexId,
+        timestamp: Date.now(),
+        data: payload,
+      };
+      if (ownerUserId) {
+        draftRecord.ownerUserId = ownerUserId;
+      }
+
+      try {
+        localStorage.setItem(draftKey, JSON.stringify(draftRecord));
+      } catch (err) {
+        console.warn('[ComplexEditor] Synchronous localStorage draft flush failed:', err);
+      }
+
+      const editingId = asCleanString(state.editingId);
+      if (editingId && !state.autosave.inFlight) {
+        const validation = validateAutosavePayload(payload);
+        if (validation.ok) {
+          const signature = getAutosavePayloadSignature(payload);
+          if (signature && signature !== state.autosave.lastSignature) {
+            if (sendComplexAutosaveBeacon(editingId, payload)) {
+              state.autosave.lastSignature = signature;
+            }
+          }
+        }
+      }
+      return true;
+    }
+
     const beforeUnloadHandler = (e) => {
       if (isReferencePreviewMode()) return;
       if (hasUnsavedChanges()) {
+        flushComplexDraftSync('beforeunload');
         e.preventDefault();
         e.returnValue = ''; // Modern browsers ignore custom messages, but this triggers the warning
       }
@@ -12973,7 +13058,18 @@
     if (!isReferencePreviewMode()) {
       window.addEventListener('beforeunload', beforeUnloadHandler);
     }
-    window.addEventListener('pagehide', stopComplexAutosaveLoop);
+    window.addEventListener('pagehide', () => {
+      flushComplexDraftSync('pagehide');
+      stopComplexAutosaveLoop();
+    });
+    window.addEventListener('pageshow', () => {
+      startComplexAutosaveLoop();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        flushComplexDraftSync('visibilitychange');
+      }
+    });
 
     // Capture initial state after page loads
     window.addEventListener('DOMContentLoaded', () => {

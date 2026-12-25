@@ -31,6 +31,8 @@ class BaseEditor {
         };
         this._navigationGuardsSetup = false;
         this._beforeUnloadHandler = null;
+        this._pageHideHandler = null;
+        this._visibilityChangeHandler = null;
         this._historyGuardHandler = null;
         this._historyGuardToken = '';
         this._historyGuardPromptOpen = false;
@@ -3860,20 +3862,6 @@ class BaseEditor {
         window.location.href = targetUrl;
     }
 
-    /**
-     * Setup beforeunload warning for unsaved changes
-     */
-    setupBeforeUnloadWarning() {
-        if (isReferencePreviewMode()) return;
-        window.addEventListener('beforeunload', (e) => {
-            if (this.hasUnsavedChanges) {
-                e.preventDefault();
-                e.returnValue = '';
-                return '';
-            }
-        });
-    }
-
     // ===== UNDO/REDO SYSTEM =====
 
     /**
@@ -4096,6 +4084,24 @@ class BaseEditor {
         window.location.href = targetUrl;
     }
 
+    flushDraftForLifecycle() {
+        if (isReferencePreviewMode()) return false;
+        if (this._historyGuardDisabled || !this.hasUnsavedChanges) return false;
+        if (!this.autoSaveManager || typeof this.autoSaveManager.saveDraft !== 'function') {
+            return false;
+        }
+        if (!this.task || typeof this.captureState !== 'function') {
+            return false;
+        }
+        try {
+            this.autoSaveManager.saveDraft();
+            return true;
+        } catch (err) {
+            console.warn('[BaseEditor] Lifecycle draft flush failed:', err);
+            return false;
+        }
+    }
+
     setupBeforeUnloadWarning() {
         this.setupNavigationGuards();
     }
@@ -4115,9 +4121,20 @@ class BaseEditor {
 
         this._beforeUnloadHandler = (event) => {
             if (!this.hasUnsavedChanges || this._historyGuardDisabled) return;
+            this.flushDraftForLifecycle();
             event.preventDefault();
             event.returnValue = '';
             return '';
+        };
+
+        this._pageHideHandler = () => {
+            this.flushDraftForLifecycle();
+        };
+
+        this._visibilityChangeHandler = () => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+                this.flushDraftForLifecycle();
+            }
         };
 
         this._historyGuardHandler = (event) => {
@@ -4158,6 +4175,10 @@ class BaseEditor {
         };
 
         window.addEventListener('beforeunload', this._beforeUnloadHandler);
+        window.addEventListener('pagehide', this._pageHideHandler);
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', this._visibilityChangeHandler);
+        }
         window.addEventListener('popstate', this._historyGuardHandler);
         this._installHistoryGuardEntry();
     }
@@ -4209,6 +4230,12 @@ class BaseEditor {
         if (typeof window !== 'undefined') {
             if (this._beforeUnloadHandler) {
                 window.removeEventListener('beforeunload', this._beforeUnloadHandler);
+            }
+            if (this._pageHideHandler) {
+                window.removeEventListener('pagehide', this._pageHideHandler);
+            }
+            if (typeof document !== 'undefined' && this._visibilityChangeHandler) {
+                document.removeEventListener('visibilitychange', this._visibilityChangeHandler);
             }
             if (this._historyGuardHandler) {
                 window.removeEventListener('popstate', this._historyGuardHandler);

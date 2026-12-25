@@ -1280,6 +1280,13 @@ def save_task_ui_state(session_id: str) -> Any:
     view_state = payload.get("view_state") if isinstance(payload, dict) else None
     task_ref = payload.get("task_ref") if isinstance(payload, dict) else None
     task_index = payload.get("task_index") if isinstance(payload, dict) else None
+    raw_client_ts = payload.get("client_ts") if isinstance(payload, dict) else None
+    raw_auto_resume = payload.get("auto_resume") if isinstance(payload, dict) else None
+
+    client_ts = None
+    if isinstance(raw_client_ts, (int, float)) and not isinstance(raw_client_ts, bool):
+        client_ts = float(raw_client_ts)
+    auto_resume = raw_auto_resume if isinstance(raw_auto_resume, bool) else None
 
     if not isinstance(user_input, dict):
         user_input = None
@@ -1293,14 +1300,21 @@ def save_task_ui_state(session_id: str) -> Any:
         task_index = None
 
     try:
+        save_kwargs: Dict[str, Any] = {
+            "task_ref": task_ref,
+            "task_index": task_index,
+            "user_input": user_input,
+            "evaluation_result": evaluation_result,
+            "view_state": view_state,
+            "user_id": current_user_id,
+        }
+        if client_ts is not None:
+            save_kwargs["client_ts"] = client_ts
+        if auto_resume is not None:
+            save_kwargs["auto_resume"] = auto_resume
         result = session_api.save_task_ui_state(
             session_id,
-            task_ref=task_ref,
-            task_index=task_index,
-            user_input=user_input,
-            evaluation_result=evaluation_result,
-            view_state=view_state,
-            user_id=current_user_id,
+            **save_kwargs,
         )
     except Exception as exc:
         degraded_response = _maybe_hosted_shadow_write_error_response(exc)

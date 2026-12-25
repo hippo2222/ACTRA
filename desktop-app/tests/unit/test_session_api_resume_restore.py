@@ -1724,6 +1724,87 @@ def test_save_task_ui_state_auto_resumes_paused_session():
     )
 
 
+def test_save_task_ui_state_does_not_unpause_when_auto_resume_false_or_stale_ts():
+    from datetime import datetime, timedelta
+
+    t_paused = datetime(2026, 12, 20, 12, 0, 10)
+    stale_ms = (datetime(2026, 12, 20, 12, 0, 9) - datetime(1970, 1, 1)).total_seconds() * 1000.0
+    session = _build_session(
+        current_task_index=1,
+        queue=[SimpleNamespace(task_ref="m/t/task_1", task_id="task_1")],
+        ui_state={"screen_type": "task", "task_ref": "m/t/task_1", "task_index": 0, "last_updated": t_paused.isoformat()},
+    )
+    session.paused = True
+    session.paused_at = t_paused
+    api, _, session_manager, _ = _build_api(session)
+    api._persist_task_ui_state = MagicMock(return_value=True)
+    api._resolve_active_queue_slot_from_progress = MagicMock(
+        return_value=(session.queue[0], 0)
+    )
+
+    res_stale = api.save_task_ui_state(
+        session.id,
+        task_ref="m/t/task_1",
+        task_index=0,
+        user_input={"answer": "old"},
+        user_id="u1",
+        client_ts=stale_ms,
+    )
+    assert res_stale.get("ok") is True
+    assert res_stale.get("paused") is True
+    assert res_stale.get("ignored_stale") is True
+    session_manager.resume_session.assert_not_called()
+    api._persist_task_ui_state.assert_not_called()
+
+    fresh_ms = (t_paused + timedelta(seconds=2) - datetime(1970, 1, 1)).total_seconds() * 1000.0
+    res_bg = api.save_task_ui_state(
+        session.id,
+        task_ref="m/t/task_1",
+        task_index=0,
+        user_input={"answer": "newer"},
+        user_id="u1",
+        client_ts=fresh_ms,
+        auto_resume=False,
+    )
+    assert res_bg.get("ok") is True
+    assert res_bg.get("saved") is True
+    assert res_bg.get("paused") is True
+    session_manager.resume_session.assert_not_called()
+    api._persist_task_ui_state.assert_called_once()
+
+
+def test_pause_session_ignores_stale_history_review_slot():
+    queue = [
+        SimpleNamespace(task_ref="m/t/task_0", task_id="task_0"),
+        SimpleNamespace(task_ref="m/t/task_1", task_id="task_1"),
+        SimpleNamespace(task_ref="m/t/task_2", task_id="task_2"),
+    ]
+    existing_ui = {
+        "screen_type": "task",
+        "task_ref": "m/t/task_2",
+        "task_index": 2,
+        "user_input": {"answer": "active frontier draft"},
+    }
+    session = _build_session(current_task_index=3, queue=queue, ui_state=dict(existing_ui))
+    session.paused = False
+    api, _, session_manager, _ = _build_api(session)
+    api._persist_task_ui_state = MagicMock(return_value=True)
+
+    api.pause_session(
+        session.id,
+        user_id="u1",
+        task_ref="m/t/task_0",
+        task_index=0,
+        user_input={"answer": "old green history answer"},
+        evaluation_result={"success": True},
+        pause_source="unload_beacon",
+    )
+
+    api._persist_task_ui_state.assert_not_called()
+    assert session.ui_state == existing_ui
+    session_manager.pause_session.assert_called_once_with(session.id)
+
+
 def test_build_queue_verdicts_preserves_per_slot_retries_and_filters_iteration():
     from api.session_api import SessionAPI
 

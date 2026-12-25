@@ -1955,12 +1955,25 @@ class MicrocardsServiceV2:
                           "near_miss")
 
     @_serialized
-    def pause_session(self, session_id: str) -> Dict[str, Any]:
-        """Pause a session. Combo/SW already live server-side (scored per
-        answer), so the client reports nothing here."""
+    def pause_session(self, session_id: str, *, checkpoint_only: bool = False) -> Dict[str, Any]:
+        """Pause a session, or persist a run checkpoint without pausing when
+        checkpoint_only=True (used on visibilitychange hidden). Combo/SW
+        already live server-side (scored per answer), so the client reports
+        nothing here."""
         session = self._get_session(session_id)
         if not session:
             raise LookupError("session_not_found")
+        if session.get("completed"):
+            return session
+        if checkpoint_only:
+            if session.get("mode") != "run":
+                return session
+            session["checkpoint"] = copy.deepcopy(
+                {k: session.get(k) for k in self._CHECKPOINT_FIELDS}
+            )
+            session["checkpoint_at"] = _utc_now_iso()
+            self._save_session(session, set_active=True)
+            return session
         session["paused"] = True
         session["paused_at"] = _utc_now_iso()
         if session.get("mode") == "run":
@@ -1969,6 +1982,7 @@ class MicrocardsServiceV2:
             session["checkpoint"] = copy.deepcopy(
                 {k: session.get(k) for k in self._CHECKPOINT_FIELDS}
             )
+            session["checkpoint_at"] = _utc_now_iso()
         self._save_session(session, set_active=True)
         return session
 
