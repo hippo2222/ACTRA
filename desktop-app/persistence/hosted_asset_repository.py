@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from persistence.postgres import postgres_connection
 
@@ -37,7 +37,12 @@ class HostedAssetRepository:
                 )
                 cur.execute(
                     """
-                    CREATE UNIQUE INDEX IF NOT EXISTS idx_actra_hosted_assets_storage_locator
+                    DROP INDEX IF EXISTS idx_actra_hosted_assets_storage_locator
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_actra_hosted_assets_storage_locator_lookup
                     ON actra_hosted_assets (storage_root, storage_rel_path)
                     """
                 )
@@ -45,6 +50,12 @@ class HostedAssetRepository:
                     """
                     CREATE INDEX IF NOT EXISTS idx_actra_hosted_assets_owner_sha_visibility
                     ON actra_hosted_assets (owner_user_id, content_sha256, visibility_scope)
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_actra_hosted_assets_owner_kind
+                    ON actra_hosted_assets (owner_user_id, asset_kind)
                     """
                 )
 
@@ -243,6 +254,182 @@ class HostedAssetRepository:
         if created is None:
             raise RuntimeError("asset_create_failed")
         return created
+
+    def count_assets_by_storage_locator(
+        self,
+        *,
+        storage_root: str,
+        storage_rel_path: str,
+    ) -> int:
+        clean_root = str(storage_root or "").strip()
+        clean_rel_path = str(storage_rel_path or "").strip()
+        if not clean_root or not clean_rel_path:
+            return 0
+        with postgres_connection(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM actra_hosted_assets
+                    WHERE storage_root = %s AND storage_rel_path = %s
+                    """,
+                    (clean_root, clean_rel_path),
+                )
+                row = cur.fetchone()
+        return int(row[0] if row else 0)
+
+    def delete_asset(self, asset_id: str) -> Optional[Dict[str, Any]]:
+        clean_asset_id = str(asset_id or "").strip()
+        if not clean_asset_id:
+            return None
+        with postgres_connection(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    DELETE FROM actra_hosted_assets
+                    WHERE asset_id = %s
+                    RETURNING
+                        asset_id,
+                        owner_user_id,
+                        visibility_scope,
+                        asset_kind,
+                        storage_backend,
+                        storage_root,
+                        storage_rel_path,
+                        mime_type,
+                        original_filename,
+                        content_sha256,
+                        size_bytes,
+                        created_at,
+                        updated_at,
+                        metadata
+                    """,
+                    (clean_asset_id,),
+                )
+                row = cur.fetchone()
+        return self._row_to_dict(row)
+
+    def list_assets(
+        self,
+        *,
+        owner_user_id: Optional[str] = None,
+        asset_kinds: Optional[Iterable[str]] = None,
+        created_before: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        clauses: List[str] = []
+        params: List[Any] = []
+
+        if owner_user_id is not None:
+            clean_owner = str(owner_user_id).strip()
+            if clean_owner:
+                clauses.append("owner_user_id = %s")
+                params.append(clean_owner)
+
+        if asset_kinds is not None:
+            kinds = [str(k or "").strip() for k in asset_kinds if str(k or "").strip()]
+            if not kinds:
+                return []
+            clauses.append("asset_kind = ANY(%s)")
+            params.append(kinds)
+
+        if created_before:
+            clean_before = str(created_before).strip()
+            if clean_before:
+                clauses.append("created_at < %s")
+                params.append(clean_before)
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with postgres_connection(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT
+                        asset_id,
+                        owner_user_id,
+                        visibility_scope,
+                        asset_kind,
+                        storage_backend,
+                        storage_root,
+                        storage_rel_path,
+                        mime_type,
+                        original_filename,
+                        content_sha256,
+                        size_bytes,
+                        created_at,
+                        updated_at,
+                        metadata
+                    FROM actra_hosted_assets
+                    {where_sql}
+                    ORDER BY created_at ASC
+                    """,
+                    tuple(params),
+                )
+                rows = cur.fetchall() or []
+        return [item for item in (self._row_to_dict(r) for r in rows) if item is not None]
+
+    def get_owner_storage_usage_bytes(
+        self,
+        owner_user_id: str,
+        *,
+        asset_kinds: Optional[Iterable[str]] = None,
+    ) -> int:
+        clean_owner = str(owner_user_id or "").strip()
+        if not clean_owner:
+            return 0
+        clauses = ["owner_user_id = %s"]
+        params: List[Any] = [clean_owner]
+        if asset_kinds is not None:
+            kinds = [str(k or "").strip() for k in asset_kinds if str(k or "").strip()]
+            if not kinds:
+                return 0
+            clauses.append("asset_kind = ANY(%s)")
+            params.append(kinds)
+        where_sql = " AND ".join(clauses)
+        with postgres_connection(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT COALESCE(SUM(max_size), 0)
+                    FROM (
+                        SELECT MAX(COALESCE(size_bytes, 0)) AS max_size
+                        FROM actra_hosted_assets
+                        WHERE {where_sql}
+                        GROUP BY COALESCE(NULLIF(content_sha256, ''), asset_id)
+                    ) AS dedup_usage
+                    """,
+                    tuple(params),
+                )
+                row = cur.fetchone()
+        return int(row[0] if row else 0)
+
+    def owner_has_content_sha256(
+        self,
+        owner_user_id: str,
+        content_sha256: str,
+        *,
+        visibility_scope: Optional[str] = None,
+    ) -> bool:
+        clean_owner = str(owner_user_id or "").strip()
+        clean_sha = str(content_sha256 or "").strip().lower()
+        if not clean_owner or not clean_sha:
+            return False
+        clauses = ["owner_user_id = %s", "content_sha256 = %s"]
+        params: List[Any] = [clean_owner, clean_sha]
+        if visibility_scope:
+            clauses.append("visibility_scope = %s")
+            params.append(str(visibility_scope).strip())
+        with postgres_connection(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT 1
+                    FROM actra_hosted_assets
+                    WHERE {' AND '.join(clauses)}
+                    LIMIT 1
+                    """,
+                    tuple(params),
+                )
+                return cur.fetchone() is not None
 
     @staticmethod
     def _row_to_dict(row: Any) -> Optional[Dict[str, Any]]:

@@ -149,3 +149,30 @@ def test_import_preview_and_commit_modes(app_and_ctx):
     )
     assert guest_resp.status_code == 403
     assert guest_resp.get_json()["message_key"] == "the.import_err_guest"
+
+
+def test_import_html_with_meta_and_link_void_tags_in_head(app_and_ctx):
+    """HTML documents with <meta> and <link> inside <head> must not swallow <body>."""
+    app, _ctx = app_and_ctx
+    client = app.test_client()
+    html_bytes = (
+        '<!DOCTYPE html><html lang="ru"><head>'
+        '<meta charset="utf-8"><link rel="stylesheet" href="a.css"><title>Doc</title>'
+        '</head><body><h1>Sorting Algorithms</h1>'
+        '<p>Merge sort runs in <strong>O(n log n)</strong>.</p>'
+        '<table><tr><th>Name</th><th>Time</th></tr><tr><td>Merge</td><td>O(n log n)</td></tr></table>'
+        '</body></html>'
+    ).encode("utf-8")
+
+    resp = client.post(
+        "/api/theories/import/preview",
+        data={"file": (io.BytesIO(html_bytes), "sorting.html"), "extract_title": "1"},
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 200
+    preview = resp.get_json()
+    assert preview["ok"] is True
+    assert preview["suggested_title"] == "Sorting Algorithms"
+    assert preview["stats"]["words"] >= 5
+    assert preview["stats"]["tables"] == 1
+

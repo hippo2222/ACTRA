@@ -152,3 +152,46 @@ def test_remove_theory_linked_entry_deletes_only_reader_binding(services):
     assert catalog_service.list_theory_library_entries(requested_by_user_id="reader")["count"] == 0
     with pytest.raises(ValueError, match="theory_library_entry_not_found"):
         catalog_service.get_theory_library_entry(entry_id, requested_by_user_id="reader")
+
+
+def test_source_deleted_theory_revokes_publication_linked_entries_and_catalog_asset_refs(services):
+    theory_service, catalog_service = services
+    theory = theory_service.create_theory(
+        {
+            "title": "Theory with asset",
+            "delta": {"ops": [{"insert": {"image": "/api/assets/asset_cat_1/content"}}, {"insert": "\n"}]},
+            "images": ["/api/assets/asset_cat_1/content"],
+            "created_by_user_id": "author",
+            "updated_by_user_id": "author",
+            "created_via": "manual_editor",
+            "content_scope": "shared_local",
+        }
+    )
+    publish_result = catalog_service.publish_theory(
+        theory["id"],
+        requested_by_user_id="author",
+        catalog_visibility="public",
+    )
+    add_result = catalog_service.add_item_to_library(
+        publish_result["item"]["item_id"],
+        requested_by_user_id="reader",
+    )
+    entry_id = add_result["library_entry"]["library_entry_id"]
+
+    assert "asset_cat_1" in catalog_service.collect_active_catalog_asset_ids()
+
+    delete_report = catalog_service.handle_workspace_source_deleted(
+        "theory",
+        owner_user_id="author",
+        source_workspace_id=theory["id"],
+        source_workspace_ref=theory["id"],
+        source_workspace_kind="theory",
+        reason="author_deleted_workspace_theory",
+    )
+    assert delete_report["affected_count"] == 1
+    assert delete_report["affected_library_entry_count"] == 1
+    assert "asset_cat_1" not in catalog_service.collect_active_catalog_asset_ids()
+
+    detail = catalog_service.get_theory_library_entry(entry_id, requested_by_user_id="reader")
+    assert detail["library_entry"]["access_state"] == "deleted_source"
+    assert detail["snapshot"] is None

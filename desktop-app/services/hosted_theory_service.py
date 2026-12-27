@@ -4,7 +4,7 @@ import logging
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
@@ -13,6 +13,7 @@ from persistence.hosted_theory_content_repository import HostedTheoryContentRepo
 from persistence.hosted_theory_metadata_repository import HostedTheoryMetadataRepository
 from persistence.postgres import PostgresUnavailableError
 from persistence.runtime import PersistenceRuntimeSettings
+from services.hosted_asset_service import HostedAssetService
 from services.hosted_shadow_fallback import HostedShadowFallbackMixin
 from services.theory_service import (
     TheoryConflictError,
@@ -27,9 +28,16 @@ from services.workspace_lineage import clear_source_lineage_fields
 class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
     """Hosted theory service with Postgres metadata/content source of truth."""
 
-    def __init__(self, data_dir: str, persistence_settings: PersistenceRuntimeSettings):
+    def __init__(
+        self,
+        data_dir: str,
+        persistence_settings: PersistenceRuntimeSettings,
+        *,
+        asset_service: Any = None,
+    ):
         super().__init__(data_dir=data_dir)
         self.persistence_settings = persistence_settings
+        self.asset_service = asset_service
         self.repository = HostedTheoryMetadataRepository(self.persistence_settings.postgres_dsn)
         self.content_repository = HostedTheoryContentRepository(self.persistence_settings.postgres_dsn)
         self._storage_ready = False
@@ -408,15 +416,48 @@ class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
         )
 
         theory_id = self._reserve_hosted_theory_id(title=clone_title)
-        theory_dir = self.theories_dir / theory_id
-        images_dir = theory_dir / "images"
-        images_dir.mkdir(parents=True, exist_ok=True)
+        normalized_owner_user_id = _normalize_optional_text(created_by_user_id)
 
         image_refs = self._collect_delta_image_refs(source_delta)
         for ref in self._sanitize_images_list(source_meta.get("images")):
             if ref not in image_refs:
                 image_refs.append(ref)
-        image_remap = self._clone_image_refs(image_refs, images_dir)
+
+        local_refs = [ref for ref in image_refs if not ref.startswith("/api/assets/")]
+        hosted_refs = [ref for ref in image_refs if ref.startswith("/api/assets/")]
+
+        image_remap: Dict[str, str] = {}
+        if local_refs:
+            theory_dir = self.theories_dir / theory_id
+            images_dir = theory_dir / "images"
+            images_dir.mkdir(parents=True, exist_ok=True)
+            image_remap.update(self._clone_image_refs(local_refs, images_dir))
+
+        if hosted_refs and self.asset_service is not None and hasattr(self.asset_service, "clone_asset_reference"):
+            clone_owner = normalized_owner_user_id or _normalize_optional_text(source_meta.get("created_by_user_id"))
+            for ref in hosted_refs:
+                src_asset_id = HostedAssetService.extract_asset_id_from_ref(ref)
+                if not src_asset_id:
+                    continue
+                try:
+                    cloned_asset = self.asset_service.clone_asset_reference(
+                        src_asset_id,
+                        new_owner_user_id=clone_owner,
+                        visibility_scope="private_workspace",
+                        asset_kind="theory_image",
+                        metadata={"theory_id": theory_id, "source": "clone_theory"},
+                    )
+                    cloned_url = str((cloned_asset or {}).get("asset_url") or "").strip()
+                    if cloned_url:
+                        image_remap[ref] = cloned_url
+                except Exception as exc:
+                    self.logger.warning(
+                        "[HOSTED] Failed to clone asset reference %s for theory %s: %s",
+                        src_asset_id,
+                        theory_id,
+                        exc,
+                    )
+
         cloned_delta = self._remap_delta_images(source_delta, image_remap)
 
         cloned_images: List[str] = []
@@ -442,7 +483,6 @@ class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
             "delta_path": "body.delta.json",
             "images": cloned_images,
         }
-        normalized_owner_user_id = _normalize_optional_text(created_by_user_id)
         if normalized_owner_user_id is not None:
             cloned_meta["created_by_user_id"] = normalized_owner_user_id
             cloned_meta["updated_by_user_id"] = normalized_owner_user_id
@@ -462,6 +502,86 @@ class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
         )
         return self.get_theory(theory_id, include_delta=True)
 
+    def _extract_asset_ids_from_theory_state(
+        self,
+        meta: Optional[Dict[str, Any]],
+        content: Optional[Dict[str, Any]],
+    ) -> Set[str]:
+        refs: List[str] = []
+        if isinstance(meta, dict):
+            refs.extend(self._sanitize_images_list(meta.get("images")))
+        if isinstance(content, dict):
+            refs.extend(self._sanitize_images_list(content.get("images")))
+            delta = content.get("delta")
+            if isinstance(delta, dict):
+                refs.extend(self._collect_delta_image_refs(self._sanitize_delta(delta)))
+        found: Set[str] = set()
+        for ref in refs:
+            aid = HostedAssetService.extract_asset_id_from_ref(ref)
+            if aid:
+                found.add(aid)
+        return found
+
+    def collect_theory_asset_ids(self, theory_id: str) -> Set[str]:
+        """Collect all asset_ids referenced by one theory across current state and history."""
+        self.ensure_persistence_ready()
+        meta, content = self._ensure_repository_theory_state(theory_id)
+        found = self._extract_asset_ids_from_theory_state(meta, content)
+        for snap in self.content_repository.list_history(theory_id):
+            if not isinstance(snap, dict):
+                continue
+            found.update(
+                self._extract_asset_ids_from_theory_state(
+                    snap.get("meta") if isinstance(snap.get("meta"), dict) else None,
+                    {"delta": snap.get("delta")} if isinstance(snap.get("delta"), dict) else None,
+                )
+            )
+        return found
+
+    def collect_all_referenced_asset_ids(self) -> Set[str]:
+        """Collect all asset_ids still referenced by any live hosted theory or retained history snapshot."""
+        self.ensure_persistence_ready()
+        referenced: Set[str] = set()
+
+        list_contents = getattr(self.content_repository, "list_all_theory_contents", None)
+        if callable(list_contents):
+            for content in list_contents():
+                referenced.update(self._extract_asset_ids_from_theory_state(None, content))
+        else:
+            for meta in self.repository.list_theories():
+                tid = str((meta or {}).get("id") or "").strip()
+                if not tid:
+                    continue
+                content = self.content_repository.get_theory_content(tid)
+                referenced.update(self._extract_asset_ids_from_theory_state(meta, content))
+
+        list_history_all = getattr(self.content_repository, "list_all_history_snapshots", None)
+        if callable(list_history_all):
+            for snap in list_history_all():
+                if not isinstance(snap, dict):
+                    continue
+                referenced.update(
+                    self._extract_asset_ids_from_theory_state(
+                        snap.get("meta") if isinstance(snap.get("meta"), dict) else None,
+                        {"delta": snap.get("delta")} if isinstance(snap.get("delta"), dict) else None,
+                    )
+                )
+        else:
+            for meta in self.repository.list_theories():
+                tid = str((meta or {}).get("id") or "").strip()
+                if not tid:
+                    continue
+                for snap in self.content_repository.list_history(tid):
+                    if not isinstance(snap, dict):
+                        continue
+                    referenced.update(
+                        self._extract_asset_ids_from_theory_state(
+                            snap.get("meta") if isinstance(snap.get("meta"), dict) else None,
+                            {"delta": snap.get("delta")} if isinstance(snap.get("delta"), dict) else None,
+                        )
+                    )
+        return referenced
+
     def delete_theory(self, theory_id: str) -> Dict[str, Any]:
         try:
             self.ensure_persistence_ready()
@@ -469,7 +589,16 @@ class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
             self._guard_shadow_write_fallback("theories.write", exc)
             return TheoryService.delete_theory(self, theory_id)
 
-        meta, _ = self._ensure_repository_theory_state(theory_id)
+        meta, content = self._ensure_repository_theory_state(theory_id)
+        removed_asset_ids = self._extract_asset_ids_from_theory_state(meta, content)
+        for snap in self.content_repository.list_history(theory_id):
+            if isinstance(snap, dict):
+                removed_asset_ids.update(
+                    self._extract_asset_ids_from_theory_state(
+                        snap.get("meta") if isinstance(snap.get("meta"), dict) else None,
+                        {"delta": snap.get("delta")} if isinstance(snap.get("delta"), dict) else None,
+                    )
+                )
         now = datetime.utcnow().isoformat()
         self.repository.delete_theory_metadata(theory_id)
         self.content_repository.delete_theory_content(theory_id)
@@ -479,42 +608,86 @@ class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
             "id": str(meta.get("id") or theory_id),
             "title": str(meta.get("title") or "").strip(),
             "deleted_at": now,
+            "removed_asset_ids": sorted(removed_asset_ids),
         }
 
-    def add_image(self, theory_id: str, upload: FileStorage) -> Dict[str, Any]:
+    def add_image(
+        self,
+        theory_id: str,
+        upload: FileStorage,
+        *,
+        owner_user_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        quota_checker: Any = None,
+    ) -> Dict[str, Any]:
         if upload is None:
-            raise TheoryValidationError("file_required")
+            raise TheoryValidationError("file_required", message_key="the.import_err_no_file")
         if not upload.filename:
-            raise TheoryValidationError("file_name_required")
+            raise TheoryValidationError("file_name_required", message_key="the.import_err_no_file")
         try:
             self.ensure_persistence_ready()
         except PostgresUnavailableError as exc:
             self._guard_shadow_write_fallback("theories.write", exc)
-            return TheoryService.add_image(self, theory_id, upload)
+            return TheoryService.add_image(self, theory_id, upload, quota_checker=quota_checker)
 
         meta, content = self._ensure_repository_theory_state(theory_id)
-        filename = secure_filename(upload.filename)
-        if not filename:
-            raise TheoryValidationError("invalid_file_name")
-        ext = Path(filename).suffix.lower()
-        if ext not in self.ALLOWED_IMAGE_EXTENSIONS:
-            raise TheoryValidationError("unsupported_image_format")
+        normalized = self._normalize_upload(upload)
+        if callable(quota_checker):
+            quota_checker(normalized.size_bytes, normalized.sha256)
+
+        now = datetime.utcnow().isoformat()
+        if self.asset_service is not None and hasattr(self.asset_service, "register_bytes"):
+            effective_owner = _normalize_optional_text(owner_user_id) or _normalize_optional_text(
+                meta.get("created_by_user_id")
+            )
+            asset = self.asset_service.register_bytes(
+                normalized.data,
+                owner_user_id=effective_owner,
+                visibility_scope="private_workspace",
+                asset_kind="theory_image",
+                original_filename=normalized.filename,
+                mime_type=normalized.mime_type,
+                metadata={**dict(metadata or {}), "theory_id": theory_id},
+            )
+            asset_id = str(asset.get("asset_id") or "").strip()
+            asset_url = str(asset.get("asset_url") or "").strip()
+            if not asset_id or not asset_url:
+                raise RuntimeError("hosted_asset_registration_incomplete")
+
+            images = self._sanitize_images_list(list(meta.get("images") or []) + [asset_url])
+            meta["images"] = images
+            meta["updated_at"] = now
+            meta["version"] = now
+            meta = self._normalize_theory_meta(
+                meta,
+                theory_id=theory_id,
+                existing=meta,
+                fallback_source="legacy_unknown",
+                fallback_scope="shared_local",
+            )
+            self._write_hosted_theory_state(
+                theory_id,
+                meta=meta,
+                delta=content.get("delta") or {"ops": [{"insert": "\n"}]},
+                images=images,
+                updated_at=now,
+            )
+            return {
+                "asset_id": asset_id,
+                "asset_url": asset_url,
+                "version": now,
+                "size_bytes": normalized.size_bytes,
+                "original_size_bytes": normalized.original_size_bytes,
+                "sha256": normalized.sha256,
+                "mime_type": normalized.mime_type,
+                "filename": normalized.filename,
+            }
 
         theory_dir = self._resolve_theory_dir(theory_id)
         images_dir = theory_dir / "images"
-        images_dir.mkdir(parents=True, exist_ok=True)
-
-        target = images_dir / filename
-        counter = 1
-        while target.exists():
-            stem = Path(filename).stem
-            target = images_dir / f"{stem}_{counter:02d}{ext}"
-            counter += 1
-
-        upload.save(str(target))
+        target, reused = self._write_local_normalized_image(images_dir, normalized)
         rel_path = target.relative_to(self.data_dir).as_posix()
         images = self._sanitize_images_list(list(meta.get("images") or []) + [rel_path])
-        now = datetime.utcnow().isoformat()
         meta["images"] = images
         meta["updated_at"] = now
         meta["version"] = now
@@ -532,7 +705,16 @@ class HostedTheoryService(HostedShadowFallbackMixin, TheoryService):
             images=images,
             updated_at=now,
         )
-        return {"path": rel_path, "version": now}
+        return {
+            "path": rel_path,
+            "version": now,
+            "reused": reused,
+            "size_bytes": normalized.size_bytes,
+            "original_size_bytes": normalized.original_size_bytes,
+            "sha256": normalized.sha256,
+            "mime_type": normalized.mime_type,
+            "filename": target.name,
+        }
 
     def get_history(self, theory_id: str) -> List[Dict[str, Any]]:
         try:

@@ -12,6 +12,9 @@ if str(DESKTOP_APP_PATH) not in sys.path:
 
 from services.user_service import USER_PLAN_FREE, USER_PLAN_PREMIUM, USER_ROLE_ADMIN, USER_ROLE_USER
 from services.workspace_limits_service import (
+    FREE_MEDIA_STORAGE_LIMIT_BYTES,
+    PREMIUM_MEDIA_STORAGE_LIMIT_BYTES,
+    MediaStorageLimitError,
     PremiumArchivedContentError,
     WorkspaceLimitError,
     WorkspaceLimitsService,
@@ -80,6 +83,7 @@ def _make_service(
     linked_complexes=None,
     decks=None,
     premium_expires_at=None,
+    asset_service=None,
 ):
     deck_items = list(decks or [])
     return WorkspaceLimitsService(
@@ -96,6 +100,7 @@ def _make_service(
             complex_entries=linked_complexes,
         ),
         microcards_decks_provider=lambda _user_id, _items=deck_items: list(_items),
+        asset_service=asset_service,
     )
 
 
@@ -591,3 +596,55 @@ def test_deck_provider_integration_with_real_microcards_service():
     assert {item["limit_kind"] for item in decks["archived_items"]} == {"personal"}
     with pytest.raises(WorkspaceLimitError):
         service.assert_can_create_workspace_entity("u1", "deck")
+
+
+class _FakeAssetServiceForQuota:
+    def __init__(self, used_bytes=0, owned_shas=None):
+        self.used_bytes = int(used_bytes)
+        self.owned_shas = set(owned_shas or [])
+
+    def get_user_storage_usage_bytes(self, owner_user_id, *, asset_kinds=None):
+        return self.used_bytes
+
+    def owner_has_content_sha256(self, owner_user_id, content_sha256, *, visibility_scope=None):
+        return str(content_sha256 or "").strip().lower() in self.owned_shas
+
+
+def test_media_storage_quota_free_and_premium_plans_with_dedup_bypass():
+    free_assets = _FakeAssetServiceForQuota(
+        used_bytes=FREE_MEDIA_STORAGE_LIMIT_BYTES - 1024,
+        owned_shas={"deadbeef"},
+    )
+    free_svc = _make_service(plan=USER_PLAN_FREE, asset_service=free_assets)
+
+    summary = free_svc.get_summary("u1")
+    assert summary["storage"]["limit_bytes"] == FREE_MEDIA_STORAGE_LIMIT_BYTES
+    assert summary["storage"]["remaining_bytes"] == 1024
+    assert summary["storage"]["is_limit_reached"] is False
+
+    # Fits within remaining 1024 bytes
+    free_svc.assert_can_store_media_bytes("u1", 1024)
+
+    # Exceeds free quota -> raises MediaStorageLimitError (subclass of WorkspaceLimitError)
+    with pytest.raises(MediaStorageLimitError) as exc_info:
+        free_svc.assert_can_store_media_bytes("u1", 2048)
+    payload = exc_info.value.to_payload()
+    assert payload["error"] == "media_storage_limit_reached"
+    assert payload["message_key"] == "the.import_err_storage_quota"
+    assert payload["message_params"]["limit_mb"] == 50
+
+    # Re-uploading an already-owned SHA-256 costs 0 extra bytes and is allowed even over limit
+    free_svc.assert_can_store_media_bytes("u1", 5 * 1024 * 1024, content_sha256="deadbeef")
+
+    # Premium gets 500 MB limit
+    prem_svc = _make_service(
+        plan=USER_PLAN_PREMIUM,
+        asset_service=_FakeAssetServiceForQuota(used_bytes=100 * 1024 * 1024),
+    )
+    prem_summary = prem_svc.get_summary("u1")
+    assert prem_summary["storage"]["limit_bytes"] == PREMIUM_MEDIA_STORAGE_LIMIT_BYTES
+    assert prem_summary["storage"]["limit_mb"] == 500
+    prem_svc.assert_can_store_media_bytes("u1", 50 * 1024 * 1024)
+    with pytest.raises(MediaStorageLimitError):
+        prem_svc.assert_can_store_media_bytes("u1", 401 * 1024 * 1024)
+

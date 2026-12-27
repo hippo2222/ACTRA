@@ -1244,6 +1244,7 @@ class AppContextHeadless:
             self.theory_service = HostedTheoryService(
                 data_dir=str(self.data_dir),
                 persistence_settings=self.persistence_runtime,
+                asset_service=self.asset_service,
             )
             logger.info("[HTTP] HostedTheoryService initialized")
         else:
@@ -1335,6 +1336,7 @@ class AppContextHeadless:
             storage_service=self.storage_service,
             catalog_service=self.catalog_service,
             microcards_decks_provider=_microcards_decks_provider,
+            asset_service=self.asset_service,
         )
         setattr(self.catalog_service, "workspace_limits_service", self.workspace_limits_service)
         logger.info("[HTTP] WorkspaceLimitsService initialized")
@@ -1575,6 +1577,9 @@ app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(
     days=_env_int("ACTRA_AUTH_SESSION_TTL_DAYS", 30, minimum=1, maximum=365)
 )
 app.config["SESSION_REFRESH_EACH_REQUEST"] = True
+# Upper safety ceiling above PackageIO.MAX_ARCHIVE_SIZE (200 MB); tighter per-route
+# Content-Length checks guard image/import endpoints before multipart buffering.
+app.config["MAX_CONTENT_LENGTH"] = 210 * 1024 * 1024
 
 # Initialize shared route context and register Blueprints
 from routes._context import RequestBoundCtxServiceProxy, get_ctx, init_context
@@ -1918,6 +1923,19 @@ def _log_request_handler_resolution():
 
 if FLASK_DEBUG_ENABLED:
     logger.debug("[HTTP] before_request hook installed: %s", _log_request_handler_resolution)
+
+
+@app.errorhandler(413)
+def handle_request_entity_too_large(_e):
+    """Return structured localized JSON for HTTP 413 Request Entity Too Large."""
+    max_bytes = int(app.config.get("MAX_CONTENT_LENGTH") or (210 * 1024 * 1024))
+    limit_mb = max(1, round(max_bytes / (1024 * 1024)))
+    return jsonify({
+        "ok": False,
+        "error": "payload_too_large",
+        "message_key": "the.err_payload_too_large",
+        "message_params": {"limit_mb": limit_mb},
+    }), 413
 
 
 @app.errorhandler(Exception)

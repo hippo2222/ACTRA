@@ -32,6 +32,10 @@ _LIMIT_SPECS = {
     "deck": {"personal_limit": 4, "library_limit": 8},
 }
 
+FREE_MEDIA_STORAGE_LIMIT_BYTES = 50 * 1024 * 1024      # 50 MB on Free
+PREMIUM_MEDIA_STORAGE_LIMIT_BYTES = 500 * 1024 * 1024  # 500 MB on Premium
+MEDIA_STORAGE_ASSET_KINDS = ("theory_image", "editor_task_image")
+
 
 @dataclass
 class WorkspaceLimitError(ValueError):
@@ -62,6 +66,38 @@ class WorkspaceLimitError(ValueError):
                 "remaining": int(self.remaining),
                 "plan": self.plan,
                 "scope": self.scope,
+            },
+        }
+
+
+@dataclass
+class MediaStorageLimitError(WorkspaceLimitError):
+    used_bytes: int = 0
+    incoming_bytes: int = 0
+    limit_bytes: int = FREE_MEDIA_STORAGE_LIMIT_BYTES
+
+    def to_payload(self) -> Dict[str, Any]:
+        used_mb = round(self.used_bytes / (1024 * 1024), 1)
+        limit_mb = max(1, round(self.limit_bytes / (1024 * 1024)))
+        return {
+            "ok": False,
+            "error": "media_storage_limit_reached",
+            "message": self.message,
+            "message_key": "the.import_err_storage_quota",
+            "message_params": {
+                "used_mb": used_mb,
+                "limit_mb": limit_mb,
+            },
+            "details": {
+                "entity_kind": "storage",
+                "limit_kind": "media_storage_bytes",
+                "used_bytes": int(self.used_bytes),
+                "incoming_bytes": int(self.incoming_bytes),
+                "limit_bytes": int(self.limit_bytes),
+                "remaining_bytes": max(0, int(self.limit_bytes) - int(self.used_bytes)),
+                "used_mb": used_mb,
+                "limit_mb": limit_mb,
+                "plan": self.plan,
             },
         }
 
@@ -116,6 +152,7 @@ class WorkspaceLimitsService:
         storage_service: Any,
         catalog_service: Any,
         microcards_decks_provider: Any = None,
+        asset_service: Any = None,
     ) -> None:
         self.user_service = user_service
         self.theory_service = theory_service
@@ -126,6 +163,85 @@ class WorkspaceLimitsService:
         # Injected by the route/server layer (B2); when absent, deck limits
         # simply read as empty so this service stays usable in isolation.
         self.microcards_decks_provider = microcards_decks_provider
+        self.asset_service = asset_service
+
+    def get_media_storage_limit_bytes(self, plan: str) -> int:
+        if str(plan or "").strip().lower() == USER_PLAN_PREMIUM:
+            return PREMIUM_MEDIA_STORAGE_LIMIT_BYTES
+        return FREE_MEDIA_STORAGE_LIMIT_BYTES
+
+    def get_media_storage_summary(self, user_id: Any, *, plan: Optional[str] = None) -> Dict[str, Any]:
+        clean_user_id = self._normalize_optional_text(user_id)
+        resolved_plan = plan or self._resolve_plan(clean_user_id)
+        limit_bytes = self.get_media_storage_limit_bytes(resolved_plan)
+        used_bytes = 0
+        if clean_user_id and self.asset_service is not None:
+            getter = getattr(self.asset_service, "get_user_storage_usage_bytes", None)
+            if callable(getter):
+                try:
+                    used_bytes = max(
+                        0,
+                        int(getter(clean_user_id, asset_kinds=MEDIA_STORAGE_ASSET_KINDS) or 0),
+                    )
+                except Exception:
+                    used_bytes = 0
+        remaining_bytes = max(0, limit_bytes - used_bytes)
+        return {
+            "used_bytes": used_bytes,
+            "limit_bytes": limit_bytes,
+            "remaining_bytes": remaining_bytes,
+            "used_mb": round(used_bytes / (1024 * 1024), 2),
+            "limit_mb": max(1, round(limit_bytes / (1024 * 1024))),
+            "is_limit_reached": used_bytes >= limit_bytes,
+        }
+
+    def assert_can_store_media_bytes(
+        self,
+        user_id: Any,
+        incoming_bytes: int,
+        *,
+        content_sha256: Optional[str] = None,
+        visibility_scope: str = "private_workspace",
+    ) -> Dict[str, Any]:
+        """Enforce per-plan deduplicated media byte quota before storing a new asset."""
+        clean_user_id = self._normalize_optional_text(user_id)
+        needed = max(0, int(incoming_bytes or 0))
+        plan = self._resolve_plan(clean_user_id)
+        summary = self.get_media_storage_summary(clean_user_id, plan=plan)
+        if not clean_user_id or needed <= 0 or self.asset_service is None:
+            return summary
+
+        # Re-uploading content already owned by this user consumes 0 additional bytes
+        if content_sha256:
+            has_sha = getattr(self.asset_service, "owner_has_content_sha256", None)
+            if callable(has_sha):
+                try:
+                    if has_sha(clean_user_id, content_sha256, visibility_scope=visibility_scope):
+                        return summary
+                except Exception:
+                    pass
+
+        used_bytes = int(summary["used_bytes"])
+        limit_bytes = int(summary["limit_bytes"])
+        if used_bytes + needed > limit_bytes:
+            used_mb = round(used_bytes / (1024 * 1024), 1)
+            limit_mb = max(1, round(limit_bytes / (1024 * 1024)))
+            raise MediaStorageLimitError(
+                entity_kind="storage",
+                limit_kind="media_storage_bytes",
+                count=used_bytes,
+                limit=limit_bytes,
+                remaining=max(0, limit_bytes - used_bytes),
+                plan=plan,
+                message=(
+                    f"Media storage limit reached ({used_mb} / {limit_mb} MB on {plan} plan). "
+                    "Remove unused materials or upgrade to Premium."
+                ),
+                used_bytes=used_bytes,
+                incoming_bytes=needed,
+                limit_bytes=limit_bytes,
+            )
+        return summary
 
     def get_summary(self, user_id: Any) -> Dict[str, Any]:
         clean_user_id = self._normalize_optional_text(user_id)
@@ -140,6 +256,7 @@ class WorkspaceLimitsService:
         }
         for entity_kind, entity_key in _ENTITY_KEY_BY_KIND.items():
             summary[entity_key] = self._build_entity_summary(clean_user_id, entity_kind, plan)
+        summary["storage"] = self.get_media_storage_summary(clean_user_id, plan=plan)
         return summary
 
     def assert_can_create_workspace_entity(self, user_id: Any, entity_kind: str) -> Dict[str, Any]:

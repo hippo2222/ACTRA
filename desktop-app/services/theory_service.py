@@ -12,6 +12,7 @@ Storage layout:
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -21,11 +22,19 @@ import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from urllib.parse import parse_qs, urlparse, unquote
 
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
+
+from services.image_normalizer import (
+    ImageNormalizationError,
+    MAX_RAW_IMAGE_BYTES,
+    NormalizedImage,
+    normalize_uploaded_image,
+    read_bounded_stream,
+)
 
 from services.workspace_lineage import (
     build_source_lineage_key,
@@ -94,6 +103,19 @@ class TheoryConflictError(Exception):
 class TheoryValidationError(Exception):
     """Raised when theory payload is invalid."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        message_key: Optional[str] = None,
+        message_params: Optional[Dict[str, Any]] = None,
+        http_status: int = 400,
+    ) -> None:
+        super().__init__(message)
+        self.message_key = message_key
+        self.message_params = dict(message_params or {})
+        self.http_status = int(http_status)
+
 
 class TheoryNotFoundError(Exception):
     """Raised when requested theory does not exist."""
@@ -103,6 +125,7 @@ class TheoryService:
     """Filesystem-backed service for storing theory notes in Delta format."""
 
     ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+    MAX_IMAGE_BYTES = MAX_RAW_IMAGE_BYTES
     ALLOWED_DELTA_ATTRIBUTES = {
         "bold",
         "italic",
@@ -600,6 +623,8 @@ class TheoryService:
 
         self._write_json_atomic(meta_path, meta)
         self._write_json_atomic(delta_path, current_delta)
+        if "delta" in updates or "images" in updates:
+            self.prune_unreferenced_local_images(theory_id)
         return self.get_theory(theory_id)
 
     def clone_theory(
@@ -721,35 +746,182 @@ class TheoryService:
             "deleted_at": now.isoformat(),
         }
 
-    def add_image(self, theory_id: str, upload: FileStorage) -> Dict[str, Any]:
+    def _normalize_upload(self, upload: FileStorage) -> NormalizedImage:
         if upload is None:
-            raise TheoryValidationError("file_required")
+            raise TheoryValidationError("file_required", message_key="the.import_err_no_file")
         if not upload.filename:
-            raise TheoryValidationError("file_name_required")
+            raise TheoryValidationError("file_name_required", message_key="the.import_err_no_file")
+
+        filename = secure_filename(upload.filename)
+        if not filename:
+            raise TheoryValidationError("invalid_file_name", message_key="the.import_err_invalid_image")
+        ext = Path(filename).suffix.lower()
+        if ext not in self.ALLOWED_IMAGE_EXTENSIONS:
+            raise TheoryValidationError(
+                "unsupported_image_format",
+                message_key="the.import_err_invalid_image",
+            )
+
+        try:
+            raw_bytes = read_bounded_stream(upload.stream, max_bytes=self.MAX_IMAGE_BYTES)
+            return normalize_uploaded_image(
+                raw_bytes,
+                filename,
+                max_raw_bytes=self.MAX_IMAGE_BYTES,
+            )
+        except ImageNormalizationError as exc:
+            raise TheoryValidationError(
+                exc.error_code,
+                message_key=exc.message_key,
+                message_params=exc.message_params,
+                http_status=exc.http_status,
+            ) from exc
+
+    @staticmethod
+    def _sha256_file_bytes(path: Path) -> Optional[str]:
+        try:
+            hasher = hashlib.sha256()
+            with open(path, "rb") as fh:
+                while True:
+                    chunk = fh.read(16384)
+                    if not chunk:
+                        break
+                    hasher.update(chunk)
+            return hasher.hexdigest()
+        except Exception:
+            return None
+
+    def _write_local_normalized_image(
+        self,
+        images_dir: Path,
+        normalized: NormalizedImage,
+    ) -> tuple[Path, bool]:
+        images_dir.mkdir(parents=True, exist_ok=True)
+        expected_size = normalized.size_bytes
+        expected_sha = normalized.sha256
+
+        # Deduplicate against existing files in this theory's images directory
+        for existing in sorted(images_dir.iterdir()):
+            if not existing.is_file():
+                continue
+            try:
+                if existing.stat().st_size != expected_size:
+                    continue
+            except OSError:
+                continue
+            if self._sha256_file_bytes(existing) == expected_sha:
+                return existing, True
+
+        filename = normalized.filename
+        stem = Path(filename).stem
+        ext = Path(filename).suffix.lower()
+        target = images_dir / filename
+        counter = 1
+        while target.exists():
+            target = images_dir / f"{stem}_{counter:02d}{ext}"
+            counter += 1
+
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=str(images_dir), delete=False, suffix=".tmp") as tf:
+                tf.write(normalized.data)
+                temp_name = tf.name
+            os.replace(temp_name, target)
+        finally:
+            if temp_name and os.path.exists(temp_name):
+                try:
+                    os.remove(temp_name)
+                except Exception:
+                    pass
+        return target, False
+
+    def collect_theory_referenced_image_refs(self, theory_id: str) -> Set[str]:
+        """Collect all image refs referenced by current delta, meta, and all retained history snapshots."""
+        theory_dir = self._resolve_theory_dir(theory_id)
+        refs: Set[str] = set()
+
+        meta_path = theory_dir / "theory.json"
+        if meta_path.exists():
+            try:
+                meta = self._read_json(meta_path)
+                for ref in self._sanitize_images_list(meta.get("images")):
+                    refs.add(ref)
+            except Exception:
+                pass
+
+        delta_path = theory_dir / "body.delta.json"
+        if delta_path.exists():
+            try:
+                delta = self._sanitize_delta(self._read_json(delta_path))
+                refs.update(self._collect_delta_image_refs(delta))
+            except Exception:
+                pass
+
+        history_dir = theory_dir / "history"
+        if history_dir.is_dir():
+            for snap_path in history_dir.glob("*.json"):
+                try:
+                    snap = self._read_json(snap_path)
+                    if not isinstance(snap, dict):
+                        continue
+                    snap_meta = snap.get("meta")
+                    if isinstance(snap_meta, dict):
+                        for ref in self._sanitize_images_list(snap_meta.get("images")):
+                            refs.add(ref)
+                    snap_delta = snap.get("delta")
+                    if isinstance(snap_delta, dict):
+                        refs.update(self._collect_delta_image_refs(self._sanitize_delta(snap_delta)))
+                except Exception:
+                    continue
+        return refs
+
+    def prune_unreferenced_local_images(self, theory_id: str) -> int:
+        """Delete local image files no longer referenced by current content OR any history snapshot."""
+        try:
+            theory_dir = self._resolve_theory_dir(theory_id)
+        except TheoryValidationError:
+            return 0
+        images_dir = theory_dir / "images"
+        if not images_dir.is_dir():
+            return 0
+
+        referenced = self.collect_theory_referenced_image_refs(theory_id)
+        removed = 0
+        for file_path in list(images_dir.iterdir()):
+            if not file_path.is_file():
+                continue
+            rel_path = file_path.relative_to(self.data_dir).as_posix()
+            if rel_path in referenced:
+                continue
+            try:
+                file_path.unlink(missing_ok=True)
+                removed += 1
+            except Exception:
+                logger.debug("Failed to prune unreferenced theory image: %s", file_path, exc_info=True)
+        return removed
+
+    def add_image(
+        self,
+        theory_id: str,
+        upload: FileStorage,
+        *,
+        quota_checker: Any = None,
+    ) -> Dict[str, Any]:
+        if upload is None:
+            raise TheoryValidationError("file_required", message_key="the.import_err_no_file")
+        if not upload.filename:
+            raise TheoryValidationError("file_name_required", message_key="the.import_err_no_file")
 
         theory_dir = self._resolve_theory_dir(theory_id)
         meta_path = theory_dir / "theory.json"
         if not meta_path.exists():
             raise TheoryNotFoundError("theory_not_found")
 
-        filename = secure_filename(upload.filename)
-        if not filename:
-            raise TheoryValidationError("invalid_file_name")
-        ext = Path(filename).suffix.lower()
-        if ext not in self.ALLOWED_IMAGE_EXTENSIONS:
-            raise TheoryValidationError("unsupported_image_format")
-
+        normalized = self._normalize_upload(upload)
+        if callable(quota_checker):
+            quota_checker(normalized.size_bytes, normalized.sha256)
         images_dir = theory_dir / "images"
-        images_dir.mkdir(parents=True, exist_ok=True)
-
-        target = images_dir / filename
-        counter = 1
-        while target.exists():
-            stem = Path(filename).stem
-            target = images_dir / f"{stem}_{counter:02d}{ext}"
-            counter += 1
-
-        upload.save(str(target))
+        target, reused = self._write_local_normalized_image(images_dir, normalized)
         rel_path = target.relative_to(self.data_dir).as_posix()
 
         meta = self._normalize_theory_meta(
@@ -774,7 +946,16 @@ class TheoryService:
         )
         self._write_json_atomic(meta_path, meta)
 
-        return {"path": rel_path, "version": now}
+        return {
+            "path": rel_path,
+            "version": now,
+            "reused": reused,
+            "size_bytes": normalized.size_bytes,
+            "original_size_bytes": normalized.original_size_bytes,
+            "sha256": normalized.sha256,
+            "mime_type": normalized.mime_type,
+            "filename": target.name,
+        }
 
     def get_history(self, theory_id: str) -> List[Dict[str, Any]]:
         theory_dir = self._resolve_theory_dir(theory_id)

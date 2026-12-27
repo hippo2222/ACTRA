@@ -1361,24 +1361,41 @@ class CatalogService:
             updated_item.pop("access_code", None)
             self._upsert_item_payload(updated_item)
             affected_items.append(self._summarize_item_payload(updated_item, include_sensitive=True))
-            for entry_payload in self._list_complex_library_entry_payloads_for_item(
-                self._normalize_optional_text(updated_item.get("item_id"))
-            ):
-                updated_entry = dict(entry_payload)
-                updated_entry["access_state"] = "deleted_source"
-                updated_entry["access_reason"] = "Source complex was deleted by the author."
-                updated_entry["resolved_version_id"] = None
-                updated_entry["updated_at"] = deleted_at
-                self._upsert_complex_library_entry_payload(updated_entry)
-                affected_library_entries.append(
-                    {
-                        "library_entry_id": updated_entry.get("library_entry_id"),
-                        "user_id": updated_entry.get("user_id"),
-                        "catalog_item_id": updated_entry.get("catalog_item_id"),
-                        "access_state": updated_entry.get("access_state"),
-                        "access_reason": updated_entry.get("access_reason"),
-                    }
-                )
+            affected_item_id = self._normalize_optional_text(updated_item.get("item_id"))
+            if normalized_content_type == "theory":
+                for entry_payload in self._list_theory_library_entry_payloads_for_item(affected_item_id):
+                    updated_entry = dict(entry_payload)
+                    updated_entry["access_state"] = "deleted_source"
+                    updated_entry["access_reason"] = "Source theory was deleted by the author."
+                    updated_entry["resolved_version_id"] = None
+                    updated_entry["updated_at"] = deleted_at
+                    self._upsert_theory_library_entry_payload(updated_entry)
+                    affected_library_entries.append(
+                        {
+                            "library_entry_id": updated_entry.get("library_entry_id"),
+                            "user_id": updated_entry.get("user_id"),
+                            "catalog_item_id": updated_entry.get("catalog_item_id"),
+                            "access_state": updated_entry.get("access_state"),
+                            "access_reason": updated_entry.get("access_reason"),
+                        }
+                    )
+            else:
+                for entry_payload in self._list_complex_library_entry_payloads_for_item(affected_item_id):
+                    updated_entry = dict(entry_payload)
+                    updated_entry["access_state"] = "deleted_source"
+                    updated_entry["access_reason"] = "Source complex was deleted by the author."
+                    updated_entry["resolved_version_id"] = None
+                    updated_entry["updated_at"] = deleted_at
+                    self._upsert_complex_library_entry_payload(updated_entry)
+                    affected_library_entries.append(
+                        {
+                            "library_entry_id": updated_entry.get("library_entry_id"),
+                            "user_id": updated_entry.get("user_id"),
+                            "catalog_item_id": updated_entry.get("catalog_item_id"),
+                            "access_state": updated_entry.get("access_state"),
+                            "access_reason": updated_entry.get("access_reason"),
+                        }
+                    )
 
         return {
             "ok": True,
@@ -2662,6 +2679,18 @@ class CatalogService:
                 return dict(item)
         return None
 
+    def _list_theory_library_entry_payloads_for_item(self, catalog_item_id: Optional[str]) -> List[Dict[str, Any]]:
+        clean_item_id = self._normalize_optional_text(catalog_item_id)
+        if not clean_item_id:
+            return []
+        state = self._read_state()
+        return [
+            dict(item)
+            for item in state.get("theory_library_entries") or []
+            if isinstance(item, dict)
+            and self._normalize_optional_text(item.get("catalog_item_id")) == clean_item_id
+        ]
+
     def _upsert_theory_library_entry_payload(self, entry_payload: Dict[str, Any]) -> None:
         state = self._read_state()
         entries = [dict(item) for item in state.get("theory_library_entries") or [] if isinstance(item, dict)]
@@ -3468,6 +3497,20 @@ class CatalogService:
             ):
                 return True
         return False
+
+    def collect_active_catalog_asset_ids(self) -> Set[str]:
+        """Return every asset_id still referenced by any live (non-deleted-source) catalog item."""
+        referenced: Set[str] = set()
+        for item_payload in self._list_item_payloads():
+            if not isinstance(item_payload, dict) or self._is_item_deleted_source(item_payload):
+                continue
+            item_id = self._normalize_optional_text(item_payload.get("item_id"))
+            if not item_id:
+                continue
+            for version_payload in self._list_version_payloads(item_id):
+                if isinstance(version_payload, dict):
+                    referenced.update(self._collect_asset_ids_from_payload(version_payload.get("snapshot")))
+        return referenced
 
     def _catalog_item_versions_reference_asset(self, item_id: str, asset_id: str) -> bool:
         for version_payload in self._list_version_payloads(item_id):

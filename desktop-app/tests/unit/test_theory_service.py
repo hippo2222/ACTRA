@@ -94,17 +94,37 @@ def test_history_and_restore(theory_service: TheoryService):
     assert restored["title"] in {"Version 1", "Version 2"}
 
 
+_MIN_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+    b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
 def test_add_image(theory_service: TheoryService):
     created = theory_service.create_theory({"title": "Image Theory", "delta": {"ops": [{"insert": "\n"}]}})
     theory_id = created["id"]
 
-    image_bytes = io.BytesIO(b"\x89PNG\r\n\x1a\nfake")
-    fs = FileStorage(stream=image_bytes, filename="sample.png", content_type="image/png")
+    fs = FileStorage(stream=io.BytesIO(_MIN_PNG), filename="sample.png", content_type="image/png")
     result = theory_service.add_image(theory_id, fs)
-    assert result["path"].endswith(".png")
+    assert result["path"].endswith(".webp")
+    assert result["reused"] is False
+
+    # Re-uploading identical content deduplicates instead of creating _01 copies
+    fs_dup = FileStorage(stream=io.BytesIO(_MIN_PNG), filename="sample.png", content_type="image/png")
+    dup_result = theory_service.add_image(theory_id, fs_dup)
+    assert dup_result["path"] == result["path"]
+    assert dup_result["reused"] is True
 
     loaded = theory_service.get_theory(theory_id, include_delta=False)
-    assert any(img.endswith(".png") for img in loaded["images"])
+    assert loaded["images"] == [result["path"]]
+
+
+def test_add_image_rejects_corrupt_payload(theory_service: TheoryService):
+    created = theory_service.create_theory({"title": "Bad Image", "delta": {"ops": [{"insert": "\n"}]}})
+    fs = FileStorage(stream=io.BytesIO(b"not-a-real-png"), filename="bad.png", content_type="image/png")
+    with pytest.raises(Exception, match="invalid_image"):
+        theory_service.add_image(created["id"], fs)
 
 
 def test_clone_theory_creates_independent_copy(theory_service: TheoryService):
@@ -113,7 +133,7 @@ def test_clone_theory_creates_independent_copy(theory_service: TheoryService):
     )
     source_id = created["id"]
 
-    image_bytes = io.BytesIO(b"\x89PNG\r\n\x1a\nfake")
+    image_bytes = io.BytesIO(_MIN_PNG)
     fs = FileStorage(stream=image_bytes, filename="source.png", content_type="image/png")
     image_result = theory_service.add_image(source_id, fs)
     source_image = image_result["path"]

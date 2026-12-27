@@ -249,6 +249,68 @@ class HostedTheoryContentRepository:
                 row = cur.fetchone()
         return self._json_object(row[0]) if row else None
 
+    def delete_history_snapshot(
+        self,
+        theory_id: str,
+        snapshot_timestamp: str,
+    ) -> bool:
+        clean_theory_id = str(theory_id or "").strip()
+        clean_timestamp = str(snapshot_timestamp or "").strip()
+        if not clean_theory_id or not clean_timestamp:
+            return False
+        with postgres_connection(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    DELETE FROM actra_hosted_workspace_theory_history
+                    WHERE theory_id = %s AND snapshot_timestamp = %s
+                    """,
+                    (clean_theory_id, clean_timestamp),
+                )
+                deleted = int(cur.rowcount or 0)
+        return deleted > 0
+
+    def list_all_theory_contents(self) -> List[Dict[str, Any]]:
+        with postgres_connection(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT theory_id, delta_payload, images_payload, updated_at
+                    FROM actra_hosted_workspace_theory_content
+                    """
+                )
+                rows = cur.fetchall() or []
+        return [
+            {
+                "theory_id": str(row[0] or ""),
+                "delta": self._json_value(row[1], {"ops": [{"insert": "\n"}]}),
+                "images": self._json_list(row[2]),
+                "updated_at": str(row[3] or ""),
+            }
+            for row in rows
+            if row and row[0]
+        ]
+
+    def list_all_history_snapshots(self) -> List[Dict[str, Any]]:
+        with postgres_connection(self._dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT theory_id, snapshot_timestamp, payload
+                    FROM actra_hosted_workspace_theory_history
+                    """
+                )
+                rows = cur.fetchall() or []
+        items: List[Dict[str, Any]] = []
+        for row in rows:
+            if not row:
+                continue
+            payload = self._json_object(row[2]) or {}
+            payload["_theory_id"] = str(row[0] or "")
+            payload["_snapshot_timestamp"] = str(row[1] or "")
+            items.append(payload)
+        return items
+
     def delete_history(self, theory_id: str) -> int:
         clean_theory_id = str(theory_id or "").strip()
         if not clean_theory_id:

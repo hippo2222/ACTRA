@@ -13,13 +13,15 @@ Endpoints:
 - POST   /api/theories/<id>/restore/<snapshot_timestamp>        - Restore snapshot
 """
 
+import inspect
 import io
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from flask import Blueprint, jsonify, request
 from werkzeug.datastructures import FileStorage
 
+from services.hosted_asset_service import HostedAssetService  # type: ignore
 from services.theory_file_import_service import (  # type: ignore
     TheoryFileImportService,
     TheoryImportError,
@@ -30,6 +32,9 @@ from services.theory_service import (  # type: ignore
     TheoryValidationError,
 )
 from services.workspace_limits_service import PremiumArchivedContentError, WorkspaceLimitError
+
+_MAX_IMAGE_UPLOAD_REQUEST_BYTES = 12 * 1024 * 1024      # 12 MB HTTP envelope for 10 MB image
+_MAX_THEORY_IMPORT_REQUEST_BYTES = 22 * 1024 * 1024     # 22 MB HTTP envelope for 20 MB ZIP/DOCX
 
 from routes._context import get_ctx, is_hosted_web_runtime
 from persistence.postgres import PostgresUnavailableError
@@ -55,6 +60,156 @@ class TheoryInUseError(Exception):
 
 def _workspace_limit_response(exc: WorkspaceLimitError) -> Any:
     return jsonify(exc.to_payload()), 409
+
+
+def _validation_error_response(exc: TheoryValidationError) -> Any:
+    payload: Dict[str, Any] = {
+        "ok": False,
+        "error": "validation_error",
+        "message": str(exc),
+    }
+    msg_key = getattr(exc, "message_key", None)
+    if msg_key:
+        payload["message_key"] = msg_key
+        payload["message_params"] = dict(getattr(exc, "message_params", None) or {})
+    status = int(getattr(exc, "http_status", 400) or 400)
+    return jsonify(payload), status
+
+
+def _reject_if_request_too_large(max_bytes: int, display_limit_mb: int) -> Any:
+    content_length = request.content_length
+    if content_length is not None and int(content_length) > int(max_bytes):
+        return (
+            jsonify(
+                {
+                    "ok": False,
+                    "error": "payload_too_large",
+                    "message_key": "the.err_payload_too_large",
+                    "message_params": {"limit_mb": int(display_limit_mb)},
+                }
+            ),
+            413,
+        )
+    return None
+
+
+def _require_owned_theory_in_hosted(ctx: Any, theory_id: str) -> Any:
+    """Enforce ownership on mutating/private theory endpoints in hosted_web."""
+    if not is_hosted_web_runtime():
+        return None
+    try:
+        existing = ctx.theory_service.get_theory(theory_id, include_delta=False)
+        existing_s = _serialize_theory_payload(existing, current_user_id=ctx.user_id)
+        if not (existing_s.get("ownership") or {}).get("is_owned_by_current_user"):
+            return jsonify({"ok": False, "error": "theory_not_found"}), 404
+        return None
+    except TheoryNotFoundError:
+        return jsonify({"ok": False, "error": "theory_not_found"}), 404
+    except Exception as exc:
+        degraded_response = _maybe_hosted_shadow_write_error_response(exc)
+        if degraded_response is not None:
+            return degraded_response
+        raise
+
+
+def _make_media_quota_checker(ctx: Any) -> Any:
+    limits_service = getattr(ctx, "workspace_limits_service", None)
+    assert_fn = getattr(limits_service, "assert_can_store_media_bytes", None) if limits_service is not None else None
+    if not callable(assert_fn):
+        return None
+
+    def _check(incoming_bytes: int, content_sha256: Optional[str] = None) -> None:
+        assert_fn(ctx.user_id, incoming_bytes, content_sha256=content_sha256)
+
+    return _check
+
+
+def _call_theory_add_image(
+    ctx: Any,
+    theory_id: str,
+    upload: FileStorage,
+    *,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Call theory_service.add_image, passing optional kwargs only when supported by the implementation."""
+    fn = ctx.theory_service.add_image
+    kwargs: Dict[str, Any] = {}
+    try:
+        params = inspect.signature(fn).parameters
+        if "owner_user_id" in params:
+            kwargs["owner_user_id"] = getattr(ctx, "user_id", None)
+        if "metadata" in params and metadata is not None:
+            kwargs["metadata"] = metadata
+        if "quota_checker" in params:
+            kwargs["quota_checker"] = _make_media_quota_checker(ctx)
+    except (TypeError, ValueError):
+        pass
+    return fn(theory_id, upload, **kwargs)
+
+
+def _collect_live_theory_and_catalog_asset_ids(ctx: Any) -> Set[str]:
+    """Collect every asset_id referenced by remaining hosted theories, history, or live catalog items."""
+    referenced: Set[str] = set()
+    theory_collector = getattr(ctx.theory_service, "collect_all_referenced_asset_ids", None)
+    if callable(theory_collector):
+        referenced.update(theory_collector())
+
+    catalog_service = getattr(ctx, "catalog_service", None)
+    catalog_collector = getattr(catalog_service, "collect_active_catalog_asset_ids", None) if catalog_service else None
+    if callable(catalog_collector):
+        referenced.update(catalog_collector())
+    return referenced
+
+
+def _gc_theory_candidate_assets(
+    ctx: Any,
+    candidate_asset_ids: Iterable[str],
+    *,
+    owner_user_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    candidates = [str(aid or "").strip() for aid in (candidate_asset_ids or []) if str(aid or "").strip()]
+    if not candidates:
+        return None
+    asset_service = getattr(ctx, "asset_service", None)
+    gc_fn = getattr(asset_service, "gc_unreferenced_assets", None) if asset_service is not None else None
+    if not callable(gc_fn):
+        return None
+    try:
+        referenced = _collect_live_theory_and_catalog_asset_ids(ctx)
+        return gc_fn(
+            referenced,
+            candidate_asset_ids=candidates,
+            owner_user_id=owner_user_id,
+            asset_kinds=("theory_image",),
+        )
+    except Exception as exc:
+        logger.warning("[HTTP] Theory asset GC failed for candidates=%s: %s", candidates, exc)
+        return None
+
+
+def _revoke_theory_catalog_publication(ctx: Any, theory_id: str, theory_payload: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Revoke Catalog publication for a deleted workspace theory (parity with complexes & microcard decks)."""
+    catalog_service = getattr(ctx, "catalog_service", None)
+    handler = getattr(catalog_service, "handle_workspace_source_deleted", None) if catalog_service else None
+    if not callable(handler):
+        return None
+    meta = theory_payload if isinstance(theory_payload, dict) else {}
+    owner_user_id = (
+        str(meta.get("created_by_user_id") or "").strip()
+        or str(getattr(ctx, "user_id", "") or "").strip()
+    )
+    if not owner_user_id or owner_user_id == "guest":
+        return None
+    source_workspace_id = str(meta.get("workspace_entity_id") or meta.get("id") or theory_id).strip() or theory_id
+    source_workspace_ref = str(meta.get("workspace_entity_ref") or meta.get("id") or theory_id).strip() or theory_id
+    return handler(
+        "theory",
+        owner_user_id=owner_user_id,
+        source_workspace_id=source_workspace_id,
+        source_workspace_ref=source_workspace_ref,
+        source_workspace_kind="theory",
+        reason="author_deleted_workspace_theory",
+    )
 
 
 def _premium_archive_response(exc: PremiumArchivedContentError) -> Any:
@@ -241,7 +396,24 @@ def _delete_theory_if_orphan(
     usage_complexes = int(usage.get("complexes") or 0)
     if (usage_topics + usage_complexes) > 0:
         raise TheoryInUseError(theory_id, usage_topics, usage_complexes)
-    return ctx.theory_service.delete_theory(theory_id)
+
+    existing_meta = ctx.theory_service.get_theory(theory_id, include_delta=False)
+    catalog_revoke = _revoke_theory_catalog_publication(ctx, theory_id, existing_meta)
+    deleted = ctx.theory_service.delete_theory(theory_id)
+
+    removed_asset_ids = list(deleted.get("removed_asset_ids") or [])
+    if removed_asset_ids:
+        owner_id = (
+            str((existing_meta or {}).get("created_by_user_id") or "").strip()
+            or str(getattr(ctx, "user_id", "") or "").strip()
+            or None
+        )
+        gc_report = _gc_theory_candidate_assets(ctx, removed_asset_ids, owner_user_id=owner_id)
+        if gc_report is not None:
+            deleted["asset_gc"] = gc_report
+    if catalog_revoke is not None:
+        deleted["catalog_source_delete"] = catalog_revoke
+    return deleted
 
 
 @theories_bp.route("/api/theories", methods=["GET"])
@@ -404,6 +576,11 @@ def bulk_delete_theories() -> Any:
 
     for theory_id in theory_ids:
         try:
+            if is_hosted_web_runtime():
+                existing = ctx.theory_service.get_theory(theory_id, include_delta=False)
+                existing_s = _serialize_theory_payload(existing, current_user_id=ctx.user_id)
+                if not (existing_s.get("ownership") or {}).get("is_owned_by_current_user"):
+                    raise TheoryNotFoundError("theory_not_found")
             deleted_items.append(_delete_theory_if_orphan(ctx, theory_id, usage_stats))
         except TheoryInUseError as exc:
             errors.append(
@@ -550,6 +727,11 @@ def copy_theory(theory_id: str) -> Any:
     payload = request.get_json(silent=True) or {}
     title = payload.get("title")
     try:
+        if is_hosted_web_runtime():
+            source_theory = ctx.theory_service.get_theory(theory_id, include_delta=False)
+            source_s = _serialize_theory_payload(source_theory, current_user_id=ctx.user_id)
+            if not _is_visible_library_theory_for_current_user(source_s):
+                return jsonify({"ok": False, "error": "theory_not_found"}), 404
         _assert_theory_not_archived(ctx, theory_id, action="copy")
         ctx.workspace_limits_service.assert_can_create_workspace_entity(ctx.user_id, "theory")
         item = ctx.theory_service.clone_theory(
@@ -646,22 +828,35 @@ def upload_theory_image(theory_id: str) -> Any:
     if ctx.user_id == "guest":
         return jsonify({"ok": False, "error": "guest_cannot_edit"}), 403
 
+    too_large_resp = _reject_if_request_too_large(_MAX_IMAGE_UPLOAD_REQUEST_BYTES, 10)
+    if too_large_resp is not None:
+        return too_large_resp
+
+    ownership_error = _require_owned_theory_in_hosted(ctx, theory_id)
+    if ownership_error is not None:
+        return ownership_error
+
     if "file" not in request.files:
         return jsonify({"ok": False, "error": "file_required"}), 400
 
     try:
         _assert_theory_not_archived(ctx, theory_id, action="edit")
-        result = ctx.theory_service.add_image(theory_id, request.files["file"])
-        response_payload: Dict[str, Any] = {"ok": True, **result}
         asset_service = getattr(ctx, "asset_service", None)
-        rel_path = str(result.get("path") or "").strip()
         if is_hosted_web_runtime() and asset_service is None:
             return _hosted_theory_asset_degraded_response(
                 error="hosted_asset_contract_blocked",
                 operation="theory.upload_image",
                 reason="asset_service_not_available",
             )
-        if asset_service is not None and rel_path:
+
+        result = _call_theory_add_image(ctx, theory_id, request.files["file"])
+        response_payload: Dict[str, Any] = {"ok": True, **result}
+        rel_path = str(result.get("path") or "").strip()
+        already_registered_hosted = bool(
+            str(response_payload.get("asset_id") or "").strip()
+            and str(response_payload.get("asset_url") or "").strip()
+        )
+        if asset_service is not None and rel_path and not already_registered_hosted:
             abs_path = (ctx.data_dir / rel_path).resolve()
             try:
                 asset = asset_service.register_existing_file(
@@ -720,10 +915,12 @@ def upload_theory_image(theory_id: str) -> Any:
         return jsonify(response_payload), 200
     except PremiumArchivedContentError as exc:
         return _premium_archive_response(exc)
+    except WorkspaceLimitError as exc:
+        return _workspace_limit_response(exc)
     except TheoryNotFoundError:
         return jsonify({"ok": False, "error": "theory_not_found"}), 404
     except TheoryValidationError as exc:
-        return jsonify({"ok": False, "error": "validation_error", "message": str(exc)}), 400
+        return _validation_error_response(exc)
     except Exception as exc:
         degraded_response = _maybe_hosted_shadow_write_error_response(exc)
         if degraded_response is not None:
@@ -735,12 +932,16 @@ def upload_theory_image(theory_id: str) -> Any:
 @theories_bp.route("/api/theories/<string:theory_id>/history", methods=["GET"])
 def get_theory_history(theory_id: str) -> Any:
     try:
-        history = get_ctx().theory_service.get_history(theory_id)
+        ctx = get_ctx()
+        ownership_error = _require_owned_theory_in_hosted(ctx, theory_id)
+        if ownership_error is not None:
+            return ownership_error
+        history = ctx.theory_service.get_history(theory_id)
         return jsonify({"ok": True, "history": history})
     except TheoryNotFoundError:
         return jsonify({"ok": False, "error": "theory_not_found"}), 404
     except TheoryValidationError as exc:
-        return jsonify({"ok": False, "error": "validation_error", "message": str(exc)}), 400
+        return _validation_error_response(exc)
     except Exception as exc:
         degraded_response = _maybe_hosted_shadow_write_error_response(exc)
         if degraded_response is not None:
@@ -754,6 +955,10 @@ def restore_theory(theory_id: str, snapshot_timestamp: str) -> Any:
     ctx = get_ctx()
     if ctx.user_id == "guest":
         return jsonify({"ok": False, "error": "guest_cannot_edit"}), 403
+
+    ownership_error = _require_owned_theory_in_hosted(ctx, theory_id)
+    if ownership_error is not None:
+        return ownership_error
 
     try:
         _assert_theory_not_archived(ctx, theory_id, action="edit")
@@ -769,7 +974,7 @@ def restore_theory(theory_id: str, snapshot_timestamp: str) -> Any:
     except TheoryNotFoundError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 404
     except TheoryValidationError as exc:
-        return jsonify({"ok": False, "error": "validation_error", "message": str(exc)}), 400
+        return _validation_error_response(exc)
     except Exception as exc:
         degraded_response = _maybe_hosted_shadow_write_error_response(exc)
         if degraded_response is not None:
@@ -800,13 +1005,21 @@ def _store_imported_image(
     filename: str,
     content_bytes: bytes,
     content_type: str,
+    *,
+    extra_metadata: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
     fs = FileStorage(
         stream=io.BytesIO(content_bytes),
         filename=filename,
         content_type=content_type,
     )
-    result = ctx.theory_service.add_image(theory_id, fs)
+    img_meta = {"theory_id": theory_id, "source": "theory_file_import", **dict(extra_metadata or {})}
+    result = _call_theory_add_image(ctx, theory_id, fs, metadata=img_meta)
+
+    direct_asset_url = str(result.get("asset_url") or "").strip()
+    if direct_asset_url:
+        return direct_asset_url
+
     rel_path = str(result.get("path") or "").strip()
     if not rel_path:
         return None
@@ -819,7 +1032,7 @@ def _store_imported_image(
                 owner_user_id=getattr(ctx, "user_id", None),
                 visibility_scope="private_workspace",
                 asset_kind="theory_image",
-                metadata={"theory_id": theory_id, "source": "theory_file_import"},
+                metadata=img_meta,
             )
             asset_url = str(asset.get("asset_url") or "").strip()
             if asset_url:
@@ -851,6 +1064,10 @@ def preview_theory_import() -> Any:
             "message_key": "the.import_err_guest",
             "message_params": {},
         }), 403
+
+    too_large_resp = _reject_if_request_too_large(_MAX_THEORY_IMPORT_REQUEST_BYTES, 20)
+    if too_large_resp is not None:
+        return too_large_resp
 
     upload = request.files.get("file")
     if upload is None or not str(upload.filename or "").strip():
@@ -905,6 +1122,10 @@ def commit_theory_import() -> Any:
             "message_params": {},
         }), 403
 
+    too_large_resp = _reject_if_request_too_large(_MAX_THEORY_IMPORT_REQUEST_BYTES, 20)
+    if too_large_resp is not None:
+        return too_large_resp
+
     upload = request.files.get("file")
     if upload is None or not str(upload.filename or "").strip():
         return jsonify({
@@ -953,7 +1174,12 @@ def commit_theory_import() -> Any:
                         raw_bytes,
                         extract_title=extract_title,
                         store_image=lambda fname, data_bytes, ctype: _store_imported_image(
-                            ctx, target_theory_id, fname, data_bytes, ctype
+                            ctx,
+                            target_theory_id,
+                            fname,
+                            data_bytes,
+                            ctype,
+                            extra_metadata={"ephemeral_parse_only": True},
                         ),
                     )
             return jsonify({"ok": True, "mode": mode, "title": resolved_title, **validated}), 200
@@ -1015,7 +1241,10 @@ def commit_theory_import() -> Any:
                 }), 200
             except Exception:
                 try:
-                    ctx.theory_service.delete_theory(created_id)
+                    deleted_shell = ctx.theory_service.delete_theory(created_id)
+                    removed_ids = list((deleted_shell or {}).get("removed_asset_ids") or [])
+                    if removed_ids:
+                        _gc_theory_candidate_assets(ctx, removed_ids, owner_user_id=ctx.user_id)
                 except Exception:
                     logger.warning("[HTTP] Failed to clean up theory shell %s after import error", created_id)
                 raise
@@ -1065,6 +1294,7 @@ def commit_theory_import() -> Any:
         if mode == "replace":
             next_delta = parsed_final["delta"]
             next_title = custom_title or existing.get("title") or resolved_title
+            next_images = ctx.theory_service._collect_delta_image_refs(next_delta)
         else:
             prev_ops = list((existing.get("delta") or {}).get("ops") or [])
             imp_ops = list((parsed_final.get("delta") or {}).get("ops") or [])
@@ -1074,13 +1304,14 @@ def commit_theory_import() -> Any:
                     prev_ops.append({"insert": "\n"})
             next_delta = {"ops": prev_ops + imp_ops}
             next_title = custom_title or existing.get("title") or resolved_title
+            next_images = merged_images
 
         item = ctx.theory_service.update_theory(
             target_theory_id,
             {
                 "title": next_title,
                 "delta": next_delta,
-                "images": merged_images,
+                "images": next_images,
                 "updated_by_user_id": ctx.user_id,
             },
         )

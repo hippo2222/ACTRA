@@ -27,8 +27,9 @@ from urllib.parse import unquote
 
 from werkzeug.utils import secure_filename
 
+from services.image_normalizer import ImageNormalizationError
 from services.package_io import PackageIO
-from services.theory_service import TheoryService
+from services.theory_service import TheoryService, TheoryValidationError
 
 StoreImageCallback = Callable[[str, bytes, str], Optional[str]]
 
@@ -959,7 +960,8 @@ def _parse_markdown_to_ops(
 # ---------------------------------------------------------------------------
 
 class _TheoryHtmlParser(HTMLParser):
-    _SKIP_TAGS = {"script", "style", "iframe", "noscript", "svg", "head", "title", "meta", "link"}
+    _SKIP_TAGS = {"script", "style", "iframe", "noscript", "svg", "head", "title"}
+    _VOID_SKIP_TAGS = {"meta", "link", "base"}
     _BLOCK_TAGS = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "li", "pre", "hr", "table"}
 
     def __init__(self, ctx: _ImportContext, sanitizer_helper: TheoryService) -> None:
@@ -1062,6 +1064,8 @@ class _TheoryHtmlParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         tag = tag.lower()
         attrs_dict = {k.lower(): (v or "") for k, v in attrs}
+        if tag in self._VOID_SKIP_TAGS:
+            return
         if tag in self._SKIP_TAGS:
             self._skip_depth += 1
             return
@@ -1446,7 +1450,16 @@ class TheoryFileImportService:
         uploaded_refs: List[str] = []
         if store_image is not None:
             for img in ctx.embedded_images:
-                saved_ref = store_image(img.filename, img.data, img.content_type)
+                try:
+                    saved_ref = store_image(img.filename, img.data, img.content_type)
+                except (TheoryValidationError, ImageNormalizationError):
+                    ctx.images_skipped += 1
+                    ctx.add_warning(
+                        "image_invalid",
+                        "the.import_warn_image_invalid",
+                        name=img.filename,
+                    )
+                    continue
                 if saved_ref:
                     token_to_ref[img.placeholder_token] = saved_ref
                     uploaded_refs.append(saved_ref)

@@ -547,6 +547,7 @@ def _delete_owned_hosted_postgres_records(ctx: Any, user_id: str) -> Dict[str, i
     owned_catalog_item_ids: List[str] = []
     owned_complex_item_ids: List[str] = []
     owned_theory_item_ids: List[str] = []
+    owned_asset_locators: List[Tuple[str, str]] = []
     owned_asset_paths: List[Path] = []
     owned_microcards_deck_ids: List[str] = []
 
@@ -582,9 +583,8 @@ def _delete_owned_hosted_postgres_records(ctx: Any, user_id: str) -> Dict[str, i
             for row in cur.fetchall() or []:
                 storage_root = str((row or [None, None, None])[1] or "").strip()
                 storage_rel_path = str((row or [None, None, None])[2] or "").strip()
-                resolved_path = _resolve_managed_storage_path(ctx, storage_root, storage_rel_path)
-                if resolved_path is not None:
-                    owned_asset_paths.append(resolved_path)
+                if storage_root and storage_rel_path:
+                    owned_asset_locators.append((storage_root, storage_rel_path))
 
             cur.execute(
                 """
@@ -721,6 +721,28 @@ def _delete_owned_hosted_postgres_records(ctx: Any, user_id: str) -> Dict[str, i
                 (clean_user_id,),
             )
             report["assets_deleted"] = int(cur.rowcount or 0)
+
+            # Shared CAS blobs may still be referenced by other users' assets:
+            # only unlink physical files whose remaining locator refcount is 0.
+            seen_locators = set()
+            for storage_root, storage_rel_path in owned_asset_locators:
+                locator = (storage_root, storage_rel_path)
+                if locator in seen_locators:
+                    continue
+                seen_locators.add(locator)
+                cur.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM actra_hosted_assets
+                    WHERE storage_root = %s AND storage_rel_path = %s
+                    """,
+                    (storage_root, storage_rel_path),
+                )
+                remaining_row = cur.fetchone()
+                if int((remaining_row or [0])[0] or 0) == 0:
+                    resolved_path = _resolve_managed_storage_path(ctx, storage_root, storage_rel_path)
+                    if resolved_path is not None:
+                        owned_asset_paths.append(resolved_path)
 
     for asset_path in owned_asset_paths:
         try:

@@ -130,6 +130,13 @@ def svc(tmp_path, persistence_settings):
     return service
 
 
+_MIN_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+    b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
 def _theory_payload(theory_id="th_hosted", title="Hosted Theory"):
     return {
         "id": theory_id,
@@ -158,12 +165,12 @@ def test_hosted_theory_service_persists_crud_history_restore_and_images_without_
     assert updated["title"] == "Hosted Theory Updated"
 
     upload = FileStorage(
-        stream=io.BytesIO(b"fake-png"),
+        stream=io.BytesIO(_MIN_PNG),
         filename="hosted.png",
         content_type="image/png",
     )
     image_result = svc.add_image("th_hosted", upload)
-    assert image_result["path"].endswith("hosted.png")
+    assert image_result["path"].endswith("hosted.webp")
     assert svc.get_theory("th_hosted")["images"] == [image_result["path"]]
     assert (tmp_path / image_result["path"]).exists()
 
@@ -222,3 +229,47 @@ def test_hosted_theory_service_blocks_shadow_writes_when_postgres_is_unavailable
 
     assert exc_info.value.operation == "theories.write"
     assert exc_info.value.reason == "postgres_unavailable_for_test"
+
+
+def test_hosted_theory_service_with_asset_service_stores_cas_without_shadow_images_and_clones_cleanly(tmp_path, persistence_settings):
+    from services.hosted_asset_service import HostedAssetService  # type: ignore
+    from tests.test_hosted_asset_service import _InMemoryHostedAssetRepository  # type: ignore
+
+    asset_service = HostedAssetService(data_dir=str(tmp_path), persistence_settings=persistence_settings)
+    asset_service.repository = _InMemoryHostedAssetRepository()
+
+    service = HostedTheoryService(
+        data_dir=str(tmp_path),
+        persistence_settings=persistence_settings,
+        asset_service=asset_service,
+    )
+    service.repository = _InMemoryHostedTheoryMetadataRepository()
+    service.content_repository = _InMemoryHostedTheoryContentRepository()
+
+    service.create_theory(_theory_payload())
+    upload = FileStorage(stream=io.BytesIO(_MIN_PNG), filename="schema.png", content_type="image/png")
+    res = service.add_image("th_hosted", upload, owner_user_id="owner-hosted")
+    assert res["asset_id"].startswith("asset_")
+    assert res["asset_url"] == f"/api/assets/{res['asset_id']}/content"
+    assert "path" not in res
+    # Zero shadow files under data/complexes/theories
+    assert list((tmp_path / "complexes" / "theories").rglob("*")) == []
+
+    service.update_theory(
+        "th_hosted",
+        {
+            "delta": {"ops": [{"insert": {"image": res["asset_url"]}}, {"insert": "\n"}]},
+            "images": [res["asset_url"]],
+        },
+    )
+
+    cloned = service.clone_theory("th_hosted", title="Cloned", created_by_user_id="other-user")
+    assert len(cloned["images"]) == 1
+    assert cloned["images"][0] != res["asset_url"]
+    assert cloned["images"][0].startswith("/api/assets/")
+    # Single shared CAS blob on disk despite two distinct asset records
+    blobs = [p for p in persistence_settings.asset_blobs_root().rglob("*") if p.is_file()]
+    assert len(blobs) == 1
+
+    deleted = service.delete_theory("th_hosted")
+    assert res["asset_id"] in deleted["removed_asset_ids"]

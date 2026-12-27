@@ -412,3 +412,53 @@ def test_validate_theory_blocks_cross_theory_and_unicode_and_dedup():
     assert normalized["task_block_mappings"]["module_01/topic_01/task_003"] == ["blk_ohm", "blk_optics"]
 
 
+def test_validate_theory_blocks_linked_library_theory_id_roundtrip():
+    payload = {
+        "name": "Комплекс со связанной теорией из каталога",
+        "tasks": ["module_01/topic_01/task_001"],
+        "theory_mode": "override",
+        "theory_link": {
+            "source_kind": "linked_library",
+            "library_entry_id": "lib_entry_abc123",
+            "relation": "link",
+            "title_cache": "Каталожная теория",
+        },
+        "theory_blocks": {
+            "blk_cat_1": {
+                "label": "Введение",
+                "color": "hsla(138, 65%, 70%, 0.35)",
+                "color_border": "hsla(138, 75%, 45%, 1)",
+            },
+        },
+        "theory_block_ranges": [
+            {
+                "block_id": "blk_cat_1",
+                "theory_id": "linked:lib_entry_abc123",
+                "line_start": 0,
+                "line_end": 3,
+            },
+        ],
+        "theory_block_versions": {
+            "linked:lib_entry_abc123": "2026-12-26T12:00:00Z",
+        },
+        "task_block_mappings": {
+            "module_01/topic_01/task_001": ["blk_cat_1"],
+        },
+    }
+
+    normalized, errors = validate_and_normalize_create_payload(payload)
+    assert errors == []
+    assert normalized is not None
+    assert normalized["theory_block_ranges"] == [
+        {
+            "block_id": "blk_cat_1",
+            "theory_id": "linked:lib_entry_abc123",
+            "line_start": 0,
+            "line_end": 3,
+        }
+    ]
+    assert normalized["theory_block_versions"] == {"linked:lib_entry_abc123": "2026-12-26T12:00:00Z"}
+    assert normalized["task_block_mappings"] == {"module_01/topic_01/task_001": ["blk_cat_1"]}
+
+
+

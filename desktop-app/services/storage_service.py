@@ -551,11 +551,20 @@ class StorageService:
                     }
                 # Point
                 elif item_type == 'point' or (isinstance(point, (list, tuple)) and len(point) >= 2):
-                    t = {
-                        'shape': 'point',
-                        'point': [point[0], point[1]],
-                        'label': label,
-                    }
+                    if isinstance(point, (list, tuple)) and len(point) >= 2:
+                        px, py = point[0], point[1]
+                    elif isinstance(item.get('x'), (int, float)) and isinstance(item.get('y'), (int, float)):
+                        px, py = item['x'], item['y']
+                    else:
+                        px, py = None, None
+                    if px is not None and py is not None:
+                        t = {
+                            'shape': 'point',
+                            'point': [px, py],
+                            'label': label,
+                        }
+                        if isinstance(item.get('radius'), (int, float)):
+                            t['radius'] = item['radius']
                 # Span
                 elif item_type == 'span' or (item.get('start') is not None and item.get('end') is not None):
                     t = {
