@@ -23,11 +23,18 @@ def test_ai_generation_full_cycle_e2e(page, local_server):
     # Wait for the dashboard catalog to load
     page.wait_for_function("() => window.dashboard && window.dashboard.catalog && window.dashboard.catalog.length > 0", timeout=15000)
 
-    # Open the import modal directly via JS to avoid localization and scrim dependency, override in-development flag
+    # Open the legacy inline import modal directly (showImportModal now navigates to /import)
     page.evaluate("""
-        if(window.dashboard && window.dashboard.importManager) {
+        if (window.dashboard && window.dashboard.importManager) {
             window.dashboard.importManager.isInternalAiGenerationInDevelopment = () => false;
-            window.dashboard.showImportModal();
+            const modal = document.getElementById('import-modal');
+            if (modal) {
+                modal.classList.remove('hidden', 'closing');
+                if (typeof modal.showModal === 'function' && !modal.open) {
+                    modal.showModal();
+                }
+            }
+            window.dashboard.openDirectImportWorkspace();
             window.dashboard.importManager.setImportMode('ai');
             window.dashboard.importManager.goToStep(1);
         }
