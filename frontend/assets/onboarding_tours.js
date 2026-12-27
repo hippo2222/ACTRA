@@ -67,7 +67,8 @@
                         '[data-onboarding-target="main-author-complex-editor-card"]',
                         '[data-onboarding-target="main-author-theory-center-card"]',
                         '[data-global-nav="/theory-center"]',
-                        '[data-global-nav="/editor"]'
+                        '[data-global-nav="/editor"]',
+                        '[data-global-nav="/import"]'
                     ],
                     placement: 'bottom',
                     kicker: wt('tours.main_dashboard_work_contour.author_tools.kicker', 'Инструменты авторов'),
@@ -75,6 +76,7 @@
                         {
                             target: '[data-onboarding-target="main-author-task-editor-card"]',
                             placement: 'bottom',
+                            keepPlacement: true,
                             rowGroup: 'main-author-tools',
                             rowInset: 12,
                             width: 260,
@@ -86,6 +88,7 @@
                         {
                             target: '[data-onboarding-target="main-author-complex-editor-card"]',
                             placement: 'bottom',
+                            keepPlacement: true,
                             rowGroup: 'main-author-tools',
                             rowInset: 12,
                             width: 225,
@@ -97,6 +100,7 @@
                         {
                             target: '[data-onboarding-target="main-author-theory-center-card"]',
                             placement: 'bottom',
+                            keepPlacement: true,
                             rowGroup: 'main-author-tools',
                             rowInset: 12,
                             width: 270,
@@ -104,6 +108,16 @@
                             offsetY: 20,
                             title: wt('tours.main_dashboard_work_contour.author_tools.c2_title', 'Центр теории'),
                             body: wt('tours.main_dashboard_work_contour.author_tools.c2_body', 'Центр теории помогает хранить материалы, связывать их с темами и прикреплять к комплексам как учебный контекст.')
+                        },
+                        {
+                            target: '[data-global-nav="/import"]',
+                            placement: 'bottom',
+                            keepPlacement: true,
+                            width: 280,
+                            offsetX: 0,
+                            offsetY: 16,
+                            title: wt('tours.main_dashboard_work_contour.author_tools.c3_title', 'Центр импорта'),
+                            body: wt('tours.main_dashboard_work_contour.author_tools.c3_body', 'Отдельный раздел для быстрой загрузки заданий из текста, ZIP-архивов или теории через ИИ, а также конспектов и комплексов по коду доступа.')
                         }
                     ]
                 },
@@ -3739,6 +3753,136 @@
                             variant: 'create-task-training',
                             title: wt('tours.editor_dashboard_authoring.editor_dashboard_create_task.c2_title', 'Обучение по типам'),
                             body: wt('tours.editor_dashboard_authoring.editor_dashboard_create_task.c2_body', 'Подробные подсказки для конкретных типов заданий не запускаются принудительно. Их можно открыть из справочника или кнопки помощи внутри выбранного редактора.')
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            tourId: 'import-center-guide',
+            version: 1,
+            referenceCategory: 'import',
+            referenceTags: [
+                wt('tours.import_center_guide.tag_import', 'импорт'),
+                wt('tours.import_center_guide.tag_tasks', 'задания'),
+                wt('tours.import_center_guide.tag_theory', 'теория'),
+                wt('tours.import_center_guide.tag_complex', 'комплекс'),
+                wt('tours.import_center_guide.tag_acceptance', 'приёмка')
+            ],
+            referenceOrder: 65,
+            route: ['/import'],
+            autoStart: !(typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('flow')),
+            autoStartDelay: 900,
+            totalStates: 3,
+            title: wt('tours.import_center_guide.title', 'Центр импорта: источники, пауза и приёмка'),
+            summary: wt('tours.import_center_guide.summary', 'Единая точка загрузки заданий, теорий и комплексов, отложенные черновики и проверка заданий перед сохранением.'),
+            steps: [
+                {
+                    id: 'import-hub-sources',
+                    targets: [
+                        '[data-onboarding-target="import-hub-cards"]',
+                        '[data-onboarding-target="import-hub-text-card"]',
+                        '[data-onboarding-target="import-hub-theory-card"]',
+                        '[data-onboarding-target="import-hub-complex-card"]'
+                    ],
+                    placement: 'bottom',
+                    kicker: wt('tours.import_center_guide.hub_sources.kicker', 'Выбор источника'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="import-hub-zip-card"]',
+                            placement: 'top',
+                            keepPlacement: true,
+                            width: 340,
+                            offsetX: 0,
+                            offsetY: -12,
+                            title: wt('tours.import_center_guide.hub_sources.c0_title', 'Задания из текста, архива или ИИ'),
+                            body: wt('tours.import_center_guide.hub_sources.c0_body', 'Верхний ряд объединяет загрузку заданий из текстовой разметки, ZIP-архивов с изображениями и пошаговую генерацию по теории через ИИ.')
+                        },
+                        {
+                            target: '[data-onboarding-target="import-hub-theory-card"]',
+                            placement: 'bottom',
+                            keepPlacement: true,
+                            width: 320,
+                            offsetX: 0,
+                            offsetY: 16,
+                            title: wt('tours.import_center_guide.hub_sources.c1_title', 'Теория из файла'),
+                            body: wt('tours.import_center_guide.hub_sources.c1_body', 'Импортирует Markdown, DOCX, HTML, TXT или ZIP с картинками в Центр теории, позволяет сразу привязать конспект к теме и перейти к созданию заданий.')
+                        },
+                        {
+                            target: '[data-onboarding-target="import-hub-complex-card"]',
+                            placement: 'bottom',
+                            keepPlacement: true,
+                            width: 300,
+                            offsetX: 0,
+                            offsetY: 16,
+                            title: wt('tours.import_center_guide.hub_sources.c2_title', 'Импорт комплекса'),
+                            body: wt('tours.import_center_guide.hub_sources.c2_body', 'Позволяет добавить готовый комплекс по коду доступа автора или восстановить его из экспортированного ZIP-архива.')
+                        }
+                    ]
+                },
+                {
+                    id: 'import-hub-paused',
+                    targets: [
+                        '[data-onboarding-target="import-paused-section"]'
+                    ],
+                    placement: 'top',
+                    readySelector: '[data-onboarding-target="import-paused-section"]:not(.is-hidden)',
+                    kicker: wt('tours.import_center_guide.hub_paused.kicker', 'Отложенные черновики'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="import-paused-section"]',
+                            placement: 'top',
+                            width: 340,
+                            offsetX: 0,
+                            offsetY: -18,
+                            title: wt('tours.import_center_guide.hub_paused.c0_title', 'Незавершённые импорты'),
+                            body: wt('tours.import_center_guide.hub_paused.c0_body', 'Текстовый импорт и генерацию через ИИ можно поставить на паузу кнопкой «Отложить». Черновики появляются здесь, чтобы продолжить с того же места без потери данных.')
+                        }
+                    ]
+                },
+                {
+                    id: 'import-acceptance-workbench',
+                    targets: [
+                        '[data-onboarding-target="import-taw-queue"]',
+                        '[data-onboarding-target="import-taw-stage"]',
+                        '[data-onboarding-target="import-taw-rail"]'
+                    ],
+                    placement: 'bottom',
+                    controlPlacement: 'bottom-right',
+                    controlPlacementLocked: true,
+                    readySelector: '[data-onboarding-target="import-taw-stage"]',
+                    kicker: wt('tours.import_center_guide.acceptance.kicker', 'Проверка и приёмка'),
+                    callouts: [
+                        {
+                            target: '[data-onboarding-target="import-taw-queue"]',
+                            placement: 'right',
+                            keepPlacement: true,
+                            width: 230,
+                            offsetX: 14,
+                            offsetY: 165,
+                            title: wt('tours.import_center_guide.acceptance.c0_title', 'Очередь и отбор'),
+                            body: wt('tours.import_center_guide.acceptance.c0_body', 'Галочки определяют, какие задания попадут в сохранение. Фильтры помогают быстро найти задания с предупреждениями или отобрать нужный тип.')
+                        },
+                        {
+                            target: '[data-onboarding-target="import-taw-stage"]',
+                            positionTarget: '[data-onboarding-target="import-taw-stage"] .ic-card',
+                            placement: 'bottom',
+                            keepPlacement: true,
+                            width: 300,
+                            offsetX: 0,
+                            offsetY: 18,
+                            title: wt('tours.import_center_guide.acceptance.c1_title', 'Живой предпросмотр'),
+                            body: wt('tours.import_center_guide.acceptance.c1_body', 'Переключайте «С эталоном» и «Как видит ученик», чтобы проверить текст, ответы и механику поиска ошибок в тексте прямо перед импортом.')
+                        },
+                        {
+                            target: '[data-onboarding-target="import-taw-rail"]',
+                            placement: 'left',
+                            keepPlacement: true,
+                            width: 230,
+                            offsetX: -14,
+                            offsetY: 165,
+                            title: wt('tours.import_center_guide.acceptance.c2_title', 'Сводка и лимиты'),
+                            body: wt('tours.import_center_guide.acceptance.c2_body', 'Правая панель показывает итог пакета, оставшиеся слоты тарифа и правило обработки дубликатов для ZIP-архивов.')
                         }
                     ]
                 }

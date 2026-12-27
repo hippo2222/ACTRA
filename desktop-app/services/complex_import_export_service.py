@@ -521,7 +521,13 @@ class ComplexImportExportService:
             if not in_archive and not in_storage:
                 missing_deps.append(f"task:{task_ref}")
 
+        result["task_count"] = len(normalized_new.get("tasks", []))
         theory_link = normalized_new.get("theory_link")
+        result["theory_count"] = (
+            1
+            if isinstance(theory_link, dict) and str(theory_link.get("theory_id") or "").strip()
+            else 0
+        )
         if isinstance(theory_link, dict):
             theory_id = theory_link.get("theory_id")
             if isinstance(theory_id, str) and theory_id.strip():

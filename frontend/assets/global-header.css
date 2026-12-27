@@ -378,10 +378,10 @@
     background: var(--color-primary);
 }
 
-/* Stage 1: below ~1500px the five nav labels no longer fit beside the
-   action cluster, so the centered nav spills over the brand and "Create"
-   button. Collapse nav labels to icons first (they free the most space). */
-@media (max-width: 1500px) {
+/* Stage 1: below ~1660px the six nav labels no longer fit beside the
+   action cluster across ru/en/uk with long usernames, so collapse nav
+   labels to icons first (they free the most space). */
+@media (max-width: 1660px) {
     .global-header__link span:not(.material-symbols-outlined) {
         display: none;
     }

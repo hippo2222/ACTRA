@@ -50,6 +50,11 @@ from flask import (
 from werkzeug.utils import secure_filename
 
 from api.complexes_api import validate_and_normalize_theory_link
+from services.image_normalizer import (
+    ImageNormalizationError,
+    MAX_RAW_IMAGE_BYTES,
+    read_bounded_stream,
+)
 from task_system.models.test_parser import TestFileParser
 from task_system.models.test_task import TestTask
 
@@ -1620,6 +1625,13 @@ def import_check() -> Any:
 
         if isinstance(report, dict):
             report["cache_id"] = cache_id
+            from routes.import_routes import resolve_task_display_kind
+            for item in (report.get("tasks") or []):
+                if isinstance(item, dict) and not item.get("display_kind"):
+                    item["display_kind"] = resolve_task_display_kind(
+                        item.get("type", ""),
+                        item.get("data") if isinstance(item.get("data"), dict) else item,
+                    )
             limits_svc = getattr(ctx, "workspace_limits_service", None)
             if limits_svc:
                 report["workspace_limits"] = limits_svc.get_summary(ctx.user_id)
@@ -1711,6 +1723,16 @@ def import_confirm() -> Any:
         except (json.JSONDecodeError, TypeError):
             pass
 
+        task_title_overrides = {}
+        try:
+            raw_titles = request.form.get("task_title_overrides", "")
+            if raw_titles:
+                parsed_titles = json.loads(raw_titles)
+                if isinstance(parsed_titles, dict):
+                    task_title_overrides = parsed_titles
+        except (json.JSONDecodeError, TypeError):
+            pass
+
         params = {
             "conflict_resolution": request.form.get("conflict_resolution", "skip"),
             "target_module_id": request.form.get("target_module_id"),
@@ -1719,6 +1741,7 @@ def import_confirm() -> Any:
             "per_task_conflict": per_task_conflict,
             "current_user_id": ctx.user_id,
             "excluded_tasks": excluded_tasks,
+            "task_title_overrides": task_title_overrides,
         }
 
         temp_path = None
@@ -2059,6 +2082,13 @@ def import_complexes_check() -> Any:
         _complex_import_archive_cache[cache_id] = (temp_path, time.time())
         if isinstance(report, dict):
             report["cache_id"] = cache_id
+            from routes.import_routes import resolve_task_display_kind
+            for item in (report.get("tasks") or []):
+                if isinstance(item, dict) and not item.get("display_kind"):
+                    item["display_kind"] = resolve_task_display_kind(
+                        item.get("type", ""),
+                        item.get("data") if isinstance(item.get("data"), dict) else item,
+                    )
             limits_svc = getattr(ctx, "workspace_limits_service", None)
             if limits_svc:
                 report["workspace_limits"] = limits_svc.get_summary(ctx.user_id)
@@ -2833,6 +2863,15 @@ def set_editor_topic_theory_link(module_id: str, topic_id: str) -> Any:
 def upload_editor_image() -> Any:
     """Upload image for a specific task and return hosted-safe media references."""
     try:
+        max_envelope_bytes = MAX_RAW_IMAGE_BYTES + (2 * 1024 * 1024)
+        if request.content_length is not None and int(request.content_length) > max_envelope_bytes:
+            return jsonify({
+                "ok": False,
+                "error": "payload_too_large",
+                "message_key": "the.err_payload_too_large",
+                "message_params": {"limit_mb": max(1, round(MAX_RAW_IMAGE_BYTES / (1024 * 1024)))},
+            }), 413
+
         ctx = get_ctx()
         module_id = request.form.get("module")
         topic_id = request.form.get("topic")
@@ -2852,19 +2891,63 @@ def upload_editor_image() -> Any:
             return jsonify({"ok": False, "error": "no_selected_file"}), 400
 
         filename = secure_filename(file.filename)
+        try:
+            raw_bytes = read_bounded_stream(file.stream, max_bytes=MAX_RAW_IMAGE_BYTES)
+        except ImageNormalizationError as exc:
+            return jsonify(exc.to_payload()), exc.http_status
+        upload_digest = hashlib.sha256(raw_bytes).hexdigest()
+        try:
+            file.stream.seek(0)
+        except Exception:
+            pass
+
+        limits_service = getattr(ctx, "workspace_limits_service", None)
+        assert_storage = getattr(limits_service, "assert_can_store_media_bytes", None) if limits_service is not None else None
+        if callable(assert_storage):
+            assert_storage(ctx.user_id, len(raw_bytes), content_sha256=upload_digest)
+
+        asset_service = getattr(ctx, "asset_service", None)
+        if hosted_runtime and asset_service is None:
+            return _hosted_editor_asset_degraded_response(
+                error="hosted_asset_contract_blocked",
+                operation="editor.upload_image",
+                reason="asset_service_required_in_hosted_runtime",
+                route_contract={"mode": "upload_image", "public_api": False},
+            )
+
+        # In hosted_web, store bytes directly in shared CAS without duplicating under data/modules/
+        if hosted_runtime and asset_service is not None and hasattr(asset_service, "register_bytes"):
+            try:
+                asset = asset_service.register_bytes(
+                    raw_bytes,
+                    owner_user_id=getattr(ctx, "user_id", None),
+                    visibility_scope="private_workspace",
+                    asset_kind="editor_task_image",
+                    original_filename=filename or "image.png",
+                    mime_type=getattr(file, "content_type", None),
+                    metadata={
+                        "module_id": module_id,
+                        "topic_id": topic_id,
+                        "task_id": task_id,
+                    },
+                )
+            except Exception:
+                logger.exception("[HTTP] Hosted CAS registration failed for editor image %s", filename)
+                return jsonify({"ok": False, "error": "asset_registration_failed"}), 500
+            asset_id = str(asset.get("asset_id") or "").strip()
+            asset_url = str(asset.get("asset_url") or "").strip()
+            if not (asset_id or asset_url):
+                return _hosted_editor_asset_degraded_response(
+                    error="hosted_asset_contract_blocked",
+                    operation="editor.upload_image",
+                    reason="asset_id_or_asset_url_required_in_hosted_runtime",
+                    route_contract={"mode": "upload_image", "public_api": False},
+                )
+            return jsonify({"ok": True, "asset_id": asset_id, "asset_url": asset_url})
 
         task_dir = _resolve_task_dir(module_id, topic_id, task_id)
         images_dir = task_dir / "images"
         images_dir.mkdir(parents=True, exist_ok=True)
-
-        upload_hasher = hashlib.sha256()
-        while True:
-            chunk = file.stream.read(8192)
-            if not chunk:
-                break
-            upload_hasher.update(chunk)
-        upload_digest = upload_hasher.hexdigest()
-        file.stream.seek(0)
 
         def _hash_existing_image(path: Path) -> Optional[str]:
             try:
@@ -2999,6 +3082,8 @@ def upload_editor_image() -> Any:
 
     except PremiumArchivedContentError as exc:
         return _premium_archive_response(exc)
+    except WorkspaceLimitError as exc:
+        return _workspace_limit_response(exc)
     except Exception as exc:
         logger.exception("[HTTP] Failed to upload image: %s", exc)
         return jsonify({"ok": False, "error": str(exc)}), 500

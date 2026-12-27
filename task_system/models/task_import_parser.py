@@ -184,6 +184,8 @@ class TaskImportParser(ABC):
             'open_answer': 'Открытый ответ',
             'sequence_assembly': 'Последовательность',
             'click': 'Клик',
+            'text_errors': 'Поиск ошибок',
+            'text_choice': 'Выбор утверждений',
             'image_labeling': 'Подписи на рисунке',
             'test': 'Тест'
         }

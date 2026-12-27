@@ -7809,37 +7809,17 @@ class EditorDashboard {
     }
 
     showImportModal() {
-        const modal = document.getElementById('import-modal');
-        if (!modal) {
-            console.error('[Dashboard] Import modal not found');
-            return;
-        }
-
-        if (!modal._cancelListenerAdded) {
-            modal.addEventListener('cancel', (e) => {
-                e.preventDefault();
-                const taskDetailOverlay = document.getElementById('task-detail-overlay');
-                if (taskDetailOverlay) {
-                    taskDetailOverlay.remove();
-                    return;
-                }
-                this.closeImportModal();
-            });
-            modal._cancelListenerAdded = true;
-        }
-
-        modal.classList.remove('hidden', 'closing');
-
-        if (typeof modal.showModal === 'function' && !modal.open) {
-            modal.showModal();
+        const query = new URLSearchParams();
+        query.set('flow', 'text');
+        const moduleId = this.activeModuleId || this.currentModuleId;
+        const topicId = this.activeTopicId || this.currentTopicId;
+        if (moduleId) query.set('module', moduleId);
+        if (topicId) query.set('topic', topicId);
+        const targetUrl = '/import?' + query.toString();
+        if (typeof window.navigateWithTransition === 'function') {
+            window.navigateWithTransition(targetUrl);
         } else {
-            modal.classList.remove('hidden');
-        }
-
-        if (this.importManager) {
-            this.openDirectImportWorkspace();
-        } else {
-            console.error('[Dashboard] ImportManager not initialized');
+            window.location.href = targetUrl;
         }
     }
 
@@ -7883,12 +7863,17 @@ class EditorDashboard {
 
     openTaskImportStudio() {
         const query = new URLSearchParams();
+        query.set('flow', 'studio');
         const moduleId = this.activeModuleId || this.currentModuleId;
         const topicId = this.activeTopicId || this.currentTopicId;
         if (moduleId) query.set('module', moduleId);
         if (topicId) query.set('topic', topicId);
-        const qs = query.toString();
-        window.location.href = '/editor/Task_Import_Studio.html' + (qs ? '?' + qs : '');
+        const targetUrl = '/import?' + query.toString();
+        if (typeof window.navigateWithTransition === 'function') {
+            window.navigateWithTransition(targetUrl);
+        } else {
+            window.location.href = targetUrl;
+        }
     }
 
     showTheoryAnalysisModal(intent = 'analysis') {

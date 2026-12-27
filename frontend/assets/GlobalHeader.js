@@ -63,6 +63,7 @@
         { section: 'complexes', i18nKey: 'nav.complexes', icon: 'inventory_2',    href: '/complexes' },
         { section: 'theory',    i18nKey: 'nav.theory',    icon: 'hub',            href: '/theory-center' },
         { section: 'editor',    i18nKey: 'nav.editor',    icon: 'edit_document',  href: '/editor' },
+        { section: 'import',    i18nKey: 'nav.import',    icon: 'upload_file',    href: '/import' },
     ];
 
     var CREATE_ITEMS = [
@@ -99,6 +100,7 @@
         if (path === '/complexes' || path === '/ui/complexes') return 'complexes';
         if (path === '/theory-center' || path === '/ui/theory-center' || path.endsWith('/Theory_Center.html')) return 'theory';
         if (path === '/editor' || path === '/ui/editor') return 'editor';
+        if (path === '/import' || path === '/ui/import') return 'import';
         if (path === '/reference' || path === '/ui/reference') return 'reference';
         return '';
     }
@@ -255,7 +257,7 @@
             '<button class="global-header__profile" type="button" data-profile-menu-anchor aria-haspopup="menu" aria-expanded="false" style="position:relative">' +
             '<img src="' + escapeHtml(avatarSrc) + '" class="global-header__avatar" alt="" id="headerAvatar" data-global-avatar>' +
             '<span class="global-header__plan-badge' + (isPremium ? ' is-premium' : '') + '" data-global-plan-badge' + (hasBadge ? '' : ' hidden') + '>' + escapeHtml(planText) + '</span>' +
-            '<span class="global-header__user-name" id="headerUserName" data-global-user-name>' + escapeHtml(displayName) + '</span>' +
+            '<span class="global-header__user-name" id="headerUserName" data-global-user-name title="' + escapeHtml(displayName) + '">' + escapeHtml(displayName) + '</span>' +
             '<span class="material-symbols-outlined" aria-hidden="true">expand_more</span>' +
             '<span data-global-author-alert-dot hidden aria-hidden="true" style="position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:999px;background:#EF4444;box-shadow:0 0 0 2px var(--color-surface-1, #fff);pointer-events:none"></span>' +
             '</button>' +
@@ -297,8 +299,11 @@
                 if (name) {
                     if (normalized.displayName) {
                         if (name.textContent !== normalized.displayName) name.textContent = normalized.displayName;
+                        name.title = normalized.displayName;
                     } else {
-                        name.textContent = _tf('header.profile_fallback', 'Profile');
+                        var fb = _tf('header.profile_fallback', 'Profile');
+                        name.textContent = fb;
+                        name.title = fb;
                     }
                 }
                 if (planBadge) {

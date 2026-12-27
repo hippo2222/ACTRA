@@ -1453,6 +1453,60 @@ def serve_theory_editor_ui_legacy() -> Any:
 
 
 # ---------------------------------------------------------------------------
+# Import Center Domain UI
+# ---------------------------------------------------------------------------
+
+def _resolve_import_center_dir() -> Path | None:
+    dirs = _get_ui_dirs()
+    explicit = dirs.get("IMPORT_CENTER_UI_DIR")
+    if explicit and Path(explicit).exists():
+        return Path(explicit)
+    editor_dir = dirs.get("EDITOR_UI_DIR")
+    if editor_dir:
+        candidate = Path(editor_dir).parent / "ImportCenter"
+        if candidate.exists():
+            return candidate
+    return None
+
+
+@static_bp.route("/import", methods=["GET"])
+@static_bp.route("/import/", methods=["GET"])
+def serve_import_center_ui() -> Any:
+    """Serve the unified Import Center domain UI."""
+    ic_dir = _resolve_import_center_dir()
+    if not ic_dir:
+        logger.error("[HTTP] ImportCenter UI dir not found")
+        return jsonify({"ok": False, "error": "import_center_ui_not_found"}), 500
+
+    resp = send_from_directory(ic_dir, "index.html")
+    try:
+        resp.headers["Cache-Control"] = "no-store"
+    except Exception:
+        pass
+    return resp
+
+
+@static_bp.route("/ui/import", methods=["GET"])
+@static_bp.route("/ui/import/", methods=["GET"])
+def serve_import_center_ui_legacy() -> Any:
+    return _legacy_redirect("/import")
+
+
+@static_bp.route("/import-center/<path:filename>", methods=["GET"])
+def serve_import_center_asset(filename: str) -> Any:
+    """Serve JS/CSS assets for the Import Center domain."""
+    ic_dir = _resolve_import_center_dir()
+    if not ic_dir:
+        return jsonify({"ok": False, "error": "import_center_ui_not_found"}), 500
+    resp = send_from_directory(ic_dir, filename)
+    try:
+        resp.headers["Cache-Control"] = "no-store"
+    except Exception:
+        pass
+    return resp
+
+
+# ---------------------------------------------------------------------------
 # Editor UI
 # ---------------------------------------------------------------------------
 

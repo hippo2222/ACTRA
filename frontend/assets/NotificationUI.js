@@ -9,19 +9,45 @@
  */
 window.NotificationUI = (function () {
     // ── helpers ──────────────────────────────────────────────────────────
+    function _resolveToastTopOffset() {
+        try {
+            const header = document.querySelector('header, .cx-editor-header, .global-header');
+            if (header) {
+                const cs = window.getComputedStyle(header);
+                if (cs.display !== 'none' && cs.visibility !== 'hidden') {
+                    const r = header.getBoundingClientRect();
+                    if (r.height >= 40 && r.top <= 8 && r.bottom <= 120) {
+                        return `${Math.ceil(r.bottom) + 8}px`;
+                    }
+                }
+            }
+        } catch (_) {}
+        return '0px';
+    }
+
+    function _isDarkThemeActive() {
+        const root = document.documentElement;
+        if (!root) return false;
+        if (root.classList.contains('dark')) return true;
+        const theme = String(root.getAttribute('data-theme') || '').toLowerCase();
+        return theme.startsWith('dark');
+    }
+
     function _ensureContainer() {
         let c = document.getElementById('notify-toast-container');
         if (!c) {
             c = document.createElement('div');
             c.id = 'notify-toast-container';
-            c.className = 'pointer-events-none fixed top-0 right-0 z-[100010] flex max-w-sm flex-col items-end gap-3 overflow-x-hidden p-4 sm:p-6';
+            c.className = 'pointer-events-none fixed top-0 right-0 z-[100010] flex max-w-sm flex-col items-end gap-3 overflow-x-hidden px-4 py-2 sm:px-6';
             c.style.position = 'fixed';
             c.style.right = '0';
-            c.style.top = '0';
+            c.style.top = _resolveToastTopOffset();
             c.style.left = 'auto';
             c.style.bottom = 'auto';
             c.style.zIndex = "100010";
             (document.body || document.documentElement).appendChild(c);
+        } else {
+            c.style.top = _resolveToastTopOffset();
         }
         return c;
     }
@@ -105,16 +131,30 @@ window.NotificationUI = (function () {
         const colors = _COLORS[variant] || _COLORS.info;
         const icon = _ICONS[variant] || 'info';
         const timeoutMs = Number.isFinite(timeout) ? Math.max(0, Number(timeout)) : 0;
+        const isDark = _isDarkThemeActive();
+        const darkVarMap = {
+            success: { bg: 'var(--color-success-dark)', border: 'var(--color-success)', fg: 'var(--color-success-text)' },
+            error: { bg: 'var(--color-error-dark)', border: 'var(--color-error)', fg: 'var(--color-error-text)' },
+            warning: { bg: 'var(--color-warning-dark)', border: 'var(--color-warning)', fg: 'var(--color-warning-text)' },
+            info: { bg: 'var(--color-info-dark)', border: 'var(--color-info)', fg: 'var(--color-info-text)' },
+        };
 
         const el = document.createElement('div');
         el.className =
             `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl border shadow-lg ` +
             `${colors.bg} w-full max-w-sm transform translate-x-[120%] transition-transform duration-300`;
         el.setAttribute('role', 'status');
+        if (isDark && darkVarMap[variant]) {
+            el.style.backgroundColor = darkVarMap[variant].bg;
+            el.style.borderColor = darkVarMap[variant].border;
+        }
 
         const iconEl = document.createElement('span');
         iconEl.className = `material-symbols-outlined text-[20px] ${colors.icon} shrink-0`;
         iconEl.textContent = icon;
+        if (isDark && darkVarMap[variant]) {
+            iconEl.style.color = darkVarMap[variant].fg;
+        }
         el.appendChild(iconEl);
 
         const textWrap = document.createElement('div');
@@ -123,6 +163,9 @@ window.NotificationUI = (function () {
         const textEl = document.createElement('div');
         textEl.className = `text-sm font-medium ${colors.text}`;
         textEl.textContent = String(message || '');
+        if (isDark && darkVarMap[variant]) {
+            textEl.style.color = darkVarMap[variant].fg;
+        }
         textWrap.appendChild(textEl);
 
         let timerEl = null;
@@ -186,6 +229,9 @@ window.NotificationUI = (function () {
             closeBtn.type = 'button';
             closeBtn.className = `shrink-0 p-0.5 rounded hover:bg-black/10 transition-colors ${colors.icon}`;
             closeBtn.innerHTML = '<span class="material-symbols-outlined text-[16px]">close</span>';
+            if (isDark && darkVarMap[variant]) {
+                closeBtn.style.color = darkVarMap[variant].fg;
+            }
             closeBtn.onclick = dismiss;
             actionsEl.appendChild(closeBtn);
         }

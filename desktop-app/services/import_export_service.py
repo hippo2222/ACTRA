@@ -200,9 +200,22 @@ class ImportExportService:
                                 ensure_ascii=False,
                             ).encode("utf-8"),
                         )
+                        answer_key_payload = loaded_task.get("answer_key")
+                        if isinstance(answer_key_payload, dict) and answer_key_payload:
+                            zf.writestr(
+                                f"{arc_root}/answer_key.json",
+                                json.dumps(
+                                    answer_key_payload,
+                                    indent=2,
+                                    ensure_ascii=False,
+                                ).encode("utf-8"),
+                            )
+                        written_arcs = {f"{arc_root}/task.json", f"{arc_root}/answer_key.json"}
                         for portable_rel_path, source_path in staged_assets.items():
                             arc_name = f"{arc_root}/{portable_rel_path}".replace("\\", "/")
-                            zf.write(source_path, arc_name)
+                            if arc_name not in written_arcs and source_path.exists():
+                                zf.write(source_path, arc_name)
+                                written_arcs.add(arc_name)
                         continue
 
                     from routes._context import is_hosted_web_runtime
@@ -219,6 +232,7 @@ class ImportExportService:
                     manifest_topics.add(topic_id)
 
                     staged_assets: Dict[str, Path] = {}
+                    written_arcs = set()
                     for root, _, files in os.walk(task_dir):
                         for file in files:
                             file_path = Path(root) / file
@@ -243,6 +257,7 @@ class ImportExportService:
                                             ensure_ascii=False,
                                         ).encode("utf-8"),
                                     )
+                                    written_arcs.add(arc_name)
                                     continue
                                 except Exception as exc:
                                     self.logger.warning(
@@ -251,10 +266,13 @@ class ImportExportService:
                                         exc,
                                     )
                             zf.write(file_path, arc_name)
+                            written_arcs.add(arc_name)
 
                     for portable_rel_path, source_path in staged_assets.items():
                         arc_name = f"{arc_root}/{portable_rel_path}".replace("\\", "/")
-                        zf.write(source_path, arc_name)
+                        if arc_name not in written_arcs and source_path.exists():
+                            zf.write(source_path, arc_name)
+                            written_arcs.add(arc_name)
                             
                 # Create and add manifest
                 manifest = {
@@ -386,7 +404,10 @@ class ImportExportService:
             if source_path is None:
                 return None
             try:
-                return source_path.resolve().relative_to(task_dir.resolve()).as_posix()
+                rel_inside = source_path.resolve().relative_to(task_dir.resolve()).as_posix()
+                if staged_assets is not None:
+                    staged_assets.setdefault(rel_inside, source_path.resolve())
+                return rel_inside
             except ValueError:
                 if allow_stage_external and staged_assets is not None:
                     return self._make_staged_archive_asset_path(source_path, staged_assets)
@@ -482,8 +503,8 @@ class ImportExportService:
                         "Архив не содержит manifest.json — невозможно проверить совместимость"
                     )
 
-                # Find all task.json files
-                task_files = [f for f in zf.namelist() if f.endswith('task.json')]
+                # Find all task.json files in deterministic posix path order
+                task_files = sorted(f for f in zf.namelist() if f.endswith('task.json'))
                 report["summary"]["total"] = len(task_files)
                 
                 for task_file in task_files:
@@ -494,7 +515,7 @@ class ImportExportService:
                         if task_report['status'] == 'error':
                             report["summary"]["errors"] += 1
                             report["errors"].append({
-                                "id": task_report['id'],
+                                "id": task_report.get('id') or task_file,
                                 "name": task_report.get('name', 'Unknown'),
                                 "error": task_report.get('error', 'Unknown error')
                             })
@@ -565,6 +586,98 @@ class ImportExportService:
                 )
             if not data.get('content') and not data.get('data'):
                 res.setdefault("warnings", []).append("Задание не содержит content/data")
+
+            # Attach normalized preview payload (task.json content + answer_key.json)
+            # so check endpoints can resolve display_kind (e.g. text_errors vs click_image)
+            # and render accurate task previews before import confirmation.
+            preview_data: Dict[str, Any] = {}
+            raw_content = data.get("content") if isinstance(data.get("content"), dict) else {}
+            raw_data = data.get("data") if isinstance(data.get("data"), dict) else {}
+            if raw_data:
+                preview_data.update(raw_data)
+            if raw_content:
+                preview_data.update(raw_content)
+            for top_key in (
+                "prompt", "mode", "subtype", "text", "options", "questions",
+                "levels", "items", "image", "image_path", "background_image",
+                "annotations", "regions", "zones", "targets",
+            ):
+                if top_key in data and top_key not in preview_data:
+                    preview_data[top_key] = data[top_key]
+            answer_key_path = str(Path(task_file_path).parent / "answer_key.json").replace("\\", "/")
+            if answer_key_path in zf.namelist():
+                try:
+                    with zf.open(answer_key_path) as akf:
+                        ak_data = json.load(akf)
+                    if isinstance(ak_data, dict):
+                        for ak_key in (
+                            "mode",
+                            "subtype",
+                            "correct_word_indices",
+                            "error_word_indices",
+                            "error_spans",
+                            "correct_indices",
+                            "correct_answers",
+                            "reference_text",
+                            "reference_answer",
+                            "keywords",
+                            "targets",
+                            "regions",
+                            "zones",
+                            "questions",
+                            "levels",
+                            "correct_order",
+                        ):
+                            if ak_key in ak_data and ak_key not in preview_data:
+                                preview_data[ak_key] = ak_data[ak_key]
+                except Exception:
+                    pass
+            # Resolve embedded preview image from ZIP so visual tasks (click_image, draw, image_labeling)
+            # render with their real image in the pre-import acceptance workbench.
+            img_ref = (
+                preview_data.get("image")
+                or preview_data.get("image_path")
+                or preview_data.get("background_image")
+                or ""
+            )
+            if isinstance(img_ref, str) and img_ref.strip():
+                img_ref_clean = img_ref.strip()
+                if img_ref_clean.startswith("data:image/") and len(img_ref_clean) <= 2_500_000:
+                    preview_data["preview_image_data_url"] = img_ref_clean
+                else:
+                    task_dir_posix = str(Path(task_file_path).parent).replace("\\", "/").strip("/")
+                    rel_clean = img_ref_clean.replace("\\", "/").lstrip("/")
+                    candidates = [
+                        f"{task_dir_posix}/{rel_clean}" if task_dir_posix else rel_clean,
+                        rel_clean,
+                        f"{task_dir_posix}/images/{Path(rel_clean).name}" if task_dir_posix else f"images/{Path(rel_clean).name}",
+                    ]
+                    members_set = set(zf.namelist())
+                    matched_member = next((c for c in candidates if c in members_set), None)
+                    if matched_member:
+                        ext = Path(matched_member).suffix.lower()
+                        mime_map = {
+                            ".png": "image/png",
+                            ".jpg": "image/jpeg",
+                            ".jpeg": "image/jpeg",
+                            ".webp": "image/webp",
+                            ".gif": "image/gif",
+                            ".svg": "image/svg+xml",
+                        }
+                        mime = mime_map.get(ext)
+                        if mime:
+                            try:
+                                raw_img = zf.read(matched_member)
+                                if 0 < len(raw_img) <= 2_000_000:
+                                    import base64
+                                    b64 = base64.b64encode(raw_img).decode("ascii")
+                                    preview_data["preview_image_data_url"] = f"data:{mime};base64,{b64}"
+                            except Exception:
+                                pass
+            if preview_data:
+                res["data"] = preview_data
+                if preview_data.get("prompt") and not res.get("prompt"):
+                    res["prompt"] = preview_data.get("prompt")
 
             # Check dependencies (images)
             missing_images = self._check_task_dependencies(data, zf, Path(task_file_path).parent)
@@ -928,9 +1041,15 @@ class ImportExportService:
                 module_names = archive_manifest.get("module_names")
                 topic_names = archive_manifest.get("topic_names")
 
-            # Scan for all task.json files in extracted structure
-            task_files = list(temp_extract_dir.rglob("task.json"))
+            # Scan for all task.json files in the same deterministic posix order as validate_import_archive
+            task_files = sorted(
+                temp_extract_dir.rglob("task.json"),
+                key=lambda p: p.relative_to(temp_extract_dir).as_posix(),
+            )
             total_tasks = len(task_files)
+            title_overrides = params.get('task_title_overrides')
+            if not isinstance(title_overrides, dict):
+                title_overrides = {}
             
             # Build task index once for O(1) conflict lookups (WEAK-7 fix)
             task_index = self._build_task_index()
@@ -945,13 +1064,21 @@ class ImportExportService:
                 try:
                     with open(task_file, 'r', encoding='utf-8') as f:
                         task_data = json.load(f)
+                    override_title = str(title_overrides.get(str(i)) or '').strip()
+                    title_changed = False
+                    if override_title and override_title != str(task_data.get('name') or '').strip():
+                        task_data['name'] = override_title
+                        meta_obj = task_data.get('meta')
+                        if isinstance(meta_obj, dict):
+                            meta_obj['name'] = override_title
+                        title_changed = True
                     task_data, task_changed = self._rewrite_task_payload_image_refs(
                         task_data,
                         task_dir,
                         allow_stage_external=False,
                         allow_asset_resolution=False,
                     )
-                    if task_changed:
+                    if task_changed or title_changed:
                         with open(task_file, 'w', encoding='utf-8') as f:
                             json.dump(task_data, f, indent=2, ensure_ascii=False)
 

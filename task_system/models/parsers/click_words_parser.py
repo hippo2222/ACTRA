@@ -80,7 +80,8 @@ class ClickWordsParser(TaskImportParser):
         """
         lines = content.strip().split('\n')
         metadata = self.parse_metadata(lines)
-        prompt = None
+        hash_header = None
+        question_prompt = None
         error_indices = []
         text_content = None
         reference_lines: List[str] = []
@@ -92,16 +93,15 @@ class ClickWordsParser(TaskImportParser):
             if not line_stripped or line_stripped.startswith('//'):
                 continue
             
-            # Ищем строку с инструкцией (начинается с #)
+            # Ищем строку с названием/инструкцией (начинается с #)
             if line_stripped.startswith('#'):
-                if prompt is None:  # Берем только первый промпт
-                    prompt = line_stripped[1:].strip()
+                if hash_header is None:
+                    hash_header = line_stripped[1:].strip()
                     
-                    # Извлекаем индексы из промпта
-                    indices_match = self.indices_pattern.search(prompt)
+                    # Извлекаем индексы из строки #, если заданы числовыми индексами
+                    indices_match = self.indices_pattern.search(hash_header)
                     if indices_match:
                         indices_str = indices_match.group(1)
-                        # Парсим индексы (могут быть через запятую)
                         try:
                             error_indices = [
                                 int(idx.strip()) 
@@ -114,6 +114,26 @@ class ClickWordsParser(TaskImportParser):
                             )
                 continue
 
+            # Отдельная инструкция ученику (начинается с ?) — не должна попадать в текст задания
+            if line_stripped.startswith('?'):
+                if question_prompt is None:
+                    question_prompt = line_stripped[1:].strip()
+                    if not error_indices:
+                        indices_match = self.indices_pattern.search(question_prompt)
+                        if indices_match:
+                            indices_str = indices_match.group(1)
+                            try:
+                                error_indices = [
+                                    int(idx.strip())
+                                    for idx in indices_str.replace(',', ' ').split()
+                                    if idx.strip().isdigit()
+                                ]
+                            except ValueError:
+                                self.errors.append(
+                                    f"Задание #{index + 1}: не удалось распарсить индексы ошибок"
+                                )
+                continue
+
             # Референсный (правильный) текст: строка начинается с '='
             if line_stripped.startswith('='):
                 ref_part = line_stripped[1:].strip()
@@ -121,15 +141,18 @@ class ClickWordsParser(TaskImportParser):
                     reference_lines.append(ref_part)
                 continue
             
-            # Если это не промпт и не пустая строка, считаем это текстом задания
+            # Если это не заголовок/инструкция и не пустая строка, считаем это текстом задания
             if text_content is None:
                 text_content = line_stripped
             else:
                 text_content += ' ' + line_stripped
         
+        prompt = question_prompt or hash_header
+        explicit_title = metadata.get('title') or metadata.get('name') or (hash_header if question_prompt else None)
+
         # Валидация обязательных полей
         if not prompt:
-            self.errors.append(f"Задание #{index + 1}: не найдена инструкция (должна начинаться с #)")
+            self.errors.append(f"Задание #{index + 1}: не найдена инструкция (должна начинаться с # или ?)")
             return None
         
         if not text_content:
@@ -192,6 +215,8 @@ class ClickWordsParser(TaskImportParser):
         # Очищаем текст
         prompt = self.sanitize_text(prompt)
         text_content = self.sanitize_text(text_content)
+        if explicit_title:
+            explicit_title = self.sanitize_text(explicit_title)
 
         # Референсный текст (из строк `=` или метаданных `@ reference_text:`)
         raw_reference = ' '.join(reference_lines).strip()
@@ -220,7 +245,7 @@ class ClickWordsParser(TaskImportParser):
 
         task = {
             'type': 'click',
-            'name': self.generate_task_name('click', index, prompt, title=metadata.get('title') or metadata.get('name')),
+            'name': self.generate_task_name('text_errors', index, prompt, title=explicit_title or ''),
             'prompt': prompt,
             'data': task_data,
         }

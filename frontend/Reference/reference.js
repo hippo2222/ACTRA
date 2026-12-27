@@ -13,6 +13,7 @@
         'create',
         'assemble',
         'theory',
+        'import',
         'practice',
         'stats',
     ];
@@ -22,6 +23,7 @@
         'create': 'reference.cat_create',
         'assemble': 'reference.cat_assemble',
         'theory': 'reference.cat_theory',
+        'import': 'reference.cat_import',
         'practice': 'reference.cat_practice',
         'stats': 'reference.cat_stats',
     };
@@ -33,6 +35,7 @@
             case 'create': return wt('reference.cat_create', 'Создаем задания');
             case 'assemble': return wt('reference.cat_assemble', 'Объединяем задания в комплексы');
             case 'theory': return wt('reference.cat_theory', 'Работаем с теорией');
+            case 'import': return wt('reference.cat_import', 'Импортируем материалы');
             case 'practice': return wt('reference.cat_practice', 'Проходим и повторяем');
             case 'stats': return wt('reference.cat_stats', 'Смотрим статистику');
             default: return category;

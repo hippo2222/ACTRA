@@ -3533,34 +3533,12 @@
     const importBtn = $('theory-center-import-btn');
     if (importBtn) {
       importBtn.addEventListener('click', () => {
-        if (!window.TheoryDeltaEngine || typeof window.TheoryDeltaEngine.openImportModal !== 'function') return;
-        window.TheoryDeltaEngine.openImportModal({
-          allowModes: ['new'],
-          defaultMode: 'new',
-          onImported: async (data) => {
-            await loadOverview();
-            const createdId = String(data?.item?.id || '').trim();
-            if (createdId) {
-              setFlash(
-                wt('tc.import_success', 'Теория импортирована из файла и добавлена в библиотеку.'),
-                'success'
-              );
-              const openNow = window.NotificationUI && typeof window.NotificationUI.confirm === 'function'
-                ? await window.NotificationUI.confirm({
-                    title: wt('tc.import_open_title', 'Теория импортирована'),
-                    message: wt('tc.import_open_msg', 'Открыть импортированную теорию в редакторе сейчас?'),
-                    confirmText: wt('tc.import_open_yes', 'Открыть'),
-                    cancelText: wt('tc.import_open_no', 'Остаться здесь'),
-                  })
-                : false;
-              if (openNow) {
-                const targetUrl = `/editor/Theory_Editor.html?theory_id=${encodeURIComponent(createdId)}`;
-                if (typeof window.navigateWithTransition === 'function') window.navigateWithTransition(targetUrl);
-                else window.location.href = targetUrl;
-              }
-            }
-          },
-        });
+        const targetUrl = '/import?flow=theory';
+        if (typeof window.navigateWithTransition === 'function') {
+          window.navigateWithTransition(targetUrl);
+        } else {
+          window.location.href = targetUrl;
+        }
       });
     }
   }

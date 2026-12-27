@@ -449,6 +449,25 @@ def _canonicalize_test_questions(questions: Any) -> Tuple[List[Dict[str, Any]], 
     return normalized_questions, ("multiple_choice" if has_multiple_correct else "single_choice")
 
 
+def resolve_task_display_kind(task_type: str, data: Optional[Dict[str, Any]] = None) -> str:
+    """Resolve canonical UI display_kind without altering stored DB task.type."""
+    t_type = str(task_type or "").strip().lower()
+    d = data if isinstance(data, dict) else {}
+    content = d.get("content") if isinstance(d.get("content"), dict) else {}
+    mode = str(d.get("mode") or content.get("mode") or "").strip().lower()
+    subtype = str(d.get("subtype") or content.get("subtype") or "").strip().lower()
+
+    if t_type == "click":
+        if mode in ("text_errors", "word_errors") or d.get("error_spans") or d.get("error_indices") or content.get("error_spans"):
+            return "text_errors"
+        if mode == "text_choice" or (subtype == "error_detection" and (d.get("options") or content.get("options"))):
+            return "text_choice"
+        if subtype == "error_detection":
+            return "text_errors"
+        return "click_image"
+    return t_type or "unknown"
+
+
 def _format_task_preview(
     task: Dict[str, Any], index: int, validation_issues: List[Dict]
 ) -> Dict[str, Any]:
@@ -509,6 +528,7 @@ def _format_task_preview(
     return {
         "index": index,
         "type": task_type,
+        "display_kind": resolve_task_display_kind(task_type, preview_data),
         "name": task.get("name", f"Task #{index + 1}"),
         "status": status,
         "data": preview_data,
@@ -1523,6 +1543,12 @@ def import_parse() -> Any:
             "parsing_errors": all_parsing_errors,
             "notes": [],
         }
+        limits_svc = getattr(ctx, "workspace_limits_service", None)
+        if limits_svc:
+            try:
+                response["workspace_limits"] = limits_svc.get_summary(ctx.user_id)
+            except Exception:
+                pass
         response["notes"].append(
             "В текстовом импорте активны маркеры: @OPEN_ANSWER, @SEQUENCE, @CLICK_TEXT, @CLICK_WORDS, @TEST. "
             "Клик поддерживается только для подтипа Ошибки (error_detection). "
@@ -1692,6 +1718,33 @@ def import_execute() -> Any:
         importable_tasks = [
             (i, task) for i, task in enumerate(tasks) if task.get("status", "unknown") != "error"
         ]
+
+        # Enforce workspace limits consistently with archive import
+        limits_svc = getattr(ctx, "workspace_limits_service", None)
+        if limits_svc and importable_tasks:
+            try:
+                limits_summary = limits_svc.get_summary(ctx.user_id)
+            except Exception:
+                limits_summary = None
+            if isinstance(limits_summary, dict) and limits_summary.get("plan") != "premium":
+                remaining_slots = (limits_summary.get("tasks") or {}).get("remaining_personal")
+                if remaining_slots is not None and len(importable_tasks) > remaining_slots:
+                    _import_idempotency_release(idempotency_key, request_fingerprint)
+                    return (
+                        jsonify(
+                            {
+                                "ok": False,
+                                "error": "limits_exceeded",
+                                "message_key": "ic.err_limits_exceeded",
+                                "message_params": {
+                                    "remaining": remaining_slots,
+                                    "requested": len(importable_tasks),
+                                },
+                                "message": f"Недостаточно свободных слотов для импорта заданий. Доступно: {remaining_slots}, требуется: {len(importable_tasks)}.",
+                            }
+                        ),
+                        409,
+                    )
 
         # Batch-generate unique IDs
         task_ids = _generate_unique_task_ids(
