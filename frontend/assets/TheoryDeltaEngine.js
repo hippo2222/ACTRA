@@ -508,6 +508,227 @@
     return `<div class="theory-atomic-block theory-divider-block${opts.lineClass || ""}"${ceAttr} data-atomic-type="divider"${lineMeta}>${chip}<hr />${rmBtn}</div>`;
   }
 
+  function normalizeImageWidthValue(raw, fallback) {
+    const val = String(raw || "").trim();
+    if (!val) return fallback;
+    return val;
+  }
+
+  function buildImagePresentation(rawAttrs, opts = {}) {
+    const editable = Boolean(opts.editable);
+    const attrs = rawAttrs && typeof rawAttrs === "object" ? rawAttrs : {};
+    const defaultWidth = editable ? "100%" : "min(100%, 720px)";
+    const width = normalizeImageWidthValue(attrs.width, defaultWidth);
+    const align = ["left", "center", "right"].includes(String(attrs.align || "").trim())
+      ? String(attrs.align).trim()
+      : "left";
+    const float = ["left", "right"].includes(String(attrs.float || "").trim())
+      ? String(attrs.float).trim()
+      : "none";
+    const rotate = ["90", "180", "270"].includes(String(attrs.rotate || "").trim())
+      ? String(attrs.rotate).trim()
+      : "0";
+    const flip = String(attrs.flip || "").trim() === "horizontal" ? "horizontal" : "none";
+
+    const isFloated = float === "left" || float === "right";
+    const isQuarterTurn = rotate === "90" || rotate === "270";
+    const flipScale = flip === "horizontal" ? " scaleX(-1)" : "";
+    const transform = (rotate !== "0" || flip === "horizontal")
+      ? `rotate(${rotate}deg)${flipScale}`
+      : "";
+    const alignClass = isFloated
+      ? ""
+      : (align === "center" ? "mx-auto" : align === "right" ? "ml-auto" : "");
+
+    let wrapperStyle = "";
+    if (float === "left") {
+      wrapperStyle = `display:block;float:left;width:${width};max-width:${width};margin:0.5rem 1.15rem 0.65rem 0;position:relative;`;
+    } else if (float === "right") {
+      wrapperStyle = `display:block;float:right;width:${width};max-width:${width};margin:0.5rem 0 0.65rem 1.15rem;position:relative;`;
+    } else {
+      const ta = align === "center" ? "text-align:center;" : align === "right" ? "text-align:right;" : "";
+      wrapperStyle = `display:block;float:none;width:auto;max-width:100%;margin:0.75rem 0;position:relative;${ta}`;
+    }
+
+    let imgStyle = "";
+    if (isFloated) {
+      imgStyle = "display:block;width:100%;max-width:100%;height:auto;margin:0;border-radius:12px;";
+    } else {
+      const marginRule = align === "center"
+        ? "margin:0 auto;"
+        : align === "right"
+          ? "margin:0 0 0 auto;"
+          : "margin:0;";
+      imgStyle = `display:block;max-width:${width};width:${width};height:auto;${marginRule}border-radius:12px;`;
+    }
+    if (editable) {
+      imgStyle += "cursor:pointer;";
+    }
+    if (isQuarterTurn) {
+      imgStyle += "aspect-ratio:1 / 1;object-fit:contain;";
+    }
+    if (transform) {
+      imgStyle += `transform:${transform};transform-origin:center center;`;
+    }
+
+    return {
+      width,
+      align,
+      float,
+      rotate,
+      flip,
+      isFloated,
+      isQuarterTurn,
+      alignClass,
+      transform,
+      wrapperStyle,
+      imgStyle,
+    };
+  }
+
+  function applyImagePresentation(img, settings = {}, opts = {}) {
+    if (!img) return null;
+    const editable = opts.editable !== false;
+    const prevWidth = img.getAttribute("data-width") || "100%";
+    const prevAlign = img.getAttribute("data-align") || "left";
+    const prevRotate = img.getAttribute("data-rotate") || "0";
+    const prevFloat = img.getAttribute("data-float") || "none";
+    const prevFlip = img.getAttribute("data-flip") || "none";
+
+    let nextWidth = settings.width !== undefined ? String(settings.width).trim() || "100%" : prevWidth;
+    let nextAlign = settings.align !== undefined ? String(settings.align).trim() || "left" : prevAlign;
+    let nextRotate = settings.rotate !== undefined ? String(settings.rotate).trim() || "0" : prevRotate;
+    let nextFloat = settings.float !== undefined ? String(settings.float).trim() || "none" : prevFloat;
+    let nextFlip = settings.flip !== undefined ? String(settings.flip).trim() || "none" : prevFlip;
+
+    // Mutual exclusion between float and block align + auto-narrow on enabling float from >75%
+    if (settings.float !== undefined) {
+      nextFloat = ["left", "right"].includes(nextFloat) ? nextFloat : "none";
+      if (prevFloat === "none" && nextFloat !== "none" && settings.width === undefined) {
+        const pct = parseFloat(nextWidth);
+        if (Number.isNaN(pct) || pct > 75) {
+          nextWidth = "45%";
+        }
+      }
+    } else if (settings.align !== undefined && prevFloat !== "none") {
+      nextFloat = "none";
+    }
+
+    const pres = buildImagePresentation(
+      {
+        width: nextWidth,
+        align: nextAlign,
+        rotate: nextRotate,
+        float: nextFloat,
+        flip: nextFlip,
+      },
+      { editable }
+    );
+
+    const wasSelected = img.classList.contains("theory-image-selected");
+    img.setAttribute("data-width", pres.width);
+    img.setAttribute("data-align", pres.align);
+    img.setAttribute("data-rotate", pres.rotate);
+    img.setAttribute("data-float", pres.float);
+    img.setAttribute("data-flip", pres.flip);
+
+    img.className = `theory-image${pres.alignClass ? ` ${pres.alignClass}` : ""}${wasSelected ? " theory-image-selected" : ""}`;
+    img.style.cssText = pres.imgStyle;
+
+    const wrapper = img.closest(".theory-image-wrapper");
+    if (wrapper) {
+      wrapper.setAttribute("data-float", pres.float);
+      wrapper.style.cssText = pres.wrapperStyle;
+    }
+
+    return pres;
+  }
+
+  function insertImageBlockAtSelection(editor, imgEl, savedRange) {
+    if (!editor || !imgEl) return null;
+    const wrapper = imgEl.closest(".theory-image-wrapper") || (() => {
+      const span = document.createElement("span");
+      span.className = "theory-image-wrapper";
+      span.setAttribute("contenteditable", "false");
+      span.setAttribute("data-float", imgEl.getAttribute("data-float") || "none");
+      span.appendChild(imgEl);
+      return span;
+    })();
+    applyImagePresentation(imgEl, {}, { editable: true });
+
+    const block = document.createElement("p");
+    block.appendChild(wrapper);
+
+    let anchorBlock = null;
+    let insertBeforeAnchor = false;
+    try {
+      const sel = global.getSelection();
+      let range = null;
+      if (savedRange && editor.contains(savedRange.commonAncestorContainer)) {
+        range = savedRange;
+      } else if (sel && sel.rangeCount > 0 && editor.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        range = sel.getRangeAt(0);
+      }
+      if (range) {
+        let cur = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+        while (cur && cur.parentElement !== editor) {
+          cur = cur.parentElement;
+        }
+        if (cur && cur.parentElement === editor) {
+          anchorBlock = cur;
+          const isBlankP = cur.tagName === "P"
+            && !cur.querySelector(".theory-image-wrapper, img, .theory-atomic-block")
+            && String(cur.textContent || "").replace(/[\s\u00A0\u200B]/g, "") === "";
+          if (isBlankP) {
+            cur.replaceWith(block);
+            anchorBlock = null;
+          } else {
+            const preRange = document.createRange();
+            preRange.selectNodeContents(cur);
+            preRange.setEnd(range.startContainer, range.startOffset);
+            const beforeText = preRange.toString().replace(/\u200B/g, "");
+            insertBeforeAnchor = beforeText.length === 0;
+          }
+        }
+      }
+    } catch (_e) {
+      anchorBlock = null;
+    }
+
+    if (!block.parentElement) {
+      if (anchorBlock && anchorBlock.parentElement === editor) {
+        if (insertBeforeAnchor) {
+          anchorBlock.before(block);
+        } else {
+          anchorBlock.after(block);
+        }
+      } else {
+        const lastChild = editor.lastElementChild;
+        if (
+          lastChild
+          && lastChild.tagName === "P"
+          && !lastChild.querySelector(".theory-image-wrapper, img")
+          && String(lastChild.textContent || "").replace(/[\s\u00A0\u200B]/g, "") === ""
+        ) {
+          lastChild.replaceWith(block);
+        } else {
+          editor.appendChild(block);
+        }
+      }
+    }
+
+    let nextBlock = block.nextElementSibling;
+    if (!nextBlock || nextBlock.classList.contains("theory-atomic-block")) {
+      nextBlock = document.createElement("p");
+      nextBlock.innerHTML = "<br>";
+      block.after(nextBlock);
+    }
+
+    ensureDocumentEdges(editor);
+    tagEditorLines(editor);
+    return { block, wrapper, nextBlock };
+  }
+
   function renderLineSegments(segments, opts = {}) {
     if (!Array.isArray(segments) || !segments.length) return opts.mode === "editor" ? "<br>" : "";
     let html = "";
@@ -519,33 +740,17 @@
         continue;
       }
       if (seg.kind === "image" && seg.value) {
-        const attrs = seg.attrs || {};
-        const width = attrs.width || (editable ? "100%" : "min(100%, 720px)");
-        const align = attrs.align || "left";
-        const fl = attrs.float || "none";
-        const flip = attrs.flip || "none";
-        const rotate = attrs.rotate || "0";
-        const alignClass = align === "center" ? "mx-auto" : align === "right" ? "ml-auto" : "";
-        const flipScale = flip === "horizontal" ? " scaleX(-1)" : "";
-        const transformStyle = rotate !== "0" || flip === "horizontal" ? `transform:rotate(${rotate}deg)${flipScale};` : "";
-        let wrapperStyle = "";
-        if (fl === "left") {
-          wrapperStyle = "display:inline-block;float:left;margin:0 16px 8px 0;position:relative;";
-        } else if (fl === "right") {
-          wrapperStyle = "display:inline-block;float:right;margin:0 0 8px 16px;position:relative;";
-        } else {
-          const ta = align === "center" ? "text-align:center;" : align === "right" ? "text-align:right;" : "";
-          wrapperStyle = `display:block;position:relative;${ta}`;
-        }
+        const pres = buildImagePresentation(seg.attrs || {}, { editable });
         const safeSrc = escapeHtml(seg.value);
+        const cls = `theory-image${pres.alignClass ? ` ${pres.alignClass}` : ""}`;
         if (editable) {
           const rawRef = storageImageRef(seg.raw || seg.value);
           const refAttr = isHostedAssetRef(rawRef)
             ? ` data-asset-url="${escapeHtml(rawRef)}"`
             : ` data-path="${escapeHtml(rawRef)}"`;
-          html += `<span class="theory-image-wrapper" contenteditable="false" style="${wrapperStyle}"><img${refAttr} data-width="${escapeHtml(width)}" data-align="${escapeHtml(align)}" data-rotate="${escapeHtml(rotate)}" data-float="${escapeHtml(fl)}" data-flip="${escapeHtml(flip)}" src="${safeSrc}" alt="" class="theory-image ${alignClass}" style="max-width:${escapeHtml(width)};width:${escapeHtml(width)};border-radius:12px;cursor:pointer;${transformStyle}" onmousedown="event.preventDefault()" onclick="if(typeof theoryImageClick==='function')theoryImageClick(this,event)" /></span>`;
+          html += `<span class="theory-image-wrapper" contenteditable="false" data-float="${escapeHtml(pres.float)}" style="${escapeHtml(pres.wrapperStyle)}"><img${refAttr} data-width="${escapeHtml(pres.width)}" data-align="${escapeHtml(pres.align)}" data-rotate="${escapeHtml(pres.rotate)}" data-float="${escapeHtml(pres.float)}" data-flip="${escapeHtml(pres.flip)}" src="${safeSrc}" alt="" class="${cls}" style="${escapeHtml(pres.imgStyle)}" onmousedown="event.preventDefault()" onclick="if(typeof theoryImageClick==='function')theoryImageClick(this,event)" /></span>`;
         } else {
-          html += `<span class="theory-image-wrapper" style="${wrapperStyle}"><img src="${safeSrc}" alt="" class="theory-image ${alignClass}" style="max-width:${escapeHtml(width)};width:${escapeHtml(width)};border-radius:12px;${transformStyle}" /></span>`;
+          html += `<span class="theory-image-wrapper" data-float="${escapeHtml(pres.float)}" style="${escapeHtml(pres.wrapperStyle)}"><img data-width="${escapeHtml(pres.width)}" data-align="${escapeHtml(pres.align)}" data-rotate="${escapeHtml(pres.rotate)}" data-float="${escapeHtml(pres.float)}" data-flip="${escapeHtml(pres.flip)}" src="${safeSrc}" alt="" class="${cls}" style="${escapeHtml(pres.imgStyle)}" /></span>`;
         }
       }
     }
@@ -776,7 +981,7 @@
   function collectInlineOps(node, attrs, out, options = {}) {
     if (!node) return;
     if (node.nodeType === 3) {
-      const raw = node.nodeValue || "";
+      const raw = (node.nodeValue || "").replace(/\u200B/g, "");
       if (!raw) return;
       const text = options.inCell ? raw.replace(/[\r\n]+/g, "\r") : raw.replace(/[\r\n]+/g, " ");
       if (!text) return;
@@ -1603,6 +1808,9 @@
     };
 
     if (action === "add-row-above" || action === "add-row-below") {
+      if (action === "add-row-above" && row.closest("thead")) {
+        return false;
+      }
       const tbody = table.querySelector("tbody") || table;
       if (tbody.querySelectorAll("tr").length >= MAX_TABLE_ROWS) return false;
       const newTr = document.createElement("tr");
@@ -1618,24 +1826,11 @@
       const focusTarget = newTr.querySelectorAll(".theory-table-cell-editor")[Math.min(colIdx, cols - 1)];
       if (focusTarget) placeCaret(focusTarget, false);
     } else if (action === "remove-row") {
-      const allDataRows = Array.from(table.querySelectorAll("tbody tr"));
       if (row.closest("thead")) {
-        // Toggle header off instead of leaving broken thead
-        performTableAction(editor, "toggle-header", null, callbacks);
-        return true;
+        return false;
       }
+      const allDataRows = Array.from(table.querySelectorAll("tbody tr"));
       if (allDataRows.length <= 1) {
-        // If only 1 data row and no header, remove the whole table
-        const hasHeader = Boolean(table.querySelector("thead tr"));
-        if (!hasHeader) {
-          const next = block.nextElementSibling || block.previousElementSibling;
-          block.remove();
-          ensureDocumentEdges(editor);
-          if (next) placeCaret(next, false);
-          tagEditorLines(editor);
-          if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
-          return true;
-        }
         return false;
       }
       const targetRow = row.nextElementSibling || row.previousElementSibling;
@@ -1674,6 +1869,10 @@
         tbody = document.createElement("tbody");
         table.appendChild(tbody);
       }
+      const wasInHead = Boolean(row.closest("thead"));
+      const bodyRowsBefore = Array.from(tbody.querySelectorAll("tr"));
+      const bodyRowIdx = wasInHead ? -1 : bodyRowsBefore.indexOf(row);
+
       if (thead && thead.querySelector("tr")) {
         const hRow = thead.querySelector("tr");
         const movedTr = document.createElement("tr");
@@ -1692,7 +1891,9 @@
         tbody.insertBefore(movedTr, tbody.firstElementChild);
         thead.remove();
         table.setAttribute("data-has-header", "0");
-        const f = movedTr.querySelectorAll(".theory-table-cell-editor")[colIdx];
+        syncTableColumnMetadata(table);
+        const focusRow = wasInHead ? movedTr : row;
+        const f = focusRow?.querySelectorAll(".theory-table-cell-editor")[colIdx];
         if (f) placeCaret(f, false);
       } else {
         const firstBodyTr = tbody.querySelector("tr");
@@ -1722,7 +1923,9 @@
           tbody.appendChild(blankTr);
         }
         table.setAttribute("data-has-header", "1");
-        const f = newHRow.querySelectorAll(".theory-table-cell-editor")[colIdx];
+        syncTableColumnMetadata(table);
+        const focusRow = bodyRowIdx === 0 ? newHRow : row;
+        const f = focusRow?.querySelectorAll(".theory-table-cell-editor")[colIdx];
         if (f) placeCaret(f, false);
       }
     } else if (action === "align-col") {
@@ -1757,6 +1960,98 @@
       document.execCommand("insertText", false, "    ");
       if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
       return true;
+    }
+
+    // Checklist Enter / Backspace / Tab keyboard ergonomics
+    const checkText = el.closest(".theory-checklist-text");
+    const checkItem = checkText ? checkText.closest("li.theory-checklist-item") : null;
+    if (checkText && checkItem && editor.contains(checkItem)) {
+      const ul = checkItem.closest("ul.theory-checklist");
+      const exitChecklistItemToParagraph = (htmlContent) => {
+        const p = document.createElement("p");
+        p.innerHTML = htmlContent && htmlContent.replace(/<br\s*\/?>/gi, "").trim() ? htmlContent : "<br>";
+        if (ul) {
+          const siblings = Array.from(ul.children);
+          const idx = siblings.indexOf(checkItem);
+          const afterItems = siblings.slice(idx + 1);
+          checkItem.remove();
+          if (ul.children.length === 0) {
+            ul.replaceWith(p);
+          } else if (afterItems.length === 0) {
+            ul.after(p);
+          } else {
+            const tailUl = document.createElement("ul");
+            tailUl.className = "theory-checklist";
+            afterItems.forEach((it) => tailUl.appendChild(it));
+            ul.after(p);
+            p.after(tailUl);
+          }
+        } else {
+          checkItem.replaceWith(p);
+        }
+        ensureDocumentEdges(editor);
+        tagEditorLines(editor);
+        placeCaret(p, false);
+      };
+
+      if (event.key === "Tab") {
+        event.preventDefault();
+        if (typeof callbacks.beforeMutate === "function") callbacks.beforeMutate();
+        const curIndent = Math.max(0, Math.min(4, Number(checkItem.getAttribute("data-theory-indent")) || 0));
+        const nextIndent = event.shiftKey ? Math.max(0, curIndent - 1) : Math.min(4, curIndent + 1);
+        if (nextIndent > 0) checkItem.setAttribute("data-theory-indent", String(nextIndent));
+        else checkItem.removeAttribute("data-theory-indent");
+        if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
+        return true;
+      }
+
+      if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        if (typeof callbacks.beforeMutate === "function") callbacks.beforeMutate();
+        const plainText = (checkText.textContent || "").replace(/[\s\u00A0\u200B]+/g, "");
+        if (!plainText) {
+          exitChecklistItemToParagraph("<br>");
+          if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
+          return true;
+        }
+        const range = sel.getRangeAt(0);
+        const tailRange = document.createRange();
+        tailRange.selectNodeContents(checkText);
+        tailRange.setStart(range.endContainer, range.endOffset);
+        const tailFrag = tailRange.extractContents();
+        if (!checkText.innerHTML.trim()) checkText.innerHTML = "<br>";
+
+        const newLi = document.createElement("li");
+        newLi.className = "theory-checklist-item";
+        newLi.setAttribute("data-checked", "false");
+        newLi.setAttribute("contenteditable", "false");
+        const curIndent = checkItem.getAttribute("data-theory-indent");
+        if (curIndent) newLi.setAttribute("data-theory-indent", curIndent);
+        newLi.innerHTML = `<input type="checkbox" class="theory-checklist-toggle" data-theory-action="toggle-check" /><span class="theory-checklist-text" contenteditable="true"></span>`;
+        const newSpan = newLi.querySelector(".theory-checklist-text");
+        newSpan.appendChild(tailFrag);
+        if (!newSpan.innerHTML.trim()) newSpan.innerHTML = "<br>";
+        checkItem.after(newLi);
+        tagEditorLines(editor);
+        placeCaret(newSpan, false);
+        if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
+        return true;
+      }
+
+      if (event.key === "Backspace" && sel.isCollapsed) {
+        const range = sel.getRangeAt(0);
+        const preRange = document.createRange();
+        preRange.selectNodeContents(checkText);
+        preRange.setEnd(range.startContainer, range.startOffset);
+        const beforeText = preRange.toString().replace(/\u200B/g, "");
+        if (!beforeText) {
+          event.preventDefault();
+          if (typeof callbacks.beforeMutate === "function") callbacks.beforeMutate();
+          exitChecklistItemToParagraph(checkText.innerHTML);
+          if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
+          return true;
+        }
+      }
     }
 
     const ctx = getActiveTableContext(editor);
@@ -1884,15 +2179,68 @@
     return true;
   }
 
+  function hasTableContent(table) {
+    if (!table) return false;
+    return Array.from(table.querySelectorAll(".theory-table-cell-editor")).some(
+      (cell) => (cell.textContent || "").replace(/[\s\u00A0\u200B]+/g, "").length > 0
+    );
+  }
+
+  function resetDeleteConfirmBtn(controlsBarEl) {
+    if (!controlsBarEl) return;
+    const delBtn = controlsBarEl.querySelector('[data-table-action="delete-table"]');
+    if (!delBtn) return;
+    if (delBtn._confirmTimer) {
+      clearTimeout(delBtn._confirmTimer);
+      delBtn._confirmTimer = null;
+    }
+    delete delBtn.dataset.confirmPending;
+    delBtn.classList.remove("is-confirm-pending");
+    const labelSpan = delBtn.querySelector("span[data-i18n], span:last-child");
+    if (labelSpan) {
+      labelSpan.textContent = wt("the.tbl_delete", "Удалить таблицу");
+    }
+  }
+
+  function isSelectionInCodeBlock(editor) {
+    const sel = global.getSelection();
+    if (!sel || !sel.rangeCount || !editor) return false;
+    const node = sel.anchorNode;
+    const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+    return Boolean(el && editor.contains(el) && el.closest(".theory-code-block__pre"));
+  }
+
   function syncTableControlsBar(editor, controlsBarEl, toolbarRoot) {
     const ctx = getActiveTableContext(editor);
     const inTable = Boolean(ctx);
+    const inCode = !inTable && isSelectionInCodeBlock(editor);
     if (controlsBarEl) {
+      const wasVisible = controlsBarEl.classList.contains("visible");
       controlsBarEl.classList.toggle("visible", inTable);
+      if (!inTable && wasVisible) {
+        resetDeleteConfirmBtn(controlsBarEl);
+      }
       if (inTable) {
+        const inHead = Boolean(ctx.row.closest("thead"));
         const hasHeader = Boolean(ctx.table.querySelector("thead tr"));
+        const bodyRowCount = ctx.table.querySelectorAll("tbody tr").length;
+        const firstRow = ctx.table.querySelector("tr");
+        const colCount = firstRow ? firstRow.querySelectorAll(":scope > th, :scope > td").length : 0;
+
+        const addRowAboveBtn = controlsBarEl.querySelector('[data-table-action="add-row-above"]');
+        if (addRowAboveBtn) addRowAboveBtn.disabled = inHead;
+
+        const removeRowBtn = controlsBarEl.querySelector('[data-table-action="remove-row"]');
+        if (removeRowBtn) removeRowBtn.disabled = inHead || bodyRowCount <= 1;
+
+        const removeColBtn = controlsBarEl.querySelector('[data-table-action="remove-col"]');
+        if (removeColBtn) removeColBtn.disabled = colCount <= 1;
+
         const hdrBtn = controlsBarEl.querySelector('[data-table-action="toggle-header"]');
-        if (hdrBtn) hdrBtn.classList.toggle("active", hasHeader);
+        if (hdrBtn) {
+          hdrBtn.classList.toggle("active", hasHeader);
+          hdrBtn.setAttribute("aria-pressed", String(hasHeader));
+        }
         const colAlign = ctx.cell.getAttribute("data-align") || "left";
         controlsBarEl.querySelectorAll("[data-table-align]").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-table-align") === colAlign);
@@ -1901,7 +2249,12 @@
     }
     if (toolbarRoot) {
       toolbarRoot.querySelectorAll("[data-disable-in-table]").forEach((el) => {
-        el.disabled = inTable;
+        el.disabled = inTable || inCode;
+      });
+      toolbarRoot.querySelectorAll("[data-disable-in-code]").forEach((el) => {
+        if (!el.hasAttribute("data-disable-in-table")) {
+          el.disabled = inCode;
+        }
       });
     }
   }
@@ -1921,11 +2274,29 @@
       controlsBarEl.addEventListener("mousedown", (e) => e.preventDefault());
       controlsBarEl.addEventListener("click", (e) => {
         const btn = e.target instanceof Element ? e.target.closest("[data-table-action], [data-table-align]") : null;
-        if (!btn) return;
+        if (!btn || btn.disabled) return;
         e.preventDefault();
         const alignVal = btn.getAttribute("data-table-align");
+        const action = btn.getAttribute("data-table-action");
+        if (action === "delete-table") {
+          const ctx = getActiveTableContext(editor);
+          if (ctx && hasTableContent(ctx.table) && btn.dataset.confirmPending !== "1") {
+            btn.dataset.confirmPending = "1";
+            btn.classList.add("is-confirm-pending");
+            const labelSpan = btn.querySelector("span[data-i18n], span:last-child");
+            if (labelSpan) {
+              labelSpan.textContent = wt("the.tbl_delete_confirm", "Точно удалить?");
+            }
+            if (btn._confirmTimer) clearTimeout(btn._confirmTimer);
+            btn._confirmTimer = setTimeout(() => resetDeleteConfirmBtn(controlsBarEl), 3500);
+            return;
+          }
+          resetDeleteConfirmBtn(controlsBarEl);
+        } else {
+          resetDeleteConfirmBtn(controlsBarEl);
+        }
         if (alignVal) performTableAction(editor, "align-col", alignVal, callbacks);
-        else performTableAction(editor, btn.getAttribute("data-table-action"), null, callbacks);
+        else performTableAction(editor, action, null, callbacks);
         syncTableControlsBar(editor, controlsBarEl, toolbarRoot);
       });
     }
@@ -1962,6 +2333,33 @@
           if (!Number.isNaN(lineIdx)) {
             config.onBindAtomicBlock(lineIdx, blk.getBoundingClientRect(), blk);
           }
+        }
+        return;
+      }
+
+      // Clicking anywhere in a table cell (including empty lower area of a tall row) focuses its cell editor
+      const tableCell = target.closest(".theory-table th, .theory-table td");
+      if (tableCell && editor.contains(tableCell) && !target.closest(".theory-table-cell-editor")) {
+        const cellEditor = tableCell.querySelector(".theory-table-cell-editor");
+        if (cellEditor) {
+          e.preventDefault();
+          placeCaret(cellEditor, true);
+          syncTableControlsBar(editor, controlsBarEl, toolbarRoot);
+        }
+        return;
+      }
+
+      // Clicking callout padding outside title/select/button focuses its editable body
+      const calloutBlk = target.closest(".theory-callout-block");
+      if (
+        calloutBlk
+        && editor.contains(calloutBlk)
+        && !target.closest(".theory-callout-block__body, .theory-callout-block__title, select, button")
+      ) {
+        const calloutBody = calloutBlk.querySelector(".theory-callout-block__body");
+        if (calloutBody) {
+          e.preventDefault();
+          placeCaret(calloutBody, true);
         }
       }
     });
@@ -2105,6 +2503,328 @@
     if (callbacks.afterMutate) callbacks.afterMutate();
   }
 
+  const HIGHLIGHT_SWATCHES = [
+    { color: "rgba(250, 204, 21, 0.34)", labelKey: "the.hl_yellow", fallback: "Yellow" },
+    { color: "rgba(34, 197, 94, 0.26)", labelKey: "the.hl_green", fallback: "Green" },
+    { color: "rgba(59, 130, 246, 0.24)", labelKey: "the.hl_blue", fallback: "Blue" },
+    { color: "rgba(244, 63, 94, 0.24)", labelKey: "the.hl_pink", fallback: "Pink" },
+    { color: "rgba(168, 85, 247, 0.24)", labelKey: "the.hl_purple", fallback: "Purple" },
+  ];
+
+  const TEXT_COLOR_SWATCHES = [
+    { color: "#475569", labelKey: "the.col_slate", fallback: "Slate" },
+    { color: "#64748b", labelKey: "the.col_gray", fallback: "Gray" },
+    { color: "#ef4444", labelKey: "the.col_red", fallback: "Red" },
+    { color: "#f97316", labelKey: "the.col_orange", fallback: "Orange" },
+    { color: "#eab308", labelKey: "the.col_amber", fallback: "Amber" },
+    { color: "#22c55e", labelKey: "the.col_green", fallback: "Green" },
+    { color: "#0ea5e9", labelKey: "the.col_sky", fallback: "Sky blue" },
+    { color: "#3b82f6", labelKey: "the.col_blue", fallback: "Blue" },
+    { color: "#a855f7", labelKey: "the.col_violet", fallback: "Violet" },
+    { color: "#ec4899", labelKey: "the.col_pink", fallback: "Pink" },
+  ];
+
+  function unwrapElementKeepingChildren(el) {
+    if (!el || !el.parentNode) return;
+    while (el.firstChild) {
+      el.parentNode.insertBefore(el.firstChild, el);
+    }
+    el.remove();
+  }
+
+  function clearInlineStyleOnSelection(editor, styleProp, tagNamesToUnwrap = []) {
+    const sel = global.getSelection();
+    if (!sel || !sel.rangeCount || !editor) return;
+    const range = sel.getRangeAt(0);
+    const checkAndStrip = (el) => {
+      if (!el || el.nodeType !== 1 || !editor.contains(el) || el === editor) return;
+      if (el.classList.contains("theory-atomic-block") || el.classList.contains("theory-table-cell-editor")) return;
+      const tag = el.tagName.toLowerCase();
+      if (tagNamesToUnwrap.includes(tag)) {
+        unwrapElementKeepingChildren(el);
+        return;
+      }
+      if (el.style && el.style[styleProp]) {
+        el.style[styleProp] = "";
+        if (!el.getAttribute("style")?.trim()) {
+          el.removeAttribute("style");
+        }
+        if (tag === "span" && !el.getAttribute("style")?.trim() && !el.className) {
+          unwrapElementKeepingChildren(el);
+        }
+      }
+    };
+    const inlineTags = new Set(["span", "strong", "b", "em", "i", "u", "s", "strike", "del", "font", "mark", "a", "code"]);
+    const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    let cur = startEl;
+    while (cur && cur !== editor && editor.contains(cur)) {
+      const parent = cur.parentElement;
+      const tag = cur.tagName?.toLowerCase() || "";
+      if (inlineTags.has(tag) || tagNamesToUnwrap.includes(tag)) {
+        if (sel.isCollapsed || range.intersectsNode(cur)) {
+          checkAndStrip(cur);
+        }
+      }
+      cur = parent;
+    }
+    if (!sel.isCollapsed) {
+      const scope = range.commonAncestorContainer.nodeType === 1
+        ? range.commonAncestorContainer
+        : range.commonAncestorContainer.parentElement;
+      if (scope && editor.contains(scope)) {
+        Array.from(scope.querySelectorAll("span, strong, b, em, i, u, s, font, mark, a, code")).forEach((el) => {
+          if (range.intersectsNode(el)) checkAndStrip(el);
+        });
+      }
+    }
+  }
+
+  function getSelectionHighlightColor(editor) {
+    const sel = global.getSelection();
+    if (!sel || !sel.rangeCount || !editor) return "";
+    const node = sel.anchorNode;
+    let cur = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+    while (cur && cur !== editor && editor.contains(cur)) {
+      if (cur.classList?.contains("theory-table-cell-editor") || cur.classList?.contains("theory-atomic-block")) break;
+      if (cur.tagName?.toLowerCase() === "mark") return "rgba(250, 204, 21, 0.34)";
+      if (cur.style && cur.style.backgroundColor && cur.style.backgroundColor !== "transparent" && cur.style.backgroundColor !== "rgba(0, 0, 0, 0)") {
+        return cur.style.backgroundColor;
+      }
+      cur = cur.parentElement;
+    }
+    return "";
+  }
+
+  function applyHighlightColor(editor, color, callbacks = {}) {
+    if (!editor) return false;
+    if (isSelectionInCodeBlock(editor)) return false;
+    if (typeof callbacks.beforeMutate === "function") callbacks.beforeMutate();
+    try {
+      document.execCommand("styleWithCSS", false, true);
+    } catch (_e) {}
+    if (!color) {
+      try {
+        document.execCommand("hiliteColor", false, "transparent");
+      } catch (_e) {}
+      clearInlineStyleOnSelection(editor, "backgroundColor", ["mark"]);
+    } else {
+      let applied = false;
+      try {
+        applied = Boolean(document.execCommand("hiliteColor", false, color));
+      } catch (_e) {}
+      if (!applied) {
+        try {
+          document.execCommand("backColor", false, color);
+        } catch (_e) {}
+      }
+    }
+    if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
+    return true;
+  }
+
+  function applyTextColor(editor, color, callbacks = {}) {
+    if (!editor) return false;
+    if (isSelectionInCodeBlock(editor)) return false;
+    if (typeof callbacks.beforeMutate === "function") callbacks.beforeMutate();
+    try {
+      document.execCommand("styleWithCSS", false, true);
+    } catch (_e) {}
+    if (!color) {
+      clearInlineStyleOnSelection(editor, "color", ["font"]);
+    } else {
+      document.execCommand("foreColor", false, color);
+    }
+    if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
+    return true;
+  }
+
+  function isSelectionInInlineCode(editor) {
+    const sel = global.getSelection();
+    if (!sel || !sel.rangeCount || !editor) return false;
+    const node = sel.anchorNode;
+    const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+    if (!el || !editor.contains(el)) return false;
+    const codeEl = el.closest("code.theory-inline-code, code");
+    return Boolean(codeEl && !codeEl.closest(".theory-code-block") && editor.contains(codeEl));
+  }
+
+  function isSelectionInLink(editor) {
+    const sel = global.getSelection();
+    if (!sel || !sel.rangeCount || !editor) return false;
+    const node = sel.anchorNode;
+    const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+    return Boolean(el && editor.contains(el) && el.closest("a"));
+  }
+
+  function isSelectionInChecklist(editor) {
+    const sel = global.getSelection();
+    if (!sel || !sel.rangeCount || !editor) return false;
+    const node = sel.anchorNode;
+    const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+    return Boolean(el && editor.contains(el) && el.closest(".theory-checklist-item"));
+  }
+
+  function isSelectionExplicitBoldInTableHeader(editor) {
+    const ctx = getActiveTableContext(editor);
+    if (!ctx || !ctx.row.closest("thead")) return null;
+    const sel = global.getSelection();
+    if (!sel || !sel.rangeCount) return false;
+    let cur = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    while (cur && cur !== ctx.cellEditor && ctx.cellEditor.contains(cur)) {
+      const tag = cur.tagName?.toLowerCase();
+      if (tag === "strong" || tag === "b") return true;
+      const fw = cur.style?.fontWeight;
+      if (fw === "bold" || fw === "bolder" || parseInt(fw, 10) >= 600) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function toggleInlineCode(editor, callbacks = {}) {
+    if (!editor || isSelectionInCodeBlock(editor)) return false;
+    const sel = global.getSelection();
+    if (!sel || !sel.rangeCount) return false;
+    if (typeof callbacks.beforeMutate === "function") callbacks.beforeMutate();
+
+    const range = sel.getRangeAt(0);
+    const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const curCode = startEl?.closest("code.theory-inline-code, code");
+    if (curCode && !curCode.closest(".theory-code-block") && editor.contains(curCode)) {
+      const txt = document.createTextNode(curCode.textContent || "");
+      curCode.replaceWith(txt);
+      const nr = document.createRange();
+      nr.setStart(txt, txt.nodeValue.length);
+      nr.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nr);
+    } else {
+      const selectedText = range.toString();
+      const codeEl = document.createElement("code");
+      codeEl.className = "theory-inline-code";
+      codeEl.textContent = selectedText || "code";
+      range.deleteContents();
+      range.insertNode(codeEl);
+      const escapeNode = document.createTextNode("\u200B");
+      codeEl.after(escapeNode);
+      const nr = document.createRange();
+      if (selectedText) {
+        nr.setStart(escapeNode, 1);
+        nr.collapse(true);
+      } else {
+        nr.selectNodeContents(codeEl);
+      }
+      sel.removeAllRanges();
+      sel.addRange(nr);
+    }
+
+    if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
+    return true;
+  }
+
+  function applyLinkAtSelection(editor, url, callbacks = {}) {
+    if (!editor || isSelectionInCodeBlock(editor)) return false;
+    if (typeof callbacks.beforeMutate === "function") callbacks.beforeMutate();
+    const sel = global.getSelection();
+    if (!url) {
+      const node = sel && sel.rangeCount ? sel.anchorNode : null;
+      const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+      const aEl = el ? el.closest("a") : null;
+      if (aEl && editor.contains(aEl)) {
+        unwrapElementKeepingChildren(aEl);
+      } else {
+        document.execCommand("unlink", false, null);
+      }
+    } else if (sel && sel.isCollapsed) {
+      const isExt = /^https?:/i.test(url);
+      const relAttr = isExt ? ' target="_blank" rel="noopener noreferrer"' : "";
+      document.execCommand("insertHTML", false, `<a href="${escapeHtml(url)}"${relAttr}>${escapeHtml(url)}</a>`);
+    } else {
+      document.execCommand("createLink", false, url);
+      editor.querySelectorAll("a[href]").forEach((a) => {
+        if (/^https?:/i.test(a.getAttribute("href") || "")) {
+          a.setAttribute("target", "_blank");
+          a.setAttribute("rel", "noopener noreferrer");
+        }
+      });
+    }
+    if (typeof callbacks.afterMutate === "function") callbacks.afterMutate();
+    return true;
+  }
+
+  function openHighlightPopover(anchorBtn, currentColor, onSelect) {
+    if (!anchorBtn) return;
+    if (activePopoverEl && activePopoverEl.dataset.popoverType === "highlight") {
+      closeActivePopover();
+      return;
+    }
+    closeActivePopover();
+    const pop = document.createElement("div");
+    pop.className = "theory-floating-popover";
+    pop.dataset.popoverType = "highlight";
+    pop.style.minWidth = "190px";
+    const swatchesHtml = HIGHLIGHT_SWATCHES.map((s) => {
+      const lbl = escapeHtml(wt(s.labelKey, s.fallback));
+      return `<button type="button" class="theory-hl-swatch" data-hl-color="${escapeHtml(s.color)}" style="background:${escapeHtml(s.color)}" title="${lbl}" aria-label="${lbl}"></button>`;
+    }).join("");
+    pop.innerHTML = `
+      <div class="text-xs font-bold text-text-main mb-2">${escapeHtml(wt("the.fmt_highlight", "Выделить маркером"))}</div>
+      <div class="flex items-center gap-1.5 mb-2">${swatchesHtml}</div>
+      <button type="button" data-hl-clear class="theory-table-ctrl-btn w-full justify-center">
+        <span class="material-symbols-outlined text-[14px]">format_color_reset</span>
+        <span>${escapeHtml(wt("the.hl_clear", "Убрать выделение"))}</span>
+      </button>
+    `;
+    pop.addEventListener("mousedown", (e) => e.preventDefault());
+    pop.addEventListener("click", (e) => {
+      const sw = e.target instanceof Element ? e.target.closest("[data-hl-color]") : null;
+      if (sw) {
+        const col = sw.getAttribute("data-hl-color");
+        closeActivePopover();
+        onSelect(col);
+        return;
+      }
+      if (e.target instanceof Element && e.target.closest("[data-hl-clear]")) {
+        closeActivePopover();
+        onSelect(null);
+      }
+    });
+    document.body.appendChild(pop);
+    positionPopover(pop, anchorBtn);
+    activePopoverEl = pop;
+    attachPopoverDismiss(pop, anchorBtn);
+  }
+
+  function attachPopoverDismiss(pop, anchorBtn) {
+    setTimeout(() => {
+      const onDocMouseDown = (ev) => {
+        if (!pop.isConnected) {
+          document.removeEventListener("mousedown", onDocMouseDown);
+          document.removeEventListener("keydown", onDocKeyDown);
+          return;
+        }
+        if (!pop.contains(ev.target) && ev.target !== anchorBtn && !anchorBtn.contains(ev.target)) {
+          closeActivePopover();
+          document.removeEventListener("mousedown", onDocMouseDown);
+          document.removeEventListener("keydown", onDocKeyDown);
+        }
+      };
+      const onDocKeyDown = (ev) => {
+        if (!pop.isConnected) {
+          document.removeEventListener("mousedown", onDocMouseDown);
+          document.removeEventListener("keydown", onDocKeyDown);
+          return;
+        }
+        if (ev.key === "Escape") {
+          closeActivePopover();
+          document.removeEventListener("mousedown", onDocMouseDown);
+          document.removeEventListener("keydown", onDocKeyDown);
+        }
+      };
+      document.addEventListener("mousedown", onDocMouseDown);
+      document.addEventListener("keydown", onDocKeyDown);
+    }, 0);
+  }
+
   // ---------------------------------------------------------------------------
   // Popovers: Table Grid Picker & Link Editor
   // ---------------------------------------------------------------------------
@@ -2211,16 +2931,7 @@
     document.body.appendChild(pop);
     positionPopover(pop, anchorBtn);
     activePopoverEl = pop;
-
-    setTimeout(() => {
-      const onDocClick = (ev) => {
-        if (!pop.contains(ev.target) && ev.target !== anchorBtn && !anchorBtn.contains(ev.target)) {
-          closeActivePopover();
-          document.removeEventListener("mousedown", onDocClick);
-        }
-      };
-      document.addEventListener("mousedown", onDocClick);
-    }, 0);
+    attachPopoverDismiss(pop, anchorBtn);
   }
 
   function openLinkPopover(anchorBtn, savedRange, onApply) {
@@ -2282,6 +2993,7 @@
       if (e.key === "Enter") { e.preventDefault(); apply(false); }
       if (e.key === "Escape") { e.preventDefault(); closeActivePopover(); }
     });
+    attachPopoverDismiss(pop, anchorBtn);
   }
 
   // ---------------------------------------------------------------------------
@@ -2586,12 +3298,17 @@
     EMPTY_DELTA,
     CALLOUT_KINDS,
     CODE_LANGUAGES,
+    HIGHLIGHT_SWATCHES,
+    TEXT_COLOR_SWATCHES,
     escapeHtml,
     sanitizeLinkUrl,
     sanitizeColor,
     normalizeImageRef,
     storageImageRef,
     getImageAttributes,
+    buildImagePresentation,
+    applyImagePresentation,
+    insertImageBlockAtSelection,
     getLineAttributes,
     deltaToLines,
     renderInline,
@@ -2613,12 +3330,24 @@
     createTableElement,
     insertAtomicBlockAtSelection,
     getActiveTableContext,
+    hasTableContent,
+    isSelectionInCodeBlock,
+    isSelectionInInlineCode,
+    isSelectionInLink,
+    isSelectionInChecklist,
+    isSelectionExplicitBoldInTableHeader,
+    getSelectionHighlightColor,
+    applyHighlightColor,
+    applyTextColor,
+    toggleInlineCode,
+    applyLinkAtSelection,
     performTableAction,
     syncTableControlsBar,
     attachRichEditorController,
     toggleChecklistAtSelection,
     openTableGridPopover,
     openLinkPopover,
+    openHighlightPopover,
     bindCopyCodeButtons,
     openImportModal,
     closeActivePopover,

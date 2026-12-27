@@ -257,8 +257,31 @@
                 const attrs = segment.attrs || {};
                 const width = attrs.width || "min(100%, 720px)";
                 const align = attrs.align || "left";
-                const alignClass = align === "center" ? "mx-auto" : align === "right" ? "ml-auto" : "";
-                html += `<span class="theory-image-wrapper block ${align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : ''}"><img src="${safeRef}" alt="" class="theory-image ${alignClass}" style="max-width:${escapeHtml(width)};width:${escapeHtml(width)};" /></span>`;
+                const float = ["left", "right"].includes(attrs.float) ? attrs.float : "none";
+                const flip = attrs.flip || "none";
+                const rotate = String(attrs.rotate || "0");
+                const isFloated = float === "left" || float === "right";
+                const alignClass = isFloated ? "" : (align === "center" ? "mx-auto" : align === "right" ? "ml-auto" : "");
+                const flipScale = flip === "horizontal" ? " scaleX(-1)" : "";
+                const transformStyle = rotate !== "0" || flip === "horizontal"
+                    ? `transform:rotate(${rotate}deg)${flipScale};transform-origin:center center;`
+                    : "";
+                const quarterTurnStyle = (rotate === "90" || rotate === "270") ? "aspect-ratio:1 / 1;object-fit:contain;" : "";
+                let wrapperStyle = "";
+                let imgLayoutStyle = "";
+                if (float === "left") {
+                    wrapperStyle = `display:block;float:left;width:${escapeHtml(width)};max-width:${escapeHtml(width)};margin:0.15rem 1.15rem 0.65rem 0;position:relative;`;
+                    imgLayoutStyle = "display:block;width:100%;max-width:100%;height:auto;margin:0;";
+                } else if (float === "right") {
+                    wrapperStyle = `display:block;float:right;width:${escapeHtml(width)};max-width:${escapeHtml(width)};margin:0.15rem 0 0.65rem 1.15rem;position:relative;`;
+                    imgLayoutStyle = "display:block;width:100%;max-width:100%;height:auto;margin:0;";
+                } else {
+                    const ta = align === "center" ? "text-align:center;" : align === "right" ? "text-align:right;" : "";
+                    wrapperStyle = `display:block;float:none;width:auto;max-width:100%;margin:0.75rem 0;position:relative;${ta}`;
+                    const marginRule = align === "center" ? "margin:0 auto;" : align === "right" ? "margin:0 0 0 auto;" : "margin:0;";
+                    imgLayoutStyle = `display:block;max-width:${escapeHtml(width)};width:${escapeHtml(width)};height:auto;${marginRule}`;
+                }
+                html += `<span class="theory-image-wrapper" data-float="${float}" style="${wrapperStyle}"><img src="${safeRef}" alt="" class="theory-image${alignClass ? ` ${alignClass}` : ""}" style="${imgLayoutStyle}border-radius:12px;${quarterTurnStyle}${transformStyle}" /></span>`;
             }
         }
         return html || "<br>";
@@ -361,6 +384,30 @@
                     loadedTheories.push(found);
                     continue;
                 }
+                if (id.startsWith("linked:")) {
+                    const libraryEntryId = id.replace(/^linked:/, "").trim();
+                    if (libraryEntryId) {
+                        try {
+                            const resp = await fetch(`/api/theory-library/${encodeURIComponent(libraryEntryId)}`);
+                            const data = await resp.json();
+                            if (resp.ok && data?.ok && data?.snapshot) {
+                                const snapshot = data.snapshot;
+                                const libItem = data.item && typeof data.item === 'object' ? data.item : {};
+                                loadedTheories.push({
+                                    id,
+                                    theoryId: id,
+                                    sourceTheoryId: String(snapshot.workspace_entity_id || snapshot.id || '').trim(),
+                                    title: String(snapshot.title || libItem.title || wt('s1.theory_label', 'Теория')).trim(),
+                                    delta: snapshot.delta && typeof snapshot.delta === 'object' ? snapshot.delta : { ops: [] },
+                                    updated_at: snapshot.updated_at || snapshot.version || null,
+                                });
+                            }
+                        } catch (e) {
+                            console.warn("Failed to fetch linked theory", id, e);
+                        }
+                    }
+                    continue;
+                }
                 try {
                     const resp = await fetch(`/api/theories/${encodeURIComponent(id)}`);
                     const data = await resp.json();
@@ -388,7 +435,7 @@
         const headerTitle = isComposite ? (complexName || wt('s1.theory_label', 'Теория')) : (loadedTheories[0]?.title || wt('s1.theory_label', 'Теория'));
 
         const compositeContentHtml = loadedTheories.map((th, idx) => {
-            const thId = String(th.id || th.theoryId || ids[idx] || '').trim();
+            const thId = String(th.theoryId || th.id || ids[idx] || '').trim();
             const deltaHtml = renderTheoryDeltaHtml(th.delta, thId);
             return `
                 <div class="theory-section-wrapper" data-theory-id="${escapeHtml(thId)}">
@@ -420,7 +467,7 @@
                 <div class="min-w-0 space-y-0.5">
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-[20px] text-primary flex-shrink-0">menu_book</span>
-                        <h3 class="text-lg font-extrabold text-text-main truncate tracking-tight">${escapeHtml(headerTitle)}</h3>
+                        <h3 class="text-lg font-extrabold text-text-main truncate tracking-tight" title="${escapeHtml(headerTitle)}">${escapeHtml(headerTitle)}</h3>
                     </div>
                     ${complexName && isComposite ? `<p class="text-xs font-medium text-text-secondary truncate">${escapeHtml(complexName)}</p>` : ''}
                 </div>
@@ -487,7 +534,7 @@
                 const firstMatchingRange = boundBlockIds.length > 0 ? theoryBlockRanges.find((r) => {
                     if (!r || typeof r !== 'object') return false;
                     if (!boundBlockIds.includes(r.block_id)) return false;
-                    if (r.theory_id && thId && r.theory_id !== thId) return false;
+                    if (r.theory_id && thId && r.theory_id !== thId && r.theory_id !== 'default_theory') return false;
                     return lineIdx >= (r.line_start || 0) && lineIdx <= (r.line_end || 0);
                 }) : null;
 
@@ -536,8 +583,8 @@
                     lineEl.style.filter = 'none';
                     lineEl.style.display = '';
                 } else if (mode === 'dim') {
-                    lineEl.style.opacity = contextHeadingSet.has(lineEl) ? '0.78' : '0.45';
-                    lineEl.style.filter = contextHeadingSet.has(lineEl) ? 'none' : 'grayscale(0.25)';
+                    lineEl.style.opacity = contextHeadingSet.has(lineEl) ? '0.78' : '0.34';
+                    lineEl.style.filter = contextHeadingSet.has(lineEl) ? 'none' : 'grayscale(0.5)';
                     lineEl.style.display = '';
                 } else if (mode === 'isolate') {
                     if (contextHeadingSet.has(lineEl)) {
@@ -697,7 +744,23 @@
                 theoryIds = theoryLink.theory_ids.map((id) => String(id || '').trim()).filter(Boolean);
             }
 
-            const singleTheoryId = String(theoryLink?.theory_id || item.theory_id || (theoryIds[0] || '')).trim();
+            const linkSourceKind = String(
+                theoryLink?.source_kind || (theoryLink?.library_entry_id ? 'linked_library' : 'workspace')
+            ).trim().toLowerCase();
+            let singleTheoryId = '';
+            if (linkSourceKind === 'linked_library') {
+                const libraryEntryId = String(theoryLink?.library_entry_id || '').trim();
+                const accessState = String(theoryLink?.access_state || '').trim().toLowerCase();
+                const isBlocked = accessState === 'revoked'
+                    || accessState === 'deleted_source'
+                    || accessState === 'requires_access_code'
+                    || theoryLink?.missing === true;
+                if (libraryEntryId && !isBlocked) {
+                    singleTheoryId = `linked:${libraryEntryId}`;
+                }
+            } else {
+                singleTheoryId = String(theoryLink?.theory_id || item.theory_id || (theoryIds[0] || '')).trim();
+            }
             if (!singleTheoryId && !theoryIds.length) return null;
 
             return {

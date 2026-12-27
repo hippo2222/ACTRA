@@ -1384,6 +1384,7 @@
 
     /* Rich Theory Content Typography & Styling */
     .theory-rendered-view {
+      display: flow-root;
       line-height: 1.7;
       color: var(--color-text-main);
       font-size: 1rem;
@@ -1464,7 +1465,7 @@
     .theory-rendered-view a:hover {
       opacity: 0.85;
     }
-    .theory-rendered-view .theory-image-wrapper {
+    .theory-rendered-view .theory-image-wrapper:not([data-float="left"]):not([data-float="right"]) {
       margin: 1rem 0;
       display: block;
     }

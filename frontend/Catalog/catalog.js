@@ -225,23 +225,29 @@
         const width = String(attrs.width || '100%').trim() || '100%';
         const align = String(attrs.align || 'left').trim() || 'left';
         const rotate = String(attrs.rotate || '0').trim() || '0';
-        const float = String(attrs.float || 'none').trim() || 'none';
+        const float = ['left', 'right'].includes(String(attrs.float || 'none').trim()) ? String(attrs.float).trim() : 'none';
         const flip = String(attrs.flip || 'none').trim() || 'none';
+        const isFloated = float === 'left' || float === 'right';
         const flipScale = flip === 'horizontal' ? ' scaleX(-1)' : '';
-        const transformStyle = rotate !== '0' || flip === 'horizontal' ? `transform:rotate(${rotate}deg)${flipScale};` : '';
-        let imageLayoutStyle = 'display:block;';
+        const transformStyle = rotate !== '0' || flip === 'horizontal' ? `transform:rotate(${rotate}deg)${flipScale};transform-origin:center center;` : '';
+        const quarterTurnStyle = (rotate === '90' || rotate === '270') ? 'aspect-ratio:1 / 1;object-fit:contain;' : '';
 
         let wrapperStyle = '';
-        if (float === 'left') wrapperStyle = 'display:inline-block;float:left;margin:0 16px 8px 0;';
-        else if (float === 'right') wrapperStyle = 'display:inline-block;float:right;margin:0 0 8px 16px;';
-        else {
+        let imageLayoutStyle = '';
+        if (float === 'left') {
+          wrapperStyle = `display:block;float:left;width:${width};max-width:${width};margin:0.15rem 1.15rem 0.65rem 0;position:relative;`;
+          imageLayoutStyle = 'display:block;width:100%;max-width:100%;height:auto;margin:0;';
+        } else if (float === 'right') {
+          wrapperStyle = `display:block;float:right;width:${width};max-width:${width};margin:0.15rem 0 0.65rem 1.15rem;position:relative;`;
+          imageLayoutStyle = 'display:block;width:100%;max-width:100%;height:auto;margin:0;';
+        } else {
           const textAlign = align === 'center' ? 'text-align:center;' : align === 'right' ? 'text-align:right;' : '';
-          wrapperStyle = `display:block;${textAlign}`;
-          if (align === 'center') imageLayoutStyle = 'display:block;margin-left:auto;margin-right:auto;';
-          else if (align === 'right') imageLayoutStyle = 'display:block;margin-left:auto;';
+          wrapperStyle = `display:block;float:none;width:auto;max-width:100%;margin:0.75rem 0;position:relative;${textAlign}`;
+          const marginRule = align === 'center' ? 'margin:0 auto;' : align === 'right' ? 'margin:0 0 0 auto;' : 'margin:0;';
+          imageLayoutStyle = `display:block;max-width:${width};width:${width};height:auto;${marginRule}`;
         }
 
-        html += `<span class="theory-image-wrapper" style="${wrapperStyle}"><img src="${src}" alt="" style="${imageLayoutStyle}max-width:${width};width:${width};border-radius:12px;${transformStyle}"></span>`;
+        html += `<span class="theory-image-wrapper" data-float="${float}" style="${wrapperStyle}"><img src="${src}" alt="" class="theory-image" style="${imageLayoutStyle}border-radius:12px;${quarterTurnStyle}${transformStyle}"></span>`;
       }
     }
     return html || '<br>';

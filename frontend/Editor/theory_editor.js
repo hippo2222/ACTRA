@@ -1,9 +1,15 @@
-function wt(key, fallback) {
+function wt(key, fallback, params) {
+  var result = fallback;
   if (window.i18n && typeof window.i18n.t === 'function') {
-    var v = window.i18n.t(key);
-    if (v !== key) return v;
+    var v = window.i18n.t(key, params);
+    if (v !== key) result = v;
   }
-  return fallback;
+  if (params && typeof result === 'string') {
+    Object.keys(params).forEach(function (k) {
+      result = result.split('{' + k + '}').join(String(params[k]));
+    });
+  }
+  return result;
 }
 
 const THEORY_EDITOR_ROUTE = "/editor/Theory_Editor.html";
@@ -155,6 +161,13 @@ function applyTheoryEditorSnapshot(snapshot) {
         if (editor && typeof snapshot.html === "string") {
             editor.innerHTML = snapshot.html;
             rebindTheoryEditorImages(editor);
+            if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.syncTableControlsBar === "function") {
+                window.TheoryDeltaEngine.syncTableControlsBar(
+                    editor,
+                    document.getElementById("theory-table-controls"),
+                    document.getElementById("theory-toolbar")
+                );
+            }
         }
         markTheoryDirty();
         updateTheoryStatsCounter();
@@ -2756,31 +2769,33 @@ function renderTheoryLineContent(segments) {
         if (segment.kind === "image" && segment.value) {
             const safeRef = escapeTheoryHtml(segment.value);
             const attrs = segment.attrs || {};
-            const width = attrs.width || "100%";
-            const align = attrs.align || "left";
-            const float = attrs.float || "none";
-            const flip = attrs.flip || "none";
-            
-            const alignClass = align === "center" ? "mx-auto" : align === "right" ? "ml-auto" : "";
-            
-            let wrapperStyle = "";
-            if (float === "left") {
-                wrapperStyle = "display:inline-block;float:left;margin:0 16px 8px 0;position:relative;";
-            } else if (float === "right") {
-                wrapperStyle = "display:inline-block;float:right;margin:0 0 8px 16px;position:relative;";
-            } else {
-                const textAlign = align === "center" ? "text-align:center;" : align === "right" ? "text-align:right;" : "";
-                wrapperStyle = `display:block;position:relative;${textAlign}`;
-            }
-            
-            const rotate = attrs.rotate || "0";
-            const flipScale = flip === "horizontal" ? " scaleX(-1)" : "";
-            const transformStyle = rotate !== "0" || flip === "horizontal" ? `transform:rotate(${rotate}deg)${flipScale};` : "";
+            const pres = (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.buildImagePresentation === "function")
+                ? window.TheoryDeltaEngine.buildImagePresentation(attrs, { editable: true })
+                : (() => {
+                    const width = attrs.width || "100%";
+                    const align = attrs.align || "left";
+                    const float = ["left", "right"].includes(attrs.float) ? attrs.float : "none";
+                    const flip = attrs.flip === "horizontal" ? "horizontal" : "none";
+                    const rotate = ["90", "180", "270"].includes(String(attrs.rotate || "0")) ? String(attrs.rotate) : "0";
+                    const isFloated = float === "left" || float === "right";
+                    const alignClass = isFloated ? "" : (align === "center" ? "mx-auto" : align === "right" ? "ml-auto" : "");
+                    const wrapperStyle = float === "left"
+                        ? `display:block;float:left;width:${width};max-width:${width};margin:0.15rem 1.15rem 0.65rem 0;position:relative;`
+                        : float === "right"
+                            ? `display:block;float:right;width:${width};max-width:${width};margin:0.15rem 0 0.65rem 1.15rem;position:relative;`
+                            : `display:block;float:none;width:auto;max-width:100%;margin:0.75rem 0;position:relative;${align === "center" ? "text-align:center;" : align === "right" ? "text-align:right;" : ""}`;
+                    const flipScale = flip === "horizontal" ? " scaleX(-1)" : "";
+                    const transform = rotate !== "0" || flip === "horizontal" ? `rotate(${rotate}deg)${flipScale}` : "";
+                    const imgMargin = isFloated ? "margin:0;" : (align === "center" ? "margin:0 auto;" : align === "right" ? "margin:0 0 0 auto;" : "margin:0;");
+                    const imgStyle = `${isFloated ? "display:block;width:100%;max-width:100%;" : `display:block;max-width:${width};width:${width};`}height:auto;${imgMargin}border-radius:12px;cursor:pointer;${(rotate === "90" || rotate === "270") ? "aspect-ratio:1 / 1;object-fit:contain;" : ""}${transform ? `transform:${transform};transform-origin:center center;` : ""}`;
+                    return { width, align, float, flip, rotate, alignClass, wrapperStyle, imgStyle };
+                })();
             const imageSrc = isTheoryHostedAssetRef(segment.value) ? segment.value : theoryLocalImageSrc(segment.value);
             const refAttr = isTheoryHostedAssetRef(segment.value)
                 ? ` data-asset-url="${safeRef}"`
                 : ` data-path="${safeRef}"`;
-            html += `<span class="theory-image-wrapper" contenteditable="false" style="${wrapperStyle}"><img${refAttr} data-width="${width}" data-align="${align}" data-rotate="${rotate}" data-float="${float}" data-flip="${flip}" src="${imageSrc}" alt="" class="theory-image ${alignClass}" style="max-width:${width};width:${width};border-radius:12px;cursor:pointer;${transformStyle}" onmousedown="event.preventDefault()" onclick="theoryImageClick(this,event)" /></span>`;
+            const cls = `theory-image${pres.alignClass ? ` ${pres.alignClass}` : ""}`;
+            html += `<span class="theory-image-wrapper" contenteditable="false" data-float="${escapeTheoryHtml(pres.float)}" style="${escapeTheoryHtml(pres.wrapperStyle)}"><img${refAttr} data-width="${escapeTheoryHtml(pres.width)}" data-align="${escapeTheoryHtml(pres.align)}" data-rotate="${escapeTheoryHtml(pres.rotate)}" data-float="${escapeTheoryHtml(pres.float)}" data-flip="${escapeTheoryHtml(pres.flip)}" src="${imageSrc}" alt="" class="${cls}" style="${escapeTheoryHtml(pres.imgStyle)}" onmousedown="event.preventDefault()" onclick="theoryImageClick(this,event)" /></span>`;
         }
     }
     return html || "<br>";
@@ -4206,58 +4221,56 @@ let _selectedImage = null;
 
 function applyImageSettings(img, settings) {
     if (!img) return;
-    
-    const { width, align, rotate, float, flip } = settings;
-    
-    if (width !== undefined) {
-        img.setAttribute("data-width", width);
-        img.style.maxWidth = width;
-        img.style.width = width;
-    }
-    
-    if (align !== undefined) {
-        img.setAttribute("data-align", align);
-        const alignClass = align === "center" ? "mx-auto" : align === "right" ? "ml-auto" : "";
-        img.className = `theory-image ${alignClass}`;
+
+    if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.applyImagePresentation === "function") {
+        window.TheoryDeltaEngine.applyImagePresentation(img, settings || {}, { editable: true });
         if (_selectedImage === img) img.classList.add("theory-image-selected");
+        markTheoryDirty();
+        return;
     }
-    
-    if (rotate !== undefined) {
-        img.setAttribute("data-rotate", rotate);
+
+    const { width, align, rotate, float, flip } = settings || {};
+    const prevFloat = img.getAttribute("data-float") || "none";
+    let nextWidth = width !== undefined ? width : (img.getAttribute("data-width") || "100%");
+    let nextFloat = float !== undefined ? float : prevFloat;
+    let nextAlign = align !== undefined ? align : (img.getAttribute("data-align") || "left");
+
+    if (float !== undefined && prevFloat === "none" && (nextFloat === "left" || nextFloat === "right") && width === undefined) {
+        const pct = parseFloat(nextWidth);
+        if (Number.isNaN(pct) || pct > 75) nextWidth = "45%";
+    } else if (align !== undefined && prevFloat !== "none") {
+        nextFloat = "none";
     }
-    
-    if (float !== undefined) {
-        img.setAttribute("data-float", float);
-    }
-    
-    if (flip !== undefined) {
-        img.setAttribute("data-flip", flip);
-    }
-    
+
+    img.setAttribute("data-width", nextWidth);
+    img.setAttribute("data-align", nextAlign);
+    img.setAttribute("data-float", nextFloat);
+    if (rotate !== undefined) img.setAttribute("data-rotate", rotate);
+    if (flip !== undefined) img.setAttribute("data-flip", flip);
+
+    const isFloated = nextFloat === "left" || nextFloat === "right";
     const currentRotate = img.getAttribute("data-rotate") || "0";
     const currentFlip = img.getAttribute("data-flip") || "none";
     const flipScale = currentFlip === "horizontal" ? " scaleX(-1)" : "";
     const transformStyle = currentRotate !== "0" || currentFlip === "horizontal" ? `rotate(${currentRotate}deg)${flipScale}` : "";
-    img.style.transform = transformStyle;
-    
+    const alignClass = isFloated ? "" : (nextAlign === "center" ? "mx-auto" : nextAlign === "right" ? "ml-auto" : "");
+    img.className = `theory-image${alignClass ? ` ${alignClass}` : ""}${_selectedImage === img ? " theory-image-selected" : ""}`;
+    const imgMargin = isFloated ? "margin:0;" : (nextAlign === "center" ? "margin:0 auto;" : nextAlign === "right" ? "margin:0 0 0 auto;" : "margin:0;");
+    img.style.cssText = `${isFloated ? "display:block;width:100%;max-width:100%;" : `display:block;max-width:${nextWidth};width:${nextWidth};`}height:auto;${imgMargin}border-radius:12px;cursor:pointer;${(currentRotate === "90" || currentRotate === "270") ? "aspect-ratio:1 / 1;object-fit:contain;" : ""}${transformStyle ? `transform:${transformStyle};transform-origin:center center;` : ""}`;
+
     const wrapper = img.closest(".theory-image-wrapper");
     if (wrapper) {
-        const currentAlign = img.getAttribute("data-align") || "left";
-        const currentFloat = img.getAttribute("data-float") || "none";
-        let wrapperStyle = "";
-        
-        if (currentFloat === "left") {
-            wrapperStyle = "display:inline-block;float:left;margin:0 16px 8px 0;position:relative;";
-        } else if (currentFloat === "right") {
-            wrapperStyle = "display:inline-block;float:right;margin:0 0 8px 16px;position:relative;";
+        wrapper.setAttribute("data-float", nextFloat);
+        if (nextFloat === "left") {
+            wrapper.style.cssText = `display:block;float:left;width:${nextWidth};max-width:${nextWidth};margin:0.15rem 1.15rem 0.65rem 0;position:relative;`;
+        } else if (nextFloat === "right") {
+            wrapper.style.cssText = `display:block;float:right;width:${nextWidth};max-width:${nextWidth};margin:0.15rem 0 0.65rem 1.15rem;position:relative;`;
         } else {
-            const textAlign = currentAlign === "center" ? "text-align:center;" : currentAlign === "right" ? "text-align:right;" : "";
-            wrapperStyle = `display:block;position:relative;${textAlign}`;
+            const textAlign = nextAlign === "center" ? "text-align:center;" : nextAlign === "right" ? "text-align:right;" : "";
+            wrapper.style.cssText = `display:block;float:none;width:auto;max-width:100%;margin:0.75rem 0;position:relative;${textAlign}`;
         }
-        
-        wrapper.style.cssText = wrapperStyle;
     }
-    
+
     markTheoryDirty();
 }
 
@@ -4358,9 +4371,17 @@ function selectImage(imgElement) {
     imgElement.classList.add("theory-image-selected");
     
     const textControls = document.getElementById("theory-text-controls");
+    const insertSep = document.getElementById("theory-insert-sep");
+    const insertControls = document.getElementById("theory-insert-controls");
     const imageControls = document.getElementById("theory-image-controls");
     if (textControls) {
         textControls.classList.add("hidden");
+    }
+    if (insertSep) {
+        insertSep.classList.add("hidden");
+    }
+    if (insertControls) {
+        insertControls.classList.add("hidden");
     }
     if (imageControls) {
         imageControls.classList.add("visible");
@@ -4378,6 +4399,8 @@ function deselectImage() {
     }
     
     const textControls = document.getElementById("theory-text-controls");
+    const insertSep = document.getElementById("theory-insert-sep");
+    const insertControls = document.getElementById("theory-insert-controls");
     const imageControls = document.getElementById("theory-image-controls");
     if (imageControls) {
         imageControls.classList.remove("visible");
@@ -4385,6 +4408,12 @@ function deselectImage() {
     }
     if (textControls) {
         textControls.classList.remove("hidden");
+    }
+    if (insertSep) {
+        insertSep.classList.remove("hidden");
+    }
+    if (insertControls) {
+        insertControls.classList.remove("hidden");
     }
 }
 
@@ -4395,26 +4424,33 @@ function updateImageControls() {
     const align = _selectedImage.getAttribute("data-align") || "left";
     const float = _selectedImage.getAttribute("data-float") || "none";
     const flip = _selectedImage.getAttribute("data-flip") || "none";
+    const isFloated = float === "left" || float === "right";
     
     const widthSlider = document.getElementById("theory-image-width-slider");
     const widthLabel = document.getElementById("theory-image-width-label");
     if (widthSlider && widthLabel) {
-        const widthNum = parseInt(width) || 100;
+        const widthNum = parseInt(width, 10) || 100;
         widthSlider.value = widthNum;
         widthLabel.textContent = `${widthNum}%`;
     }
     
     document.querySelectorAll(".theory-image-align-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.getAttribute("data-align") === align);
+        const isActive = !isFloated && btn.getAttribute("data-align") === align;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
     });
     
     document.querySelectorAll(".theory-image-float-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.getAttribute("data-float") === float);
+        const isActive = btn.getAttribute("data-float") === float;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
     });
     
     const flipBtn = document.getElementById("theory-image-flip");
     if (flipBtn) {
-        flipBtn.classList.toggle("active", flip === "horizontal");
+        const isFlipped = flip === "horizontal";
+        flipBtn.classList.toggle("active", isFlipped);
+        flipBtn.setAttribute("aria-pressed", String(isFlipped));
     }
 }
 
@@ -4446,9 +4482,16 @@ async function uploadTheoryImage(event) {
             method: "POST",
             body: formData,
         });
-        const data = await response.json();
+        const data = await response.json().catch(() => null);
         if (!response.ok || !data?.ok || (!data.path && !data.asset_url && !data.asset_id)) {
-            throw new Error(data?.error || "image_upload_failed");
+            const localizedError = data?.message_key
+                ? wt(data.message_key, data?.message || wt('te.k096', 'Не удалось загрузить изображение'), data?.message_params || {})
+                : (response.status === 413
+                    ? wt('the.err_payload_too_large', 'Размер запроса превышает допустимый лимит ({limit_mb} МБ).', { limit_mb: 10 })
+                    : wt('te.k096', 'Не удалось загрузить изображение'));
+            const uploadErr = new Error(data?.error || "image_upload_failed");
+            uploadErr.userMessage = localizedError;
+            throw uploadErr;
         }
 
         const editor = document.getElementById("theory-editor");
@@ -4476,45 +4519,27 @@ async function uploadTheoryImage(event) {
             const wrapper = document.createElement("span");
             wrapper.className = "theory-image-wrapper";
             wrapper.setAttribute("contenteditable", "false");
-            wrapper.style.display = "block";
-            wrapper.style.position = "relative";
+            wrapper.setAttribute("data-float", "none");
             wrapper.appendChild(img);
-            
-            const p = document.createElement("p");
-            p.appendChild(wrapper);
 
-            if (lastTheoryEditorRange) {
-                try {
-                    restoreTheorySelection();
+            if (window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.insertImageBlockAtSelection === "function") {
+                const inserted = window.TheoryDeltaEngine.insertImageBlockAtSelection(editor, img, lastTheoryEditorRange);
+                if (inserted && inserted.nextBlock) {
                     const selection = window.getSelection();
-                    if (selection && selection.rangeCount > 0) {
-                        const range = selection.getRangeAt(0);
-                        range.deleteContents();
-                        range.insertNode(p);
-                        
-                        const nextP = document.createElement("p");
-                        nextP.innerHTML = "<br>";
-                        p.after(nextP);
-                        
+                    if (selection) {
                         const nextRange = document.createRange();
-                        nextRange.setStart(nextP, 0);
+                        nextRange.setStart(inserted.nextBlock, 0);
                         nextRange.collapse(true);
                         selection.removeAllRanges();
                         selection.addRange(nextRange);
                         lastTheoryEditorRange = nextRange.cloneRange();
-                    } else {
-                        editor.appendChild(p);
                     }
-                } catch (e) {
-                    console.warn("[Theory Editor] Failed to insert image at range", e);
-                    editor.appendChild(p);
                 }
             } else {
-                const lastChild = editor.lastElementChild;
-                if (lastChild && lastChild.tagName === "P" && lastChild.childNodes.length === 1 && lastChild.firstChild && lastChild.firstChild.nodeName === "BR") {
-                    editor.removeChild(lastChild);
-                }
+                const p = document.createElement("p");
+                p.appendChild(wrapper);
                 editor.appendChild(p);
+                applyImageSettings(img, {});
             }
             
             theoryEditorState.version = data.version || theoryEditorState.version;
@@ -4523,8 +4548,11 @@ async function uploadTheoryImage(event) {
         }
     } catch (error) {
         console.error("[Theory Editor] Failed to upload image", error);
-        setTheoryStatus(wt('te.k096', 'Не удалось загрузить изображение'), "error", "error");
-        theoryEditorToast(wt('te.k096', 'Не удалось загрузить изображение'), "error", 2800);
+        const displayMessage = (error && error.userMessage)
+            ? error.userMessage
+            : wt('te.k096', 'Не удалось загрузить изображение');
+        setTheoryStatus(displayMessage, "error", "error");
+        theoryEditorToast(displayMessage, "error", 3600);
     } finally {
         if (input) input.value = "";
     }
@@ -4887,41 +4915,54 @@ async function openTheoryFromLibrary(theoryId) {
 }
 
 const THEORY_COLORS = [
-    "#000000", "#374151", "#6b7280", "#d1d5db",
-    "#ef4444", "#f97316", "#eab308", "#22c55e",
-    "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899",
-    "#7c3aed", "#059669",
+    "#475569", "#64748b", "#ef4444", "#f97316", "#eab308",
+    "#22c55e", "#0ea5e9", "#3b82f6", "#a855f7", "#ec4899",
 ];
 
 function initColorPicker() {
     const palette = document.getElementById("theory-color-palette");
     if (!palette) return;
-    palette.innerHTML = THEORY_COLORS.map((c) =>
-        `<button type="button" class="theory-color-swatch" data-color="${c}" style="background:${c}" title="${c}"></button>`
-    ).join("");
+    const swatches = window.TheoryDeltaEngine?.TEXT_COLOR_SWATCHES
+        || THEORY_COLORS.map((c) => ({ color: c, labelKey: "", fallback: c }));
+    const resetLabel = wt("the.col_reset", "По умолчанию");
+    palette.innerHTML = swatches.map((s) => {
+        const lbl = s.labelKey ? wt(s.labelKey, s.fallback) : s.fallback;
+        return `<button type="button" class="theory-color-swatch" data-color="${escapeTheoryHtml(s.color)}" style="background:${escapeTheoryHtml(s.color)}" title="${escapeTheoryHtml(lbl)}" aria-label="${escapeTheoryHtml(lbl)}"></button>`;
+    }).join("") + `<button type="button" class="theory-color-reset-btn" data-color-reset="1"><span class="material-symbols-outlined text-[14px]">format_color_reset</span><span>${escapeTheoryHtml(resetLabel)}</span></button>`;
     setTheoryColorIndicator();
+    palette.addEventListener("mousedown", (e) => e.preventDefault());
     palette.addEventListener("click", (e) => {
+        const resetBtn = e.target.closest("[data-color-reset]");
         const swatch = e.target.closest(".theory-color-swatch");
-        if (!swatch) return;
-        const color = swatch.getAttribute("data-color");
+        if (!resetBtn && !swatch) return;
+        const color = resetBtn ? null : swatch.getAttribute("data-color");
         restoreTheorySelection();
         const editor = document.getElementById("theory-editor");
-        if (editor) editor.focus();
-        pushTheoryUndoState(true);
-        document.execCommand("foreColor", false, color);
-        setTheoryColorIndicator(color);
-        pushTheoryUndoState(true);
-        palette.classList.add("hidden");
-        const selection = window.getSelection();
-        const hasSelection = selection && selection.toString().length > 0;
-        const editorHasContent = editor && editor.textContent.trim().length > 0;
-        if (hasSelection || editorHasContent) {
+        const engine = window.TheoryDeltaEngine;
+        if (engine && typeof engine.applyTextColor === "function" && editor) {
+            engine.applyTextColor(editor, color, {
+                beforeMutate: () => pushTheoryUndoState(true),
+                afterMutate: () => {
+                    setTheoryColorIndicator(color || undefined);
+                    pushTheoryUndoState(true);
+                    markTheoryDirty();
+                    updateTheoryToolbarActiveStates();
+                },
+            });
+        } else {
+            if (editor) editor.focus();
+            pushTheoryUndoState(true);
+            if (color) document.execCommand("foreColor", false, color);
+            setTheoryColorIndicator(color || undefined);
+            pushTheoryUndoState(true);
             markTheoryDirty();
         }
+        palette.classList.add("hidden");
     });
     const colorBtn = document.getElementById("theory-color-btn");
     colorBtn?.addEventListener("mousedown", (e) => {
         e.preventDefault();
+        if (colorBtn.disabled) return;
         saveTheorySelection();
         palette.classList.toggle("hidden");
     });
@@ -5007,6 +5048,31 @@ function initImageControls() {
         markTheoryDirty();
     });
     
+    function removeSelectedImage() {
+        if (!_selectedImage) return;
+        pushTheoryUndoState(true);
+        const wrapper = _selectedImage.closest(".theory-image-wrapper") || _selectedImage;
+        const parentP = wrapper.closest("p");
+        if (parentP && parentP.children.length === 1 && !parentP.textContent.trim()) {
+            parentP.remove();
+        } else {
+            wrapper.remove();
+        }
+        const ed = document.getElementById("theory-editor");
+        if (ed && window.TheoryDeltaEngine && typeof window.TheoryDeltaEngine.ensureDocumentEdges === "function") {
+            window.TheoryDeltaEngine.ensureDocumentEdges(ed);
+            window.TheoryDeltaEngine.tagEditorLines(ed);
+        }
+        deselectImage();
+        pushTheoryUndoState(true);
+        markTheoryDirty();
+        updateTheoryStatsCounter();
+    }
+
+    document.getElementById("theory-image-delete")?.addEventListener("click", () => {
+        removeSelectedImage();
+    });
+    
     const editor = document.getElementById("theory-editor");
     if (editor) {
         editor.addEventListener("click", (e) => {
@@ -5015,25 +5081,31 @@ function initImageControls() {
             }
         });
     }
+
+    document.addEventListener("focusin", (e) => {
+        if (!_selectedImage) return;
+        const target = e.target;
+        if (!(target instanceof Element)) return;
+        if (target.closest("#theory-editor") || target.closest("#theory-image-controls")) return;
+        deselectImage();
+    });
     
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && _selectedImage) {
+        if (!_selectedImage) return;
+        const target = e.target;
+        const targetTag = target && target.tagName ? target.tagName.toUpperCase() : "";
+        if (targetTag === "INPUT" || targetTag === "TEXTAREA" || targetTag === "SELECT") {
+            return;
+        }
+        if (target instanceof Element && target.closest("[contenteditable='true']") && !target.closest("#theory-editor")) {
+            return;
+        }
+        if (e.key === "Escape") {
             deselectImage();
         }
-        if ((e.key === "Delete" || e.key === "Backspace") && _selectedImage) {
+        if (e.key === "Delete" || e.key === "Backspace") {
             e.preventDefault();
-            pushTheoryUndoState(true);
-            const wrapper = _selectedImage.closest(".theory-image-wrapper") || _selectedImage;
-            const parentP = wrapper.closest("p");
-            if (parentP && parentP.children.length === 1 && !parentP.textContent.trim()) {
-                parentP.remove();
-            } else {
-                wrapper.remove();
-            }
-            deselectImage();
-            pushTheoryUndoState(true);
-            markTheoryDirty();
-            updateTheoryStatsCounter();
+            removeSelectedImage();
         }
     });
 }
@@ -5128,28 +5200,77 @@ function updateTheoryToolbarActiveStates() {
         btn.classList.toggle("active", active);
     };
 
-    checkCommand("theory-bold", "bold");
+    const engine = window.TheoryDeltaEngine;
+
+    const headerBoldState = engine && typeof engine.isSelectionExplicitBoldInTableHeader === "function"
+        ? engine.isSelectionExplicitBoldInTableHeader(editor)
+        : null;
+    if (headerBoldState !== null) {
+        const boldBtn = document.getElementById("theory-bold");
+        if (boldBtn) {
+            boldBtn.setAttribute("aria-pressed", String(headerBoldState));
+            boldBtn.classList.toggle("active", headerBoldState);
+        }
+    } else {
+        checkCommand("theory-bold", "bold");
+    }
     checkCommand("theory-italic", "italic");
     checkCommand("theory-underline", "underline");
+    checkCommand("theory-strike", "strikeThrough");
+
+    const setPressed = (id, active) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.setAttribute("aria-pressed", String(Boolean(active)));
+        btn.classList.toggle("active", Boolean(active));
+    };
+
+    if (engine && editor) {
+        setPressed("theory-inline-code", typeof engine.isSelectionInInlineCode === "function" && engine.isSelectionInInlineCode(editor));
+        setPressed("theory-link-btn", typeof engine.isSelectionInLink === "function" && engine.isSelectionInLink(editor));
+        setPressed("theory-checklist", typeof engine.isSelectionInChecklist === "function" && engine.isSelectionInChecklist(editor));
+        const hlColor = typeof engine.getSelectionHighlightColor === "function" ? engine.getSelectionHighlightColor(editor) : "";
+        setPressed("theory-highlight-btn", Boolean(hlColor));
+        const hlInd = document.getElementById("theory-highlight-indicator");
+        if (hlInd) hlInd.style.background = hlColor || "transparent";
+    }
+
     const activeSel = window.getSelection();
     const selEl = activeSel && activeSel.rangeCount > 0
         ? (activeSel.getRangeAt(0).startContainer.nodeType === 1
             ? activeSel.getRangeAt(0).startContainer
             : activeSel.getRangeAt(0).startContainer.parentElement)
         : null;
-    const inTableCell = Boolean(selEl && selEl.closest && selEl.closest(".theory-table-cell-editor"));
+    const tableCtx = engine && typeof engine.getActiveTableContext === "function" && editor
+        ? engine.getActiveTableContext(editor)
+        : null;
+    const inTableCell = Boolean(tableCtx || (selEl && selEl.closest && selEl.closest(".theory-table-cell-editor")));
+    let activeAlign = "left";
     if (inTableCell) {
-        ["theory-align-left", "theory-align-center", "theory-align-right", "theory-align-justify"].forEach((id) => {
-            const btn = document.getElementById(id);
-            if (!btn) return;
-            btn.setAttribute("aria-pressed", "false");
-            btn.classList.remove("active");
-        });
+        const colAlign = (tableCtx?.cell?.getAttribute("data-align") || selEl?.closest("th, td")?.getAttribute("data-align") || "left").toLowerCase();
+        activeAlign = ["left", "center", "right"].includes(colAlign) ? colAlign : "left";
+        setPressed("theory-align-left", activeAlign === "left");
+        setPressed("theory-align-center", activeAlign === "center");
+        setPressed("theory-align-right", activeAlign === "right");
+        setPressed("theory-align-justify", false);
     } else {
         checkCommand("theory-align-left", "justifyLeft");
         checkCommand("theory-align-center", "justifyCenter");
         checkCommand("theory-align-right", "justifyRight");
         checkCommand("theory-align-justify", "justifyFull");
+        if (document.getElementById("theory-align-center")?.getAttribute("aria-pressed") === "true") activeAlign = "center";
+        else if (document.getElementById("theory-align-right")?.getAttribute("aria-pressed") === "true") activeAlign = "right";
+        else if (document.getElementById("theory-align-justify")?.getAttribute("aria-pressed") === "true") activeAlign = "justify";
+    }
+    const alignIconEl = document.getElementById("theory-align-active-icon");
+    if (alignIconEl) {
+        const iconMap = {
+            left: "format_align_left",
+            center: "format_align_center",
+            right: "format_align_right",
+            justify: "format_align_justify",
+        };
+        alignIconEl.textContent = iconMap[activeAlign] || "format_align_left";
     }
 
     const checkListCommand = (btnId, listTag) => {
@@ -5160,16 +5281,14 @@ function updateTheoryToolbarActiveStates() {
         try {
             active = Boolean(document.queryCommandState(cmd));
         } catch (e) {}
-        if (!active) {
-            const sel = window.getSelection();
-            if (sel && sel.rangeCount > 0) {
-                const node = sel.getRangeAt(0).startContainer;
-                const el = node.nodeType === 1 ? node : node.parentElement;
-                const list = el?.closest("ul, ol");
-                if (list && list.tagName.toLowerCase() === listTag) {
-                    active = true;
-                }
+        if (!active && selEl) {
+            const list = selEl.closest("ul, ol");
+            if (list && list.tagName.toLowerCase() === listTag && !list.classList.contains("theory-checklist")) {
+                active = true;
             }
+        }
+        if (selEl && selEl.closest(".theory-checklist")) {
+            active = false;
         }
         btn.setAttribute("aria-pressed", String(active));
         btn.classList.toggle("active", active);
@@ -5182,29 +5301,13 @@ function updateTheoryToolbarActiveStates() {
     try {
         blockFormat = String(document.queryCommandValue("formatBlock") || "").toLowerCase().replace(/[<>]/g, "");
     } catch (e) {}
-
-    const checkHeadingCommand = (btnId, headingTag) => {
-        const btn = document.getElementById(btnId);
-        if (!btn) return;
-        let isHeading = blockFormat === headingTag;
-        if (!isHeading) {
-            const sel = window.getSelection();
-            if (sel && sel.rangeCount > 0) {
-                const node = sel.getRangeAt(0).startContainer;
-                const el = node.nodeType === 1 ? node : node.parentElement;
-                const heading = el?.closest("h1, h2, h3, h4, h5, h6");
-                if (heading && heading.tagName.toLowerCase() === headingTag) {
-                    isHeading = true;
-                }
-            }
+    if (!["h1", "h2", "h3", "h4"].includes(blockFormat) && selEl) {
+        const headingEl = selEl.closest("h1, h2, h3, h4");
+        if (headingEl && (!editor || editor.contains(headingEl))) {
+            blockFormat = headingEl.tagName.toLowerCase();
         }
-        btn.setAttribute("aria-pressed", String(isHeading));
-        btn.classList.toggle("active", isHeading);
-    };
+    }
 
-    checkHeadingCommand("theory-h1", "h1");
-    checkHeadingCommand("theory-h2", "h2");
-    checkCommand("theory-strike", "strikeThrough");
     const headingSelect = document.getElementById("theory-heading-select");
     if (headingSelect && document.activeElement !== headingSelect) {
         const mapped = ["h1", "h2", "h3", "h4"].includes(blockFormat) ? blockFormat : "p";
@@ -5270,39 +5373,37 @@ function openTheoryImportFlow(initialFile = null) {
 function applyTheoryInlineFormat(tagOrCmd, value = null) {
     const editor = document.getElementById("theory-editor");
     if (!editor) return;
+    const engine = window.TheoryDeltaEngine;
+    if (engine && typeof engine.isSelectionInCodeBlock === "function" && engine.isSelectionInCodeBlock(editor)) {
+        return;
+    }
+    if (tagOrCmd === "inline-code" && engine && typeof engine.toggleInlineCode === "function") {
+        engine.toggleInlineCode(editor, {
+            beforeMutate: () => pushTheoryUndoState(true),
+            afterMutate: () => {
+                pushTheoryUndoState(true);
+                markTheoryDirty();
+                updateTheoryStatsCounter();
+                updateTheoryToolbarActiveStates();
+            },
+        });
+        return;
+    }
+    if (tagOrCmd === "highlight" && engine && typeof engine.applyHighlightColor === "function") {
+        engine.applyHighlightColor(editor, value, {
+            beforeMutate: () => pushTheoryUndoState(true),
+            afterMutate: () => {
+                pushTheoryUndoState(true);
+                markTheoryDirty();
+                updateTheoryStatsCounter();
+                updateTheoryToolbarActiveStates();
+            },
+        });
+        return;
+    }
     pushTheoryUndoState(true);
     if (tagOrCmd === "strike") {
         document.execCommand("strikeThrough", false, null);
-    } else if (tagOrCmd === "inline-code") {
-        const sel = window.getSelection();
-        if (sel && sel.rangeCount) {
-            const range = sel.getRangeAt(0);
-            const curCode = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest("code.theory-inline-code, code");
-            if (curCode && !curCode.closest(".theory-code-block") && editor.contains(curCode)) {
-                const txt = document.createTextNode(curCode.textContent || "");
-                curCode.replaceWith(txt);
-            } else {
-                const selectedText = range.toString();
-                if (selectedText) {
-                    document.execCommand("insertHTML", false, `<code class="theory-inline-code">${escapeTheoryHtml(selectedText)}</code>`);
-                } else {
-                    const codeEl = document.createElement("code");
-                    codeEl.className = "theory-inline-code";
-                    codeEl.textContent = "code";
-                    range.insertNode(codeEl);
-                    const nr = document.createRange();
-                    nr.selectNodeContents(codeEl);
-                    sel.removeAllRanges();
-                    sel.addRange(nr);
-                }
-            }
-        }
-    } else if (tagOrCmd === "highlight") {
-        try {
-            document.execCommand("hiliteColor", false, value || "var(--color-warning-light)");
-        } catch (_e) {
-            document.execCommand("backColor", false, value || "#fef08a");
-        }
     }
     pushTheoryUndoState(true);
     markTheoryDirty();
@@ -5349,32 +5450,66 @@ function bindTheoryToolbar() {
     document.getElementById("theory-inline-code")?.addEventListener("click", () => {
         applyTheoryInlineFormat("inline-code");
     });
-    document.getElementById("theory-highlight-btn")?.addEventListener("click", () => {
-        applyTheoryInlineFormat("highlight", "var(--color-warning-light)");
+    document.getElementById("theory-highlight-btn")?.addEventListener("click", (e) => {
+        const engine = window.TheoryDeltaEngine;
+        const editor = document.getElementById("theory-editor");
+        if (!engine || !editor) return;
+        saveTheorySelection();
+        const currentColor = typeof engine.getSelectionHighlightColor === "function"
+            ? engine.getSelectionHighlightColor(editor)
+            : "";
+        if (typeof engine.openHighlightPopover === "function") {
+            engine.openHighlightPopover(e.currentTarget, currentColor, (color) => {
+                restoreTheorySelection();
+                applyTheoryInlineFormat("highlight", color);
+            });
+        } else {
+            applyTheoryInlineFormat("highlight", "rgba(250, 204, 21, 0.34)");
+        }
     });
     document.getElementById("theory-link-btn")?.addEventListener("click", (e) => {
         const engine = window.TheoryDeltaEngine;
-        if (!engine) return;
+        const editor = document.getElementById("theory-editor");
+        if (!engine || !editor) return;
         saveTheorySelection();
         engine.openLinkPopover(e.currentTarget, lastTheoryEditorRange, (url) => {
             restoreTheorySelection();
-            pushTheoryUndoState(true);
-            if (!url) {
-                document.execCommand("unlink", false, null);
+            if (typeof engine.applyLinkAtSelection === "function") {
+                engine.applyLinkAtSelection(editor, url, {
+                    beforeMutate: () => pushTheoryUndoState(true),
+                    afterMutate: () => {
+                        pushTheoryUndoState(true);
+                        markTheoryDirty();
+                        updateTheoryStatsCounter();
+                        updateTheoryToolbarActiveStates();
+                    },
+                });
             } else {
-                const sel = window.getSelection();
-                if (sel && sel.isCollapsed) {
-                    document.execCommand("insertHTML", false, `<a href="${escapeTheoryHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeTheoryHtml(url)}</a>`);
+                pushTheoryUndoState(true);
+                if (!url) {
+                    document.execCommand("unlink", false, null);
                 } else {
-                    document.execCommand("createLink", false, url);
+                    const sel = window.getSelection();
+                    if (sel && sel.isCollapsed) {
+                        document.execCommand("insertHTML", false, `<a href="${escapeTheoryHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeTheoryHtml(url)}</a>`);
+                    } else {
+                        document.execCommand("createLink", false, url);
+                    }
                 }
+                pushTheoryUndoState(true);
+                markTheoryDirty();
+                updateTheoryStatsCounter();
             }
-            pushTheoryUndoState(true);
-            markTheoryDirty();
-            updateTheoryStatsCounter();
         });
     });
-    document.getElementById("theory-heading-select")?.addEventListener("change", (e) => {
+    const headingSelectEl = document.getElementById("theory-heading-select");
+    headingSelectEl?.addEventListener("mousedown", () => {
+        saveTheorySelection();
+    });
+    headingSelectEl?.addEventListener("focus", () => {
+        saveTheorySelection();
+    });
+    headingSelectEl?.addEventListener("change", (e) => {
         const val = String(e.target.value || "p");
         const editor = document.getElementById("theory-editor");
         if (!editor) return;
@@ -5440,45 +5575,72 @@ function bindTheoryToolbar() {
             afterMutate: () => { pushTheoryUndoState(true); markTheoryDirty(); updateTheoryStatsCounter(); },
         });
     });
-    document.getElementById("theory-h1")?.addEventListener("click", () => {
-        toggleTheoryHeading(1);
-    });
-    document.getElementById("theory-h2")?.addEventListener("click", () => {
-        toggleTheoryHeading(2);
-    });
     document.getElementById("theory-ul")?.addEventListener("click", () => {
         toggleTheoryList("ul");
     });
     document.getElementById("theory-ol")?.addEventListener("click", () => {
         toggleTheoryList("ol");
     });
-    document.getElementById("theory-align-left")?.addEventListener("click", () => {
+
+    const alignBtn = document.getElementById("theory-align-btn");
+    const alignMenu = document.getElementById("theory-align-menu");
+    const closeAlignMenu = () => {
+        if (alignMenu) alignMenu.classList.add("hidden");
+        if (alignBtn) alignBtn.setAttribute("aria-expanded", "false");
+    };
+    alignBtn?.addEventListener("click", (e) => {
+        e.preventDefault();
+        if (alignBtn.disabled || !alignMenu) return;
+        const willOpen = alignMenu.classList.contains("hidden");
+        alignMenu.classList.toggle("hidden", !willOpen);
+        alignBtn.setAttribute("aria-expanded", String(willOpen));
+    });
+    document.addEventListener("click", (e) => {
+        const host = document.getElementById("theory-align-picker-host");
+        if (host && !host.contains(e.target)) closeAlignMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeAlignMenu();
+    });
+
+    const applyTheoryAlignment = (alignKey, execCmd) => {
+        const editor = document.getElementById("theory-editor");
+        const engine = window.TheoryDeltaEngine;
+        closeAlignMenu();
+        if (!editor) return;
+        const tableCtx = engine && typeof engine.getActiveTableContext === "function"
+            ? engine.getActiveTableContext(editor)
+            : null;
+        if (tableCtx) {
+            if (alignKey === "justify") return;
+            engine.performTableAction(editor, "align-col", alignKey, {
+                beforeMutate: () => pushTheoryUndoState(true),
+                afterMutate: () => {
+                    pushTheoryUndoState(true);
+                    markTheoryDirty();
+                    updateTheoryToolbarActiveStates();
+                },
+            });
+            return;
+        }
         pushTheoryUndoState(true);
-        document.execCommand("justifyLeft");
+        document.execCommand(execCmd);
         pushTheoryUndoState(true);
         markTheoryDirty();
         updateTheoryToolbarActiveStates();
+    };
+
+    document.getElementById("theory-align-left")?.addEventListener("click", () => {
+        applyTheoryAlignment("left", "justifyLeft");
     });
     document.getElementById("theory-align-center")?.addEventListener("click", () => {
-        pushTheoryUndoState(true);
-        document.execCommand("justifyCenter");
-        pushTheoryUndoState(true);
-        markTheoryDirty();
-        updateTheoryToolbarActiveStates();
+        applyTheoryAlignment("center", "justifyCenter");
     });
     document.getElementById("theory-align-right")?.addEventListener("click", () => {
-        pushTheoryUndoState(true);
-        document.execCommand("justifyRight");
-        pushTheoryUndoState(true);
-        markTheoryDirty();
-        updateTheoryToolbarActiveStates();
+        applyTheoryAlignment("right", "justifyRight");
     });
     document.getElementById("theory-align-justify")?.addEventListener("click", () => {
-        pushTheoryUndoState(true);
-        document.execCommand("justifyFull");
-        pushTheoryUndoState(true);
-        markTheoryDirty();
-        updateTheoryToolbarActiveStates();
+        applyTheoryAlignment("justify", "justifyFull");
     });
 
     document.getElementById("theory-toolbar")?.addEventListener("mousedown", (e) => {
@@ -5634,9 +5796,10 @@ function bindTheoryEditorEvents() {
         if (theoryReloadConfirmPending) return;
         const isCtrl = event.ctrlKey || event.metaKey;
         const lowerKey = String(event.key || "").toLowerCase();
+        const code = String(event.code || "");
 
-        // Ctrl+Z (Undo)
-        if (isCtrl && lowerKey === "z" && !event.shiftKey) {
+        // Ctrl+Z (Undo) — layout-independent via event.code
+        if (isCtrl && (code === "KeyZ" || lowerKey === "z") && !event.shiftKey) {
             const active = document.activeElement;
             const isLibrarySearch = active && (active.id === "theory-library-search" || active.closest?.("#theory-library-panel"));
             if (!isLibrarySearch) {
@@ -5646,8 +5809,8 @@ function bindTheoryEditorEvents() {
             }
         }
 
-        // Ctrl+Y or Ctrl+Shift+Z (Redo)
-        if ((isCtrl && lowerKey === "y") || (isCtrl && event.shiftKey && lowerKey === "z")) {
+        // Ctrl+Y or Ctrl+Shift+Z (Redo) — layout-independent via event.code
+        if ((isCtrl && (code === "KeyY" || lowerKey === "y")) || (isCtrl && event.shiftKey && (code === "KeyZ" || lowerKey === "z"))) {
             const active = document.activeElement;
             const isLibrarySearch = active && (active.id === "theory-library-search" || active.closest?.("#theory-library-panel"));
             if (!isLibrarySearch) {
@@ -5657,7 +5820,7 @@ function bindTheoryEditorEvents() {
             }
         }
 
-        if (isCtrl && lowerKey === "s") {
+        if (isCtrl && (code === "KeyS" || lowerKey === "s")) {
             event.preventDefault();
             try {
                 await persistTheory();
