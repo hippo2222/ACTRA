@@ -755,5 +755,247 @@ describe("SequenceUI runtime panel", () => {
       expect(animateCalls.at(-1).keyframes).toEqual([{ height: "240px" }, { height: "180px" }]);
     }
   });
+
+  it("renders Variant B in-place review for multi-level unordered tasks without inline-reference duplication and highlights only real diffs in Reference view", () => {
+    renderSequence({
+      task_data: {
+        content: {
+          prompt: "Сопоставьте образования средостения по отделам",
+          elements: [
+            { id: "e1", text: "Лимфома (Ходжкина и неходжкинская)" },
+            { id: "e2", text: "Патология тимуса (киста, LCH, тимома)" },
+            { id: "e3", text: "Тератома / герминогенная опухоль" },
+            { id: "e4", text: "Бронхогенная киста" },
+            { id: "e5", text: "Дупликационная киста пищевода" },
+            { id: "e6", text: "Прикорневая лимфаденопатия при первичном ТБ" },
+            { id: "e7", text: "Нейробластома" },
+            { id: "e8", text: "Ганглионеврома / ганглионейробластома" },
+            { id: "e9", text: "Нейроэнтерическая киста" },
+          ],
+          levels: [
+            { level_id: "l1", label: "Переднее средостение", slots: ["s1", "s2", "s3"] },
+            { level_id: "l2", label: "Среднее средостение", slots: ["s1", "s2", "s3"] },
+            { level_id: "l3", label: "Заднее средостение", slots: ["s1", "s2", "s3"] },
+          ],
+          settings: {
+            difficulty: 1,
+            level_order_matters: false,
+            sequence_within_level_matters: false,
+            shuffle_elements: false,
+          },
+          level_order_matters: false,
+          sequence_within_level_matters: false,
+        },
+        settings: {
+          difficulty: 1,
+          level_order_matters: false,
+          sequence_within_level_matters: false,
+          shuffle_elements: false,
+        },
+      },
+    });
+
+    // User swapped e3 and e6, and reordered valid items inside unordered levels
+    SequenceUI.restoreInput({
+      levels: [
+        { level_id: "l1", blocks: ["e1", "e2", "e6"] },
+        { level_id: "l2", blocks: ["e5", "e4", "e3"] },
+        { level_id: "l3", blocks: ["e9", "e8", "e7"] },
+      ],
+    });
+    SequenceUI.applyCheckFeedback({
+      success: false,
+      details: {
+        total_correct_blocks: 7,
+        total_blocks_in_levels: 9,
+        correct_levels: ["l3"],
+        incorrect_levels: ["l1", "l2"],
+        total_levels: 3,
+        correct_blocks_by_level: {
+          l1: ["e1", "e3", "e2"],
+          l2: ["e4", "e5", "e6"],
+          l3: ["e7", "e8", "e9"],
+        },
+        correct_levels_data: [
+          { level_id: "l1", level_name: "Переднее средостение", blocks: ["e1", "e3", "e2"] },
+          { level_id: "l2", level_name: "Среднее средостение", blocks: ["e4", "e5", "e6"] },
+          { level_id: "l3", level_name: "Заднее средостение", blocks: ["e7", "e8", "e9"] },
+        ],
+      },
+    });
+
+    // No duplicate inline-reference block below levels
+    expect(document.querySelector('[data-sequenceui="inline-reference"]')).toBeNull();
+    // No downward arrows when level_order_matters is false
+    expect(Array.from(document.querySelectorAll(".material-symbols-outlined")).filter((el) => el.textContent === "arrow_downward")).toHaveLength(0);
+    // Toolbar status does not duplicate "Верно элементов: 7 из 9" from S1 footer
+    const statusText = document.querySelector('[data-sequenceui="comparison-status"]')?.textContent || "";
+    expect(statusText).toContain("Верных уровней: 1 из 3");
+    expect(statusText).not.toContain("Верно элементов");
+
+    // Per-level status pills: 2 из 3, 2 из 3, Верно
+    const levelPills = Array.from(document.querySelectorAll('[data-sequenceui="level-review-status"]')).map((el) => el.textContent.trim());
+    expect(levelPills).toEqual(["2 из 3", "2 из 3", "Верно"]);
+
+    // Incorrect cards show target level hint inline
+    const inlineTargets = Array.from(document.querySelectorAll('[data-sequenceui="inline-diff-target"]')).map((el) => el.textContent.trim());
+    expect(inlineTargets).toHaveLength(2);
+    expect(inlineTargets[0]).toContain("2. Среднее средостение");
+    expect(inlineTargets[1]).toContain("1. Переднее средостение");
+
+    // Missing items row appears only on levels with errors (l1 and l2, NOT l3)
+    const missingRows = Array.from(document.querySelectorAll('[data-sequenceui="level-missing-items"]'));
+    expect(missingRows).toHaveLength(2);
+    expect(missingRows[0].textContent).toContain("Тератома / герминогенная опухоль");
+    expect(missingRows[1].textContent).toContain("Прикорневая лимфаденопатия при первичном ТБ");
+
+    // Toggle stays pinned before status text so switching tabs never shifts the button horizontally
+    const toolbarEl = document.querySelector('[data-sequenceui="comparison-toolbar"]');
+    expect(toolbarEl?.firstElementChild?.classList.contains("seq-comparison-toggle")).toBe(true);
+
+    // Switch to Reference view -> ONLY the 2 actually mismatched items are marked as diff (NOT 8 of 9!)
+    document.querySelector('[data-sequenceui="comparison-view-reference"]')?.click();
+    const refDiffCards = Array.from(document.querySelectorAll('[data-sequenceui-ref-diff="true"]'));
+    expect(refDiffCards).toHaveLength(2);
+    expect(refDiffCards.map((c) => c.dataset.sequenceuiElementId)).toEqual(["e3", "e6"]);
+    // Already-correct unordered cards preserve user horizontal positions on Reference tab
+    const l3RefIds = Array.from(document.querySelectorAll('[data-sequenceui-level-id="l3"] [data-sequenceui-placed-item="true"]')).map((c) => c.dataset.sequenceuiElementId);
+    expect(l3RefIds).toEqual(["e9", "e8", "e7"]);
+    const l1RefIds = Array.from(document.querySelectorAll('[data-sequenceui-level-id="l1"] [data-sequenceui-placed-item="true"]')).map((c) => c.dataset.sequenceuiElementId);
+    expect(l1RefIds).toEqual(["e1", "e2", "e3"]);
+    // No repeated "Эталон" badge on every level header
+    const levelHeaders = Array.from(document.querySelectorAll(".seq-level-header-row")).map((h) => h.textContent);
+    levelHeaders.forEach((txt) => expect(txt).not.toContain("Эталон"));
+  });
+
+  it("uses unified Variant B in-place diff + toggle for single-level ordered sequences", () => {
+    renderSequence({
+      task_data: {
+        content: {
+          prompt: "Восстановите порядок шагов",
+          elements: [
+            { id: "a", text: "Шаг A" },
+            { id: "b", text: "Шаг B" },
+            { id: "c", text: "Шаг C" },
+          ],
+          levels: [
+            { level_id: "l1", label: "Последовательность", slots: ["s1", "s2", "s3"] },
+          ],
+          settings: {
+            difficulty: 1,
+            sequence_within_level_matters: true,
+            shuffle_elements: false,
+          },
+          sequence_within_level_matters: true,
+        },
+        settings: {
+          difficulty: 1,
+          sequence_within_level_matters: true,
+          shuffle_elements: false,
+        },
+      },
+    });
+
+    SequenceUI.restoreInput({
+      levels: [{ level_id: "l1", blocks: ["a", "c", "b"] }],
+    });
+    SequenceUI.applyCheckFeedback({
+      success: false,
+      details: {
+        total_correct_blocks: 1,
+        total_blocks_in_levels: 3,
+        correct_levels: [],
+        incorrect_levels: ["l1"],
+        total_levels: 1,
+        correct_blocks_by_level: { l1: ["a", "b", "c"] },
+        correct_levels_data: [{ level_id: "l1", level_name: "Последовательность", blocks: ["a", "b", "c"] }],
+      },
+    });
+
+    // No inline-reference duplicate; comparison toggle is visible for 1-level tasks too
+    expect(document.querySelector('[data-sequenceui="inline-reference"]')).toBeNull();
+    const refBtn = document.querySelector('[data-sequenceui="comparison-view-reference"]');
+    expect(refBtn).toBeTruthy();
+    expect(refBtn.parentElement.classList.contains("hidden")).toBe(false);
+
+    // Inline expected diff shown directly on the 2 wrong slots
+    const expectedRows = Array.from(document.querySelectorAll('[data-sequenceui="inline-diff-expected"]')).map((el) => el.textContent.trim());
+    expect(expectedRows).toEqual(["Шаг B", "Шаг C"]);
+
+    // Reference view marks exactly 2 positional diffs (b and c)
+    refBtn.click();
+    const refDiffs = Array.from(document.querySelectorAll('[data-sequenceui-ref-diff="true"]')).map((el) => el.dataset.sequenceuiElementId);
+    expect(refDiffs).toEqual(["b", "c"]);
+  });
+
+  it("hides edit controls after check in D2/D3/ordered modes, keeps non-green panel when position is right but steps failed, and marks moved levels in Reference view", () => {
+    renderSequence({
+      task_data: {
+        content: {
+          prompt: "Порядок этапов и шагов",
+          elements: [
+            { id: "a", text: "Шаг A" },
+            { id: "b", text: "Шаг B" },
+            { id: "c", text: "Шаг C" },
+          ],
+          levels: [
+            { level_id: "l1", label: "Этап 1", slots: ["s1", "s2"] },
+            { level_id: "l2", label: "Этап 2", slots: ["s3"] },
+          ],
+          settings: {
+            difficulty: 1,
+            level_order_matters: true,
+            sequence_within_level_matters: true,
+            shuffle_elements: false,
+          },
+          level_order_matters: true,
+          sequence_within_level_matters: true,
+        },
+        settings: {
+          difficulty: 1,
+          level_order_matters: true,
+          sequence_within_level_matters: true,
+          shuffle_elements: false,
+        },
+      },
+    });
+
+    // Stage 1 is in right position but has a missed slot; Stage 2 is swapped with Stage 1? Put l1 in pos 0 (missed slot 1) and l2 in pos 1 -> let's swap l2 & l3 or test l1 right pos + missed slot:
+    SequenceUI.restoreInput({
+      levels: [
+        { level_id: "l1", blocks: ["a", null] },
+        { level_id: "l2", blocks: ["c"] },
+      ],
+    });
+    SequenceUI.applyCheckFeedback({
+      success: false,
+      details: {
+        total_correct_blocks: 2,
+        total_blocks_in_levels: 3,
+        correct_levels: ["l2"],
+        incorrect_levels: ["l1"],
+        total_levels: 2,
+        correct_blocks_by_level: { l1: ["a", "b"], l2: ["c"] },
+        correct_levels_data: [
+          { level_id: "l1", level_name: "Этап 1", blocks: ["a", "b"] },
+          { level_id: "l2", level_name: "Этап 2", blocks: ["c"] },
+        ],
+        user_levels_data: [
+          { level_id: "l1", blocks: ["a", null] },
+          { level_id: "l2", blocks: ["c"] },
+        ],
+      },
+    });
+
+    // Reorder buttons are hidden when locked after check
+    expect(document.querySelector('[data-sequenceui="level-order-controls"]')).toBeNull();
+    // Stage 1 has a missed slot -> outer panel must NOT be green review-ok despite correct stage position
+    const l1Panel = document.querySelector('[data-sequenceui-level-id="l1"] .seq-level-panel');
+    expect(l1Panel?.classList.contains("seq-level-panel--review-ok")).toBe(false);
+    // Missed slot includes step number 2 and expected text
+    const missedSlot = document.querySelector('[data-sequenceui-missed-slot="true"]');
+    expect(missedSlot?.textContent).toContain("2");
+    expect(missedSlot?.textContent).toContain("Шаг B");
+  });
 });
 

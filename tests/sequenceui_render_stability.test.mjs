@@ -874,10 +874,18 @@ describe("SequenceUI render stability", () => {
       },
     });
 
-    const ref = root.querySelector('[data-sequenceui="inline-reference"]');
-    expect(ref).toBeTruthy();
-    expect(ref.textContent).toContain("Правильный порядок");
-    expect(ref.querySelectorAll("svg.text-success")).toHaveLength(0);
+    // Variant B: no duplicate inline-reference block; inline diff + reference toggle work for 1-level tasks too
+    expect(root.querySelector('[data-sequenceui="inline-reference"]')).toBeNull();
+    const diffRows = Array.from(root.querySelectorAll('[data-sequenceui="inline-diff-expected"]'));
+    expect(diffRows).toHaveLength(2);
+    expect(diffRows[0].textContent).toContain("Первый");
+    expect(diffRows[1].textContent).toContain("Второй");
+
+    const refBtn = root.querySelector('[data-sequenceui="comparison-view-reference"]');
+    expect(refBtn).toBeTruthy();
+    refBtn.click();
+    const refDiffs = Array.from(root.querySelectorAll('[data-sequenceui-ref-diff="true"]'));
+    expect(refDiffs).toHaveLength(2);
   });
 
   it("uses matching CSS Grid columns and uniform min-height for long inline sequence slots, and disables fade mask when not scrollable", () => {

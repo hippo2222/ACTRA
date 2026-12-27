@@ -60,6 +60,7 @@ const SequenceUI = (function () {
       (Array.isArray(levelLike && levelLike.blocks) && levelLike.blocks) ||
       (Array.isArray(levelLike && levelLike.correct_blocks) && levelLike.correct_blocks) ||
       (Array.isArray(levelLike && levelLike.sequence) && levelLike.sequence) ||
+      (Array.isArray(levelLike && levelLike.slots) && levelLike.slots) ||
       [];
     return blocks
       .filter((blockId) => blockId != null)
@@ -803,13 +804,63 @@ const SequenceUI = (function () {
       ".seq-drag-avatar.seq-avatar-snapping{border-color:var(--color-primary,#6366f1)!important;box-shadow:0 18px 36px -4px rgba(99,102,241,0.38),0 8px 16px -2px rgba(99,102,241,0.22),0 0 0 2px var(--color-primary,#6366f1)!important;}" +
       ".dark .seq-drag-avatar,[data-theme^='dark'] .seq-drag-avatar{background:var(--color-surface-2,#1f2937)!important;color:var(--color-text-on-dark,#f9fafb)!important;border-color:color-mix(in srgb,var(--color-primary-light,#818cf8) 60%,var(--color-border-strong,#374151) 40%)!important;box-shadow:0 18px 32px -4px rgba(0,0,0,0.55),0 8px 16px -4px rgba(0,0,0,0.35),0 0 0 1px color-mix(in srgb,var(--color-primary-light,#818cf8) 25%,transparent)!important;}" +
       ".dark .seq-drag-avatar.seq-avatar-snapping,[data-theme^='dark'] .seq-drag-avatar.seq-avatar-snapping{border-color:var(--color-primary-light,#818cf8)!important;box-shadow:0 20px 38px -4px rgba(129,140,248,0.45),0 10px 18px -2px rgba(129,140,248,0.25),0 0 0 2px var(--color-primary-light,#818cf8)!important;}" +
-      ".seq-level-index{background:var(--color-primary-lighter,#eef2ff);border:1.5px solid var(--color-primary,#4f46e5);color:var(--color-primary,#4338ca);}" +
+      ".seq-level-index{background:var(--color-surface-1,#ffffff);border:1.5px solid var(--color-border-subtle,#8d7b6f);color:var(--color-text-secondary,#475569);}" +
+      ".dark .seq-level-index,[data-theme^='dark'] .seq-level-index{background:var(--color-surface-2,#1f2937);border-color:var(--color-border-subtle,#94a3b8);color:var(--color-text-on-dark,#f9fafb);box-shadow:none;}" +
+      ".seq-level-index--correct{background:var(--color-component-pill-success-bg,var(--color-success-lighter))!important;border-color:var(--color-success)!important;color:var(--color-success-text,var(--color-success))!important;}" +
+      ".dark .seq-level-index--correct,[data-theme^='dark'] .seq-level-index--correct{background:color-mix(in srgb,var(--color-success) 20%,var(--color-surface-1))!important;border-color:var(--color-success)!important;color:var(--color-success)!important;}" +
+      ".seq-level-index--incorrect{background:var(--color-component-pill-error-bg,var(--color-error-lighter))!important;border-color:var(--color-error)!important;color:var(--color-error-text,var(--color-error))!important;}" +
+      ".dark .seq-level-index--incorrect,[data-theme^='dark'] .seq-level-index--incorrect{background:color-mix(in srgb,var(--color-error) 20%,var(--color-surface-1))!important;border-color:var(--color-error)!important;color:var(--color-error)!important;}" +
+      ".seq-level-panel--framed{background:var(--color-bg-secondary,#f2efe9);border:1px solid color-mix(in srgb,var(--color-border-subtle) 45%,var(--color-border));}" +
+      ".dark .seq-level-panel--framed,[data-theme^='dark'] .seq-level-panel--framed{background:color-mix(in srgb,var(--color-surface-2) 45%,var(--color-surface-1));border:1px solid color-mix(in srgb,var(--color-border-subtle) 55%,transparent);}" +
+      ".seq-level-panel--review-ok{background:color-mix(in srgb,var(--color-success) 5%,var(--color-surface-1));border:1px solid color-mix(in srgb,var(--color-success) 38%,var(--color-border-subtle));}" +
+      ".seq-level-panel--review-err{background:color-mix(in srgb,var(--color-error) 4%,var(--color-bg-secondary));border:1px solid color-mix(in srgb,var(--color-error) 34%,var(--color-border-subtle));}" +
+      ".dark .seq-level-panel--review-err,[data-theme^='dark'] .seq-level-panel--review-err{background:color-mix(in srgb,var(--color-error) 8%,var(--color-surface-1));border:1px solid color-mix(in srgb,var(--color-error) 42%,var(--color-border-subtle));}" +
+      ".seq-level-status-pill{display:inline-flex;align-items:center;gap:0.25rem;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.6875rem;font-weight:700;line-height:1.2;white-space:nowrap;border:1px solid var(--color-border-subtle);background:var(--color-surface-1);color:var(--color-text-secondary);}" +
+      ".seq-level-status-pill--ok{border-color:color-mix(in srgb,var(--color-success) 45%,var(--color-border-subtle));background:color-mix(in srgb,var(--color-success) 12%,var(--color-surface-1));color:var(--color-success-text,var(--color-text-main));}" +
+      ".dark .seq-level-status-pill--ok,[data-theme^='dark'] .seq-level-status-pill--ok{color:var(--color-success);}" +
+      ".seq-level-status-pill--err{border-color:color-mix(in srgb,var(--color-error) 45%,var(--color-border-subtle));background:color-mix(in srgb,var(--color-error) 10%,var(--color-surface-1));color:var(--color-error-text,var(--color-text-main));}" +
+      ".dark .seq-level-status-pill--err,[data-theme^='dark'] .seq-level-status-pill--err{color:var(--color-error);}" +
+      ".seq-placed-item--review-ok{background:color-mix(in srgb,var(--color-success) 10%,var(--color-surface-1));border:1px solid color-mix(in srgb,var(--color-success) 42%,var(--color-border-subtle));color:var(--color-text-main);cursor:default;}" +
+      ".seq-placed-item--review-err{background:color-mix(in srgb,var(--color-error) 8%,var(--color-surface-1));border:1px solid color-mix(in srgb,var(--color-error) 48%,var(--color-border-subtle));color:var(--color-text-main);cursor:default;}" +
+      ".seq-diff-wrong-text{text-decoration:line-through;text-decoration-thickness:1.5px;text-decoration-color:color-mix(in srgb,var(--color-error) 65%,transparent);opacity:0.78;font-weight:500;}" +
+      ".seq-diff-hint{display:flex;align-items:center;gap:0.3rem;width:100%;margin-top:0.3rem;padding-top:0.3rem;border-top:1px solid color-mix(in srgb,var(--color-error) 22%,var(--color-border));color:var(--color-info-text,var(--color-text-main));font-size:0.75rem;font-weight:600;line-height:1.25;text-align:left;}" +
+      ".dark .seq-diff-hint,[data-theme^='dark'] .seq-diff-hint{color:var(--color-info-text,var(--color-text-on-dark));}" +
+      ".seq-diff-expected{display:flex;align-items:flex-start;gap:0.35rem;width:100%;margin-top:0.35rem;padding:0.32rem 0.45rem;border-radius:0.4rem;background:color-mix(in srgb,var(--color-success) 10%,var(--color-surface-1));border:1px solid color-mix(in srgb,var(--color-success) 26%,transparent);color:var(--color-success-text,var(--color-text-main));font-size:0.75rem;font-weight:600;line-height:1.3;text-align:left;}" +
+      ".dark .seq-diff-expected,[data-theme^='dark'] .seq-diff-expected{background:color-mix(in srgb,var(--color-success) 14%,var(--color-surface-1));color:var(--color-success);}" +
+      ".seq-missing-row{display:flex;flex-wrap:wrap;align-items:center;gap:0.4rem;margin-top:0.45rem;padding-top:0.4rem;border-top:1px solid color-mix(in srgb,var(--color-border-subtle) 45%,transparent);}" +
+      ".seq-missing-row__label{font-size:0.75rem;font-weight:600;color:var(--color-text-secondary);white-space:nowrap;}" +
+      ".seq-missing-chip{display:inline-flex;align-items:center;gap:0.3rem;padding:0.18rem 0.55rem;border-radius:0.45rem;border:1px solid color-mix(in srgb,var(--color-info) 38%,var(--color-border));background:color-mix(in srgb,var(--color-info) 8%,var(--color-surface-1));color:var(--color-text-main);font-size:0.75rem;font-weight:600;line-height:1.3;cursor:default;}" +
+      ".seq-slot--missed{background:color-mix(in srgb,var(--color-warning) 9%,var(--color-surface-1));border:1.5px dashed color-mix(in srgb,var(--color-warning) 60%,var(--color-border-strong));color:var(--color-text-main);cursor:default;}" +
+      ".seq-ref-diff-card{background:color-mix(in srgb,var(--color-info) 10%,var(--color-surface-1));border:1.5px solid color-mix(in srgb,var(--color-info) 58%,var(--color-border-subtle));color:var(--color-text-main);cursor:default;}" +
+      ".seq-step-badge--ref-diff{background:var(--color-info,#3b82f6);color:#ffffff;}" +
+      ".dark .seq-step-badge--ref-diff,[data-theme^='dark'] .seq-step-badge--ref-diff{background:color-mix(in srgb,var(--color-info) 26%,var(--color-surface-1));color:var(--color-info-text,#e0e0ff);border:1px solid var(--color-info);}" +
+      ".seq-ref-diff-pill{display:inline-flex;align-items:center;padding:0.12rem 0.48rem;border-radius:999px;background:color-mix(in srgb,var(--color-info) 16%,var(--color-surface-1));color:var(--color-info-text,var(--color-info-dark));font-size:0.7rem;font-weight:700;line-height:1.2;white-space:nowrap;flex-shrink:0;margin-left:0.25rem;}" +
+      ".dark .seq-ref-diff-pill,[data-theme^='dark'] .seq-ref-diff-pill{background:color-mix(in srgb,var(--color-info) 24%,var(--color-surface-1));color:var(--color-info-text,var(--color-text-on-dark));}" +
+      ".seq-comparison-toggle{display:inline-flex;padding:2px;border-radius:0.5rem;border:1px solid var(--color-border-subtle);background:var(--color-bg-secondary);gap:2px;flex-shrink:0;}" +
+      ".seq-comparison-toggle.hidden{display:none!important;}" +
+      ".dark .seq-comparison-toggle,[data-theme^='dark'] .seq-comparison-toggle{background:var(--color-bg-main);border-color:var(--color-border-subtle);}" +
+      ".seq-comparison-tab{padding:0.25rem 0.75rem;border-radius:0.375rem;font-size:0.75rem;font-weight:600;line-height:1.25;border:1px solid transparent;background:transparent;color:var(--color-text-secondary);transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease;cursor:pointer;}" +
+      ".seq-comparison-tab:hover:not(:disabled){color:var(--color-text-main);}" +
+      ".seq-comparison-tab.is-active{background:var(--color-surface-1);color:var(--color-text-main);border-color:color-mix(in srgb,var(--color-border-subtle) 65%,var(--color-border));box-shadow:var(--shadow-xs);cursor:default;}" +
+      ".dark .seq-comparison-tab.is-active,[data-theme^='dark'] .seq-comparison-tab.is-active{background:var(--color-surface-2);color:var(--color-text-on-dark);border-color:var(--color-border-strong);}" +
+      ".seq-slots-grid--ordered{column-gap:1.75rem!important;}" +
+      ".seq-slots-grid--4{grid-template-columns:repeat(2,minmax(0,1fr));}" +
+      "@media (min-width:640px){.seq-slots-grid--4{grid-template-columns:repeat(3,minmax(0,1fr));}}" +
+      "@media (min-width:1024px){.seq-slots-grid--4{grid-template-columns:repeat(4,minmax(0,1fr));}}" +
+      ".seq-slot-cell{position:relative;display:flex;align-items:stretch;min-width:0;width:100%;}" +
+      ".seq-slot-arrow{position:absolute;right:-1.38rem;top:50%;transform:translateY(-50%);font-size:16px!important;line-height:1;color:var(--color-text-muted);pointer-events:none;user-select:none;display:none;align-items:center;justify-content:center;}" +
+      ".seq-slot-cell:last-child .seq-slot-arrow{display:none!important;}" +
+      "@media (min-width:640px){.seq-slots-grid--2-sm .seq-slot-arrow{display:inline-flex;}.seq-slots-grid--2-sm .seq-slot-cell:nth-child(2n) .seq-slot-arrow{display:none!important;}}" +
+      "@media (min-width:768px){.seq-slots-grid--2 .seq-slot-arrow{display:inline-flex;}.seq-slots-grid--2 .seq-slot-cell:nth-child(2n) .seq-slot-arrow{display:none!important;}.seq-slots-grid--3 .seq-slot-arrow{display:inline-flex;}.seq-slots-grid--3 .seq-slot-cell:nth-child(3n) .seq-slot-arrow{display:none!important;}}" +
+      ".seq-slots-grid--4 .seq-slot-arrow{display:inline-flex;}" +
+      "@media (max-width:639px){.seq-slots-grid--4 .seq-slot-cell:nth-child(2n) .seq-slot-arrow{display:none!important;}}" +
+      "@media (min-width:640px) and (max-width:1023px){.seq-slots-grid--4 .seq-slot-cell:nth-child(3n) .seq-slot-arrow{display:none!important;}}" +
+      "@media (min-width:1024px){.seq-slots-grid--4 .seq-slot-cell:nth-child(4n) .seq-slot-arrow{display:none!important;}}" +
       "@media (max-height:768px){" +
-      ".seq-levels-container{gap:0.375rem!important;margin-top:0.375rem!important;}" +
-      ".seq-level-panel{padding:0.5rem 0.625rem!important;}" +
-      ".seq-level-header-row{margin-bottom:0.25rem!important;padding-bottom:0.2rem!important;}" +
-      ".dark .seq-level-index,[data-theme^='dark'] .seq-level-index{background:color-mix(in srgb,var(--color-primary-light,#818cf8) 20%,var(--color-surface-1,#1f2937));border-color:color-mix(in srgb,var(--color-primary-light,#818cf8) 65%,white 35%);color:var(--color-text-on-dark,#f9fafb);box-shadow:none;}" +
-      ".seq-level-entry{margin-bottom:0.25rem!important;}" +
+      ".seq-levels-container{gap:0.45rem!important;margin-top:0.375rem!important;}" +
+      ".seq-level-panel{padding:0.55rem 0.7rem!important;}" +
+      ".seq-level-header-row{margin-bottom:0.3rem!important;padding-bottom:0.15rem!important;}" +
+      ".seq-level-entry{margin-bottom:0.2rem!important;}" +
       ".seq-levels-header{padding:0.45rem 0.75rem!important;margin-bottom:0.25rem!important;}" +
       ".seq-levels-header .text-base{font-size:0.875rem!important;}" +
       "}" +
@@ -1157,7 +1208,7 @@ const SequenceUI = (function () {
     comparisonStatus.dataset.sequenceui = "comparison-status";
 
     const comparisonToggle = document.createElement("div");
-    comparisonToggle.className = "inline-flex p-0.5 rounded-lg border border-border-subtle bg-surface-2 gap-0.5";
+    comparisonToggle.className = "seq-comparison-toggle";
 
     const userViewBtn = document.createElement("button");
     userViewBtn.type = "button";
@@ -1171,8 +1222,13 @@ const SequenceUI = (function () {
 
     comparisonToggle.appendChild(userViewBtn);
     comparisonToggle.appendChild(referenceViewBtn);
-    comparisonToolbar.appendChild(comparisonStatus);
-    comparisonToolbar.appendChild(comparisonToggle);
+    if (isHierarchy) {
+      comparisonToolbar.appendChild(comparisonStatus);
+      comparisonToolbar.appendChild(comparisonToggle);
+    } else {
+      comparisonToolbar.appendChild(comparisonToggle);
+      comparisonToolbar.appendChild(comparisonStatus);
+    }
 
     const levelsContainer = document.createElement("div");
     levelsContainer.className = isCompactThreePlusInline
@@ -2866,7 +2922,8 @@ const SequenceUI = (function () {
       if (!requiresBlockNames && difficulty !== 3) {
         const shouldCollapseSidebar =
           useInlineAvailableDock ||
-          (isCheckedState() && state.locked && state.available.length === 0);
+          referenceView ||
+          (isCheckedState() && state.locked);
         if (shouldCollapseSidebar) {
           sidebar.classList.add("hidden");
           main.className = "min-w-0 col-span-full flex flex-col gap-3";
@@ -2877,7 +2934,7 @@ const SequenceUI = (function () {
           layout.className = "grid min-h-0 gap-4 items-start lg:grid-cols-3 xl:grid-cols-4";
         }
         if (useInlineAvailableDock) {
-          const hideInlineAvailable = isCheckedState() && state.locked && state.available.length === 0;
+          const hideInlineAvailable = referenceView || (isCheckedState() && state.locked);
           setInlineAvailableHidden(hideInlineAvailable);
         }
         syncAvailableSidebarStickyMode();
@@ -3046,15 +3103,105 @@ const SequenceUI = (function () {
         return userLabel === correctLabel ? "correct" : "incorrect";
       }
 
+      const refModelForReview = isCheckedState() && hasReferenceLevelsData()
+        ? buildReferenceRenderModel()
+        : null;
+
+      // Map each blockId -> expected target location(s) in reference model for inline error hints
+      const expectedTargetsByBlockId = new Map();
+      const refLevelBlocksById = new Map();
+      if (refModelForReview && Array.isArray(refModelForReview.levels)) {
+        refModelForReview.levels.forEach((refLvl, rIdx) => {
+          const refPlacement = refModelForReview.placements?.[rIdx];
+          const refBlocks = (refPlacement && Array.isArray(refPlacement.blocks) ? refPlacement.blocks : [])
+            .filter((b) => b != null)
+            .map((b) => String(b));
+          refLevelBlocksById.set(String(refLvl.level_id), refBlocks);
+          const cleanLabel = refLvl.label && !isTautologicalLevelLabel(refLvl.label, rIdx)
+            ? refLvl.label
+            : `${wt("sequenceui.level_fallback_prefix", "Уровень")} ${rIdx + 1}`;
+          refBlocks.forEach((bId, sIdx) => {
+            if (!expectedTargetsByBlockId.has(bId)) {
+              expectedTargetsByBlockId.set(bId, []);
+            }
+            expectedTargetsByBlockId.get(bId).push({
+              levelIdx: rIdx,
+              levelId: String(refLvl.level_id),
+              levelLabel: cleanLabel,
+              slotIdx: sIdx,
+            });
+          });
+        });
+      }
+
+      // Build user placements map by level_id for accurate diff highlighting in Reference view
+      const userBlocksByLevelId = new Map();
+      if (referenceView && Array.isArray(state.data.levels)) {
+        const refMapForUserLevels = userCreatesLevels
+          ? buildUserLevelReferenceMap(state.data.levels, state.placements)
+          : null;
+        state.data.levels.forEach((uLvl, uIdx) => {
+          const uPlacement = state.placements?.[uIdx];
+          const uBlocks = (uPlacement && Array.isArray(uPlacement.blocks) ? uPlacement.blocks : [])
+            .map((b) => (b == null ? null : String(b)));
+          const uId = String(uLvl.level_id);
+          userBlocksByLevelId.set(uId, uBlocks);
+          if (refMapForUserLevels && refMapForUserLevels.has(uId)) {
+            const matchedRef = refMapForUserLevels.get(uId);
+            const matchedRefId = safeText(matchedRef && (matchedRef.level_id || matchedRef.levelId || matchedRef.id));
+            if (matchedRefId) {
+              userBlocksByLevelId.set(matchedRefId, uBlocks);
+            }
+          }
+        });
+      }
+
+      function resolveBlockDisplayText(blockId) {
+        if (blockId == null) return "";
+        const key = String(blockId);
+        if (refModelForReview?.blockNames && refModelForReview.blockNames[key]) {
+          return refModelForReview.blockNames[key];
+        }
+        if (blockNamesSource && typeof blockNamesSource === "object" && blockNamesSource[key]) {
+          return blockNamesSource[key];
+        }
+        const el = getElementById(key);
+        return el ? el.text : key;
+      }
+
+      function computeMissingBlocksForLevel(levelId, placedBlocks) {
+        const expected = correctByLevelId.get(String(levelId)) || refLevelBlocksById.get(String(levelId)) || [];
+        if (!Array.isArray(expected) || expected.length === 0) return [];
+        const remainingPlaced = new Map();
+        (Array.isArray(placedBlocks) ? placedBlocks : []).forEach((b) => {
+          if (b == null) return;
+          const k = String(b);
+          remainingPlaced.set(k, (remainingPlaced.get(k) || 0) + 1);
+        });
+        const missing = [];
+        expected.forEach((b) => {
+          if (b == null) return;
+          const k = String(b);
+          const count = remainingPlaced.get(k) || 0;
+          if (count > 0) {
+            remainingPlaced.set(k, count - 1);
+          } else {
+            missing.push(k);
+          }
+        });
+        return missing;
+      }
+
       function getSlotVerdict(levelId, slotIndex, placedId) {
         if (referenceView) return null;
         if (!placedId) return null;
-        if (!state.lastCheckDetails || correctByLevelId.size === 0) return null;
         if (!isCheckedState()) {
           return null;
         }
-        const correctBlocks = correctByLevelId.get(levelId);
-        if (!Array.isArray(correctBlocks)) return null;
+        const correctBlocks =
+          correctByLevelId.get(String(levelId)) ||
+          refLevelBlocksById.get(String(levelId));
+        if (!Array.isArray(correctBlocks) || correctBlocks.length === 0) return null;
         if (sequenceWithinLevelMatters) {
           return correctBlocks[slotIndex] === placedId ? "correct" : "incorrect";
         }
@@ -3194,7 +3341,7 @@ const SequenceUI = (function () {
             ? `• ${expectedCount} ${pluralRu(expectedCount, wt("sequenceui.plural_slot_one", "слот"), wt("sequenceui.plural_slot_few", "слота"), wt("sequenceui.plural_slot_many", "слотов"))}`
             : "";
 
-        if (difficulty === 1 && levelOrderMatters && !referenceView) {
+        if (difficulty === 1 && levelOrderMatters && !referenceView && canEdit()) {
           const controls = document.createElement("div");
           controls.className =
             "flex overflow-hidden rounded-md border border-border-subtle bg-surface-1 shadow-xs dark:border-border-strong dark:bg-surface-2 divide-x divide-border-subtle dark:divide-border-strong";
@@ -3250,22 +3397,16 @@ const SequenceUI = (function () {
           leftHeader.appendChild(controls);
         }
 
-        if (userCreatesLevels && !referenceView) {
+        if (userCreatesLevels && !referenceView && canEdit()) {
           const delBtn = document.createElement("button");
           delBtn.type = "button";
           delBtn.setAttribute("aria-label", wt("sequenceui.delete_level_aria", "Удалить уровень"));
           delBtn.title = wt("sequenceui.delete_level_aria", "Удалить уровень");
           delBtn.className = "text-error hover:text-error p-1.5 rounded hover:bg-error-lighter dark:hover:bg-error-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 dark:focus-visible:ring-offset-surface-2";
           delBtn.innerHTML = '<span class="material-symbols-outlined text-lg">delete</span>';
-
-          if (!canEdit()) {
-            delBtn.disabled = true;
-            delBtn.className += " opacity-60 cursor-default";
-          } else {
-            delBtn.addEventListener("click", () => {
-              removeUserLevel(idx);
-            });
-          }
+          delBtn.addEventListener("click", () => {
+            removeUserLevel(idx);
+          });
 
           rightHeader.appendChild(delBtn);
         }
@@ -3286,54 +3427,134 @@ const SequenceUI = (function () {
           levels.length === 1 &&
           isTautologicalLevelLabel(lvl && lvl.label, idx);
 
+        // Compute per-level review stats in checked user view
+        const levelExpectedBlocks = correctByLevelId.get(String(lvl.level_id)) || refLevelBlocksById.get(String(lvl.level_id)) || [];
+        let levelReviewSummary = null;
+        if (!referenceView && isCheckedState() && !requiresBlockNames && difficulty !== 3 && Array.isArray(levelExpectedBlocks) && levelExpectedBlocks.length > 0) {
+          const totalInLevel = levelExpectedBlocks.length;
+          let correctInLevel = 0;
+          if (sequenceWithinLevelMatters) {
+            for (let s = 0; s < totalInLevel; s += 1) {
+              if (blocks[s] != null && String(blocks[s]) === String(levelExpectedBlocks[s])) {
+                correctInLevel += 1;
+              }
+            }
+          } else {
+            const expectedCounts = new Map();
+            levelExpectedBlocks.forEach((id) => {
+              const k = String(id);
+              expectedCounts.set(k, (expectedCounts.get(k) || 0) + 1);
+            });
+            blocks.forEach((id) => {
+              if (id == null) return;
+              const k = String(id);
+              const left = expectedCounts.get(k) || 0;
+              if (left > 0) {
+                correctInLevel += 1;
+                expectedCounts.set(k, left - 1);
+              }
+            });
+          }
+          const extraWrong = blocks.filter((b) => b != null).length - correctInLevel;
+          const allCorrect = correctInLevel === totalInLevel && extraWrong === 0;
+          levelReviewSummary = { correct: correctInLevel, total: totalInLevel, allCorrect };
+        }
+
         const panel = document.createElement("div");
         panel.className = isSingleAnonymousLevel
           ? "seq-level-panel seq-level-panel--single p-0 border-0 bg-transparent shadow-none transition-colors"
-          : `seq-level-panel ${levels.length >= 3 ? "p-2" : (levels.length >= 2 ? "p-2.5" : "p-3")} rounded-xl bg-bg-secondary/75 dark:bg-surface-2/80 border-0 transition-colors`;
+          : `seq-level-panel seq-level-panel--framed ${levels.length >= 3 ? "p-2.5" : "p-3"} rounded-xl transition-colors`;
 
         // Подсветка уровня, если важен порядок уровней.
         const levelOrderVerdict = getLevelOrderVerdict(idx, lvl);
         const levelNameVerdict = getLevelNameVerdict(lvl);
+        const d3LevelHasUnmatched =
+          !referenceView &&
+          isCheckedState() &&
+          (requiresBlockNames || difficulty === 3) &&
+          blocks.some((slotId) => {
+            const rawVal =
+              blockNamesSource && typeof blockNamesSource === "object"
+                ? String(blockNamesSource[slotId] || "")
+                : "";
+            const normVal = normalizeTextForComparison(rawVal);
+            return !normVal || !matchedBlockNames.has(normVal);
+          });
+        const levelContentsAllCorrect =
+          (levelReviewSummary ? levelReviewSummary.allCorrect : true) && !d3LevelHasUnmatched;
+
         if (levelOrderVerdict === "correct") {
-          panel.className =
-            "seq-level-panel p-3.5 rounded-lg border-0 bg-success-lighter dark:bg-success-light";
+          panel.className = `seq-level-panel ${levelContentsAllCorrect ? "seq-level-panel--review-ok" : "seq-level-panel--framed"} ${levels.length >= 3 ? "p-2.5" : "p-3"} rounded-xl transition-colors`;
+          if (levelContentsAllCorrect) {
+            indexBadge.classList.add("seq-level-index--correct");
+          }
           const badge = document.createElement("span");
-          badge.className = "ml-2 inline-flex items-center gap-1 text-xs font-semibold text-success-text dark:text-success-light";
+          badge.className = "seq-level-status-pill seq-level-status-pill--ok";
           badge.appendChild(makeIconSvg("correct"));
           badge.appendChild(document.createTextNode(wt("sequenceui.pos_correct", "Позиция верная")));
           headerRow.appendChild(badge);
         } else if (levelOrderVerdict === "incorrect") {
           panel.className =
-            "seq-level-panel p-3.5 rounded-lg border-0 bg-error-lighter dark:bg-error-light";
+            `seq-level-panel seq-level-panel--review-err ${levels.length >= 3 ? "p-2.5" : "p-3"} rounded-xl transition-colors`;
+          indexBadge.classList.add("seq-level-index--incorrect");
           const badge = document.createElement("span");
-          badge.className = "ml-2 inline-flex items-center gap-1 text-xs font-semibold text-error-text dark:text-error-light";
+          badge.className = "seq-level-status-pill seq-level-status-pill--err";
           badge.appendChild(makeIconSvg("incorrect"));
           badge.appendChild(document.createTextNode(wt("sequenceui.pos_incorrect", "Неверная позиция")));
           headerRow.appendChild(badge);
         }
 
+        if (referenceView && levelOrderMatters && isCheckedState() && state.mode !== "checked_success") {
+          const userLevelAtIdx = state.data.levels?.[idx];
+          const userLvlIdAtIdx = safeText(userLevelAtIdx && (userLevelAtIdx.level_id || userLevelAtIdx.levelId || userLevelAtIdx.id));
+          if (userLvlIdAtIdx && userLvlIdAtIdx !== String(lvl.level_id)) {
+            const movedPill = document.createElement("span");
+            movedPill.className = "seq-ref-diff-pill";
+            movedPill.dataset.sequenceuiRefLevelMoved = "true";
+            const moveIcon = document.createElement("span");
+            moveIcon.className = "material-symbols-outlined text-[13px] mr-1 select-none";
+            moveIcon.textContent = "swap_vert";
+            moveIcon.setAttribute("aria-hidden", "true");
+            movedPill.appendChild(moveIcon);
+            movedPill.appendChild(document.createTextNode(wt("sequenceui.ref_diff_badge", "Исправление")));
+            headerRow.appendChild(movedPill);
+          }
+        }
+
         if (levelOrderVerdict == null && levelNameVerdict === "correct") {
-          panel.className =
-            "seq-level-panel p-3.5 rounded-lg border-0 bg-success-lighter dark:bg-success-light";
+          panel.className = `seq-level-panel ${levelContentsAllCorrect ? "seq-level-panel--review-ok" : "seq-level-panel--framed"} ${levels.length >= 3 ? "p-2.5" : "p-3"} rounded-xl transition-colors`;
+          if (levelContentsAllCorrect) {
+            indexBadge.classList.add("seq-level-index--correct");
+          }
           const badge = document.createElement("span");
-          badge.className = "ml-2 inline-flex items-center gap-1 text-xs font-semibold text-success-text dark:text-success-light";
+          badge.className = "seq-level-status-pill seq-level-status-pill--ok";
           badge.appendChild(makeIconSvg("correct"));
           badge.appendChild(document.createTextNode(wt("sequenceui.name_correct", "Название верное")));
           headerRow.appendChild(badge);
         } else if (levelOrderVerdict == null && levelNameVerdict === "incorrect") {
           panel.className =
-            "seq-level-panel p-3.5 rounded-lg border-0 bg-error-lighter dark:bg-error-light";
+            `seq-level-panel seq-level-panel--review-err ${levels.length >= 3 ? "p-2.5" : "p-3"} rounded-xl transition-colors`;
+          indexBadge.classList.add("seq-level-index--incorrect");
           const badge = document.createElement("span");
-          badge.className = "ml-2 inline-flex items-center gap-1 text-xs font-semibold text-error-text dark:text-error-light";
+          badge.className = "seq-level-status-pill seq-level-status-pill--err";
           badge.appendChild(makeIconSvg("incorrect"));
           badge.appendChild(document.createTextNode(wt("sequenceui.name_incorrect", "Название неверное")));
           headerRow.appendChild(badge);
-        } else if (levelOrderVerdict == null && levelNameVerdict == null && referenceView) {
-          const badge = document.createElement("span");
-          badge.className = "ml-2 inline-flex items-center gap-1 text-xs font-semibold text-success-text dark:text-success-light";
-          badge.appendChild(makeIconSvg("correct"));
-          badge.appendChild(document.createTextNode(wt("sequenceui.reference_badge", "Эталон")));
-          headerRow.appendChild(badge);
+        } else if (levelOrderVerdict == null && levelNameVerdict == null && levelReviewSummary && !isSingleAnonymousLevel) {
+          panel.className = `seq-level-panel ${levelReviewSummary.allCorrect ? "seq-level-panel--review-ok" : "seq-level-panel--review-err"} ${levels.length >= 3 ? "p-2.5" : "p-3"} rounded-xl transition-colors`;
+          indexBadge.classList.add(levelReviewSummary.allCorrect ? "seq-level-index--correct" : "seq-level-index--incorrect");
+          const statusPill = document.createElement("span");
+          statusPill.dataset.sequenceui = "level-review-status";
+          statusPill.className = `seq-level-status-pill ${levelReviewSummary.allCorrect ? "seq-level-status-pill--ok" : "seq-level-status-pill--err"}`;
+          if (levelReviewSummary.allCorrect) {
+            statusPill.appendChild(makeIconSvg("correct"));
+            statusPill.appendChild(document.createTextNode(wt("sequenceui.level_status_correct", "Верно")));
+          } else {
+            statusPill.textContent = wt("sequenceui.level_status_partial", "{correct} из {total}")
+              .replace("{correct}", String(levelReviewSummary.correct))
+              .replace("{total}", String(levelReviewSummary.total));
+          }
+          headerRow.appendChild(statusPill);
         }
 
         const allowClickOnLevel = !sequenceWithinLevelMatters && (difficulty === 1 || userCreatesLevels);
@@ -3366,36 +3587,38 @@ const SequenceUI = (function () {
         }
 
         const useGridSlots = useInlineAvailableDock && !userCreatesLevels;
+        const totalSlotsToRender = Math.max(expectedCount || 0, blocks.length || 0, 1);
         const slotMinHeightClass = levels.length >= 3
-          ? "min-h-[2rem] px-2.5 py-1"
+          ? "min-h-[2.5rem] px-3 py-2"
           : (levels.length >= 2
-              ? "min-h-[2.5rem] px-2.5 py-1.5"
-              : (isLongOptionPool ? "seq-slot-long min-h-[4.75rem] px-3 py-2" : "min-h-[3.5rem] px-3 py-2"));
+              ? "min-h-[2.75rem] px-3 py-2"
+              : (isLongOptionPool ? "seq-slot-long min-h-[4.75rem] px-3 py-2" : "min-h-[3.25rem] px-3 py-2"));
+        const resolveGridColumnsMeta = () => {
+          if (totalSlotsToRender === 1) return { tw: "grid-cols-1", mod: "" };
+          if (totalSlotsToRender === 2) return { tw: "grid-cols-1 sm:grid-cols-2", mod: "seq-slots-grid--2-sm" };
+          if (totalSlotsToRender === 3) return { tw: "grid-cols-1 md:grid-cols-3", mod: "seq-slots-grid--3" };
+          if (isLongOptionPool || isMediumOptionPool) return { tw: "grid-cols-1 md:grid-cols-2", mod: "seq-slots-grid--2" };
+          return { tw: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4", mod: "seq-slots-grid--4" };
+        };
+        const gridColsMeta = resolveGridColumnsMeta();
+        const showOrderedGridArrows = useGridSlots && sequenceWithinLevelMatters && totalSlotsToRender > 1 && !userCreatesLevels;
         const slotsWrap = document.createElement("div");
         slotsWrap.className = useGridSlots
-          ? ((isLongOptionPool || isMediumOptionPool)
-              ? `grid grid-cols-1 md:grid-cols-2 items-stretch ${levels.length >= 3 ? "gap-2" : "gap-2.5"}`
-              : `grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 items-stretch ${levels.length >= 3 ? "gap-2" : "gap-2.5"}`)
+          ? `grid w-full ${gridColsMeta.tw} ${gridColsMeta.mod} ${showOrderedGridArrows ? "seq-slots-grid--ordered" : ""} items-stretch ${levels.length >= 3 ? "gap-2" : "gap-2.5"}`
           : `flex flex-wrap items-stretch ${levels.length >= 3 ? "gap-2" : "gap-2.5"}`;
 
         const appendSlotNode = (node, slotIndex, totalSlots) => {
           const hasArrowAfter = sequenceWithinLevelMatters && totalSlots > 1 && !userCreatesLevels && slotIndex < totalSlots - 1;
           if (useGridSlots) {
             const cell = document.createElement("div");
-            cell.className = "flex items-stretch gap-2 min-w-0";
+            cell.className = "seq-slot-cell";
             cell.appendChild(node);
             if (hasArrowAfter) {
               const arrow = document.createElement("span");
-              arrow.className = "material-symbols-outlined text-[15px] text-text-muted self-center hidden sm:inline-flex shrink-0 select-none";
+              arrow.className = "material-symbols-outlined seq-slot-arrow";
               arrow.textContent = "arrow_forward";
               arrow.setAttribute("aria-hidden", "true");
               cell.appendChild(arrow);
-            } else if (sequenceWithinLevelMatters && totalSlots > 1 && !userCreatesLevels) {
-              const spacer = document.createElement("span");
-              spacer.className = "hidden sm:inline-flex shrink-0 select-none";
-              spacer.style.width = "15px";
-              spacer.setAttribute("aria-hidden", "true");
-              cell.appendChild(spacer);
             }
             slotsWrap.appendChild(cell);
             return;
@@ -3410,9 +3633,55 @@ const SequenceUI = (function () {
           }
         };
 
-        const totalSlotsToRender = Math.max(expectedCount || 0, blocks.length || 0, 1);
+        // For Reference view: align unordered reference blocks to user's already-correct slot positions
+        // so switching "Мой ответ ↔ Эталон" mutates only the erroneous slots in place.
+        const userLevelBlocksForRef = referenceView ? (userBlocksByLevelId.get(String(lvl.level_id)) || []) : [];
+        let renderBlocks = blocks;
+        if (referenceView && !sequenceWithinLevelMatters && userLevelBlocksForRef.length > 0 && blocks.length > 0) {
+          const refRemaining = new Map();
+          blocks.forEach((b) => {
+            if (b == null) return;
+            const k = String(b);
+            refRemaining.set(k, (refRemaining.get(k) || 0) + 1);
+          });
+          const aligned = Array.from({ length: blocks.length }, () => null);
+          for (let s = 0; s < Math.min(aligned.length, userLevelBlocksForRef.length); s += 1) {
+            const uId = userLevelBlocksForRef[s];
+            if (uId != null && (refRemaining.get(String(uId)) || 0) > 0) {
+              aligned[s] = String(uId);
+              refRemaining.set(String(uId), refRemaining.get(String(uId)) - 1);
+            }
+          }
+          const leftovers = [];
+          blocks.forEach((b) => {
+            if (b == null) return;
+            const k = String(b);
+            const left = refRemaining.get(k) || 0;
+            if (left > 0) {
+              leftovers.push(k);
+              refRemaining.set(k, left - 1);
+            }
+          });
+          let lIdx = 0;
+          for (let s = 0; s < aligned.length; s += 1) {
+            if (aligned[s] == null && lIdx < leftovers.length) {
+              aligned[s] = leftovers[lIdx];
+              lIdx += 1;
+            }
+          }
+          renderBlocks = aligned;
+        }
+        const userRefRemainingCounts = new Map();
+        if (referenceView && !sequenceWithinLevelMatters) {
+          userLevelBlocksForRef.forEach((b) => {
+            if (b == null) return;
+            const k = String(b);
+            userRefRemainingCounts.set(k, (userRefRemainingCounts.get(k) || 0) + 1);
+          });
+        }
+
         for (let i = 0; i < totalSlotsToRender; i++) {
-          const placedId = i < blocks.length ? blocks[i] || null : null;
+          const placedId = i < renderBlocks.length ? renderBlocks[i] || null : null;
 
           if (requiresBlockNames || difficulty === 3) {
             const slotId = placedId || `user_slot_${lvl.level_id}_${Date.now()}_${i + 1}`;
@@ -3434,27 +3703,22 @@ const SequenceUI = (function () {
                 : "";
 
             const baseInput =
-              "min-h-[3.5rem] h-auto flex-1 min-w-[220px] rounded-lg px-3 py-2 text-sm font-medium border bg-surface-1 text-text-main dark:bg-surface-2 dark:text-text-on-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 dark:focus-visible:ring-offset-surface-2 ";
+              "min-h-[3.25rem] h-auto w-full rounded-lg px-3 py-2 text-sm font-medium border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 dark:focus-visible:ring-offset-surface-2 ";
             const showVerdicts = !referenceView && isCheckedState();
             const v = normalizeTextForComparison(input.value);
+            let inputStatusIconKind = null;
 
             if (referenceView) {
-              input.className =
-                baseInput +
-                "border-success-light dark:border-success-dark bg-success-lighter dark:bg-success-light";
+              input.className = baseInput + "seq-placed-item--review-ok pl-9";
+              inputStatusIconKind = "correct";
             } else if (showVerdicts && v) {
               const ok = matchedBlockNames.has(v);
-              if (ok) {
-                input.className =
-                  baseInput +
-                  "border-success-light dark:border-success-dark bg-success-lighter dark:bg-success-light";
-              } else {
-                input.className =
-                  baseInput +
-                  "border-error-light dark:border-error-dark bg-error-lighter dark:bg-error-light";
-              }
+              input.className = baseInput + (ok ? "seq-placed-item--review-ok pl-9" : "seq-placed-item--review-err pl-9");
+              inputStatusIconKind = ok ? "correct" : "incorrect";
             } else {
-              input.className = baseInput + "border-border-subtle dark:border-border-strong";
+              input.className =
+                baseInput +
+                "border-border-subtle bg-surface-1 text-text-main dark:border-border-strong dark:bg-surface-2 dark:text-text-on-dark";
             }
 
             input.disabled = referenceView || !canEdit();
@@ -3467,7 +3731,19 @@ const SequenceUI = (function () {
               notifyParentState();
             });
 
-            slotsWrap.appendChild(input);
+            if (inputStatusIconKind) {
+              const inputWrap = document.createElement("div");
+              inputWrap.className = "relative flex-1 min-w-[220px] flex items-center";
+              const iconHolder = document.createElement("span");
+              iconHolder.className = "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 flex items-center";
+              iconHolder.appendChild(makeIconSvg(inputStatusIconKind));
+              inputWrap.appendChild(iconHolder);
+              inputWrap.appendChild(input);
+              slotsWrap.appendChild(inputWrap);
+            } else {
+              input.className += " flex-1 min-w-[220px]";
+              slotsWrap.appendChild(input);
+            }
             continue;
           }
 
@@ -3476,6 +3752,22 @@ const SequenceUI = (function () {
             const label =
               (blockNamesSource && typeof blockNamesSource === "object" && blockNamesSource[placedId]) ||
               (el ? el.text : placedId);
+
+            let refDiffersFromUser = false;
+            if (referenceView && isCheckedState() && state.mode !== "checked_success") {
+              if (sequenceWithinLevelMatters) {
+                refDiffersFromUser = userLevelBlocksForRef[i] !== String(placedId);
+              } else {
+                const k = String(placedId);
+                const avail = userRefRemainingCounts.get(k) || 0;
+                if (avail > 0) {
+                  userRefRemainingCounts.set(k, avail - 1);
+                  refDiffersFromUser = false;
+                } else {
+                  refDiffersFromUser = true;
+                }
+              }
+            }
 
             const verdict = referenceView ? "correct" : getSlotVerdict(lvl.level_id, i, placedId);
 
@@ -3486,18 +3778,19 @@ const SequenceUI = (function () {
             btn.dataset.sequenceuiElementId = String(placedId);
             btn.dataset.sequenceuiLevelIdx = String(idx);
             btn.dataset.sequenceuiSlotIdx = String(i);
+            if (referenceView && refDiffersFromUser) {
+              btn.dataset.sequenceuiRefDiff = "true";
+            }
 
             const basePlaced =
-              `seq-element-entry seq-placed-item ${slotMinHeightClass} h-auto flex-1 ${useGridSlots ? "min-w-0" : "min-w-[180px]"} rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 dark:focus-visible:ring-offset-surface-2 relative overflow-hidden `;
+              `seq-element-entry seq-placed-item ${slotMinHeightClass} h-auto flex-1 ${useGridSlots ? "min-w-0" : "min-w-[180px]"} rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 dark:focus-visible:ring-offset-surface-2 relative overflow-hidden flex flex-col justify-center `;
 
-            if (verdict === "correct") {
-              btn.className =
-                basePlaced +
-                "bg-success-lighter dark:bg-success-light border border-success-light dark:border-success-dark text-black dark:text-text-on-dark cursor-default";
+            if (referenceView && refDiffersFromUser) {
+              btn.className = basePlaced + "seq-ref-diff-card";
+            } else if (verdict === "correct") {
+              btn.className = basePlaced + "seq-placed-item--review-ok";
             } else if (verdict === "incorrect") {
-              btn.className =
-                basePlaced +
-                "bg-error-lighter dark:bg-error-light border border-error-light dark:border-error-dark text-text-main dark:text-text-on-dark cursor-default";
+              btn.className = basePlaced + "seq-placed-item--review-err";
             } else {
               btn.className =
                 basePlaced +
@@ -3516,15 +3809,18 @@ const SequenceUI = (function () {
             const stepNumBadge = document.createElement("span");
             stepNumBadge.className =
               "inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold shrink-0 select-none " +
-              (verdict === "correct"
-                ? "bg-surface-1 text-success-text"
-                : verdict === "incorrect"
-                  ? "bg-surface-1 text-error-text"
-                  : "bg-surface-2 text-text-secondary");
+              (referenceView && refDiffersFromUser
+                ? "seq-step-badge--ref-diff"
+                : verdict === "correct"
+                  ? "bg-surface-1 text-success-text"
+                  : verdict === "incorrect"
+                    ? "bg-surface-1 text-error-text"
+                    : "bg-surface-2 text-text-secondary");
             stepNumBadge.textContent = String(i + 1);
 
+            const isOrderedWrongCard = !referenceView && verdict === "incorrect" && isCheckedState() && sequenceWithinLevelMatters;
             const t = document.createElement("div");
-            t.className = "break-words leading-snug text-left grow text-xs font-semibold";
+            t.className = `break-words leading-snug text-left grow text-xs ${isOrderedWrongCard ? "seq-diff-wrong-text" : "font-semibold"}`;
             t.title = label;
             t.textContent = label;
 
@@ -3534,7 +3830,20 @@ const SequenceUI = (function () {
             removeIcon.title = wt("sequenceui.remove_from_slot_tooltip", "Убрать из слота");
             removeIcon.setAttribute("aria-hidden", "true");
 
-            if (verdict === "correct" || verdict === "incorrect") {
+            if (referenceView && refDiffersFromUser) {
+              const swapIcon = document.createElement("span");
+              swapIcon.className = "material-symbols-outlined text-[16px] shrink-0 select-none";
+              swapIcon.style.color = "var(--color-info)";
+              swapIcon.textContent = "swap_horiz";
+              swapIcon.setAttribute("aria-hidden", "true");
+              row.appendChild(swapIcon);
+              if (showStepNum) row.appendChild(stepNumBadge);
+              row.appendChild(t);
+              const diffPill = document.createElement("span");
+              diffPill.className = "seq-ref-diff-pill";
+              diffPill.textContent = wt("sequenceui.ref_diff_badge", "Исправление");
+              row.appendChild(diffPill);
+            } else if (verdict === "correct" || verdict === "incorrect") {
               row.appendChild(makeIconSvg(verdict));
               if (showStepNum) row.appendChild(stepNumBadge);
               row.appendChild(t);
@@ -3544,9 +3853,51 @@ const SequenceUI = (function () {
               }
               if (showStepNum) row.appendChild(stepNumBadge);
               row.appendChild(t);
-              row.appendChild(removeIcon);
+              if (canEdit()) {
+                row.appendChild(removeIcon);
+              }
             }
             btn.appendChild(row);
+
+            // Inline debriefing hint on incorrect cards (Variant B)
+            if (!referenceView && verdict === "incorrect" && isCheckedState()) {
+              const targets = expectedTargetsByBlockId.get(String(placedId)) || [];
+              const otherTarget = targets.find((tg) => tg.levelId !== String(lvl.level_id)) || targets[0] || null;
+              if (sequenceWithinLevelMatters) {
+                const expectedBlockAtSlot = levelExpectedBlocks[i] != null ? String(levelExpectedBlocks[i]) : null;
+                if (expectedBlockAtSlot && expectedBlockAtSlot !== String(placedId)) {
+                  const expectedLabel = resolveBlockDisplayText(expectedBlockAtSlot);
+                  const expRow = document.createElement("div");
+                  expRow.className = "seq-diff-expected";
+                  expRow.dataset.sequenceui = "inline-diff-expected";
+                  expRow.appendChild(makeIconSvg("correct"));
+                  const expText = document.createElement("span");
+                  expText.className = "min-w-0 flex-1 break-words";
+                  expText.title = expectedLabel;
+                  expText.textContent = expectedLabel;
+                  expRow.appendChild(expText);
+                  btn.appendChild(expRow);
+                }
+              } else if (otherTarget && otherTarget.levelId !== String(lvl.level_id)) {
+                const targetText = levels.length > 1
+                  ? `${otherTarget.levelIdx + 1}. ${otherTarget.levelLabel}`
+                  : otherTarget.levelLabel;
+                const hintBadge = document.createElement("div");
+                hintBadge.className = "seq-diff-hint";
+                hintBadge.dataset.sequenceui = "inline-diff-target";
+                const arrowSpan = document.createElement("span");
+                arrowSpan.className = "material-symbols-outlined text-[13px] shrink-0 select-none";
+                arrowSpan.textContent = "arrow_forward";
+                arrowSpan.setAttribute("aria-hidden", "true");
+                const hintText = document.createElement("span");
+                hintText.className = "truncate";
+                hintText.title = targetText;
+                hintText.textContent = targetText;
+                hintBadge.appendChild(arrowSpan);
+                hintBadge.appendChild(hintText);
+                btn.appendChild(hintBadge);
+              }
+            }
 
             if (!canEdit()) {
               btn.disabled = true;
@@ -3620,7 +3971,37 @@ const SequenceUI = (function () {
                   : wt("sequenceui.step_slot_placeholder", "Шаг {n}").replace("{n}", String(i + 1)))
               : wt("sequenceui.slot_empty_label", "Пусто");
             const editable = canEdit() && !!state.selectedAvailableId;
-            if (editable) {
+            const missedExpectedId = (!referenceView && isCheckedState() && sequenceWithinLevelMatters && levelExpectedBlocks[i] != null)
+              ? String(levelExpectedBlocks[i])
+              : null;
+            if (missedExpectedId) {
+              const missedText = resolveBlockDisplayText(missedExpectedId);
+              slot.className += "seq-slot--missed justify-start text-left";
+              slot.disabled = true;
+              slot.dataset.sequenceuiMissedSlot = "true";
+              const missedLabel = `${wt("sequenceui.diff_missed_slot", "Пропущено:")} ${missedText}`;
+              slot.title = missedLabel;
+              const missedRow = document.createElement("div");
+              missedRow.className = "flex items-center justify-start gap-2 w-full";
+              if (showStepNum) {
+                const missedStepBadge = document.createElement("span");
+                missedStepBadge.className = "inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold shrink-0 select-none bg-surface-1 text-warning-text";
+                missedStepBadge.textContent = String(i + 1);
+                missedRow.appendChild(missedStepBadge);
+              }
+              const missedContent = document.createElement("div");
+              missedContent.className = "min-w-0 flex-1 break-words leading-snug text-xs";
+              const missedPrefix = document.createElement("span");
+              missedPrefix.className = "font-bold text-warning-text mr-1";
+              missedPrefix.textContent = wt("sequenceui.diff_missed_slot", "Пропущено:");
+              const missedValue = document.createElement("span");
+              missedValue.className = "font-medium text-text-main";
+              missedValue.textContent = missedText;
+              missedContent.appendChild(missedPrefix);
+              missedContent.appendChild(missedValue);
+              missedRow.appendChild(missedContent);
+              slot.appendChild(missedRow);
+            } else if (editable) {
               slot.className +=
                 "bg-primary-lighter dark:bg-surface-2 border-2 border-dashed border-primary text-text-main cursor-pointer hover:bg-primary-light";
               slot.textContent = showStepNum
@@ -3640,34 +4021,59 @@ const SequenceUI = (function () {
           }
         }
 
-        if (userCreatesLevels && !referenceView) {
+        if (userCreatesLevels && !referenceView && canEdit()) {
           const addSlotBtn = document.createElement("button");
           addSlotBtn.type = "button";
           addSlotBtn.setAttribute("aria-label", wt("sequenceui.add_slot_aria", "Добавить слот в уровень"));
           addSlotBtn.className = "min-h-[3.5rem] h-auto w-12 shrink-0 rounded-lg border border-border-strong dark:border-border-strong flex items-center justify-center hover:bg-bg-hover dark:hover:bg-bg-hover transition-colors text-text-muted hover:text-text-muted dark:hover:text-text-on-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 dark:focus-visible:ring-offset-surface-2";
           addSlotBtn.innerHTML = '<span class="material-symbols-outlined">add</span>';
-
-          if (!canEdit()) {
-            addSlotBtn.disabled = true;
-            addSlotBtn.className += " opacity-60 cursor-default";
-          } else {
-            addSlotBtn.addEventListener("click", () => {
-              addSlotToLevel(idx);
-            });
-          }
+          addSlotBtn.addEventListener("click", () => {
+            addSlotToLevel(idx);
+          });
 
           slotsWrap.appendChild(addSlotBtn);
         }
 
         if (!isSingleAnonymousLevel || levelOrderVerdict != null || levelNameVerdict != null) {
           panel.appendChild(headerRow);
-        } else if (levels.length === 1 && state.mode === "final_review" && !referenceView && hasReferenceLevelsData()) {
-          const userAnswerLabel = document.createElement("div");
-          userAnswerLabel.className = "flex items-center gap-1.5 text-xs font-bold text-text-secondary dark:text-text-muted mb-2";
-          userAnswerLabel.textContent = wt("sequenceui.user_answer_title", "Ваш ответ");
-          panel.appendChild(userAnswerLabel);
         }
         panel.appendChild(slotsWrap);
+
+        // Compact inline row showing missing elements for unordered levels in checked user view (Variant B)
+        if (
+          !referenceView &&
+          isCheckedState() &&
+          state.mode !== "checked_success" &&
+          !sequenceWithinLevelMatters &&
+          !requiresBlockNames &&
+          difficulty !== 3
+        ) {
+          const missingIds = computeMissingBlocksForLevel(lvl.level_id, blocks);
+          if (missingIds.length > 0) {
+            const missingRow = document.createElement("div");
+            missingRow.className = "seq-missing-row";
+            missingRow.dataset.sequenceui = "level-missing-items";
+
+            const missingLabel = document.createElement("span");
+            missingLabel.className = "seq-missing-row__label";
+            missingLabel.textContent = wt("sequenceui.missing_in_level_label", "Не хватает в уровне:");
+            missingRow.appendChild(missingLabel);
+
+            missingIds.forEach((mId) => {
+              const mText = resolveBlockDisplayText(mId);
+              const chip = document.createElement("span");
+              chip.className = "seq-missing-chip";
+              chip.title = mText;
+              const chipText = document.createElement("span");
+              chipText.className = "break-words";
+              chipText.textContent = mText;
+              chip.appendChild(chipText);
+              missingRow.appendChild(chip);
+            });
+
+            panel.appendChild(missingRow);
+          }
+        }
 
         wrap.appendChild(panel);
 
@@ -3676,7 +4082,7 @@ const SequenceUI = (function () {
         }
 
         levelsContainer.appendChild(wrap);
-        if (!isHierarchy && levels.length > 1 && idx < levels.length - 1 && (levelOrderMatters || !userCreatesLevels)) {
+        if (!isHierarchy && levels.length > 1 && idx < levels.length - 1 && levelOrderMatters) {
           const isThreePlus = levels.length >= 3;
           const stageFlow = document.createElement("div");
           stageFlow.className = isThreePlus
@@ -3692,79 +4098,6 @@ const SequenceUI = (function () {
           levelsContainer.appendChild(stageFlow);
         }
       });
-
-      if (!referenceView && isCheckedState() && state.mode !== "checked_success" && hasReferenceLevelsData()) {
-        const refModel = buildReferenceRenderModel();
-        if (refModel && Array.isArray(refModel.levels) && refModel.levels.length > 0) {
-          const refCard = document.createElement("div");
-          refCard.className = "pt-2 mt-1";
-          refCard.dataset.sequenceui = "inline-reference";
-
-          const refHead = document.createElement("div");
-          refHead.className = "flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-muted mb-2";
-          const refHeadLabel = document.createElement("span");
-          refHeadLabel.textContent = wt("sequenceui.correct_order_title", "Правильный порядок");
-          refHead.appendChild(refHeadLabel);
-          refCard.appendChild(refHead);
-
-          const showLevelHeadings = refModel.levels.length > 1 || (refModel.levels[0] && !isTautologicalLevelLabel(refModel.levels[0].label, 0));
-          const listWrap = document.createElement("div");
-          listWrap.className = "flex flex-col gap-2.5";
-
-          refModel.levels.forEach((refLvl, refIdx) => {
-            const refPlacement = refModel.placements[refIdx];
-            const refIds = (refPlacement && Array.isArray(refPlacement.blocks) ? refPlacement.blocks : []).filter(Boolean);
-            if (refIds.length === 0) return;
-            const userPlacement = placements && placements[refIdx];
-            const userBlockIds = (userPlacement && Array.isArray(userPlacement.blocks) ? userPlacement.blocks : []).map((b) => (b == null ? "" : String(b)));
-
-            if (showLevelHeadings && refLvl.label) {
-              const lvlHeading = document.createElement("div");
-              lvlHeading.className = "text-xs font-semibold text-text-secondary dark:text-text-on-dark";
-              lvlHeading.textContent = `${refIdx + 1}. ${refLvl.label}`;
-              listWrap.appendChild(lvlHeading);
-            }
-
-            const stepsGrid = document.createElement("div");
-            stepsGrid.className = "flex flex-wrap items-stretch gap-2.5";
-            refIds.forEach((id, sIdx) => {
-              const el = getElementById(id);
-              const textVal = (refModel.blockNames && refModel.blockNames[id]) || (el ? el.text : id);
-              const differsFromUser = userBlockIds[sIdx] !== String(id);
-              const itemEl = document.createElement("div");
-              itemEl.className =
-                "min-h-[3.5rem] h-auto flex-1 min-w-[180px] rounded-lg px-3 py-2 flex items-center gap-2 border text-sm font-medium text-text-main dark:text-text-on-dark " +
-                (differsFromUser
-                  ? "border-sky-500/45 bg-sky-50/70 dark:border-sky-400/40 dark:bg-sky-950/30"
-                  : "border-success/35 bg-success-lighter/45 dark:bg-success-light/15");
-              const numEl = document.createElement("span");
-              numEl.className =
-                "inline-flex items-center justify-center w-5 h-5 rounded-full font-bold text-xs shrink-0 " +
-                (differsFromUser
-                  ? "bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
-                  : "bg-success-lighter text-success-text dark:bg-success/20 dark:text-success-light");
-              numEl.textContent = String(sIdx + 1);
-              const lblEl = document.createElement("span");
-              lblEl.className = "grow min-w-0 break-words leading-snug text-left text-xs font-semibold";
-              lblEl.textContent = textVal;
-              itemEl.appendChild(numEl);
-              itemEl.appendChild(lblEl);
-              stepsGrid.appendChild(itemEl);
-              if (sequenceWithinLevelMatters && refIds.length > 1 && !userCreatesLevels && sIdx < refIds.length - 1) {
-                const refArrow = document.createElement("span");
-                refArrow.className = "material-symbols-outlined text-[15px] text-text-muted self-center hidden sm:inline-flex shrink-0 select-none";
-                refArrow.textContent = "arrow_forward";
-                refArrow.setAttribute("aria-hidden", "true");
-                stepsGrid.appendChild(refArrow);
-              }
-            });
-            listWrap.appendChild(stepsGrid);
-          });
-
-          refCard.appendChild(listWrap);
-          levelsContainer.appendChild(refCard);
-        }
-      }
     }
 
     addLevelBtn.addEventListener("click", () => {
@@ -6064,13 +6397,6 @@ const SequenceUI = (function () {
       } else if (state.mode !== "checked_failed_editable") {
         syncLinearLevelsRuleHint();
       }
-      const showOneLevelInlineComparison =
-        !isHierarchy &&
-        Array.isArray(normalizedData.levels) &&
-        normalizedData.levels.length === 1 &&
-        state.mode === "final_review" &&
-        hasReferenceLevelsData();
-
       if (isHierarchy) {
         comparisonToggle.classList.add("hidden");
         comparisonToggle.classList.remove("inline-flex");
@@ -6083,33 +6409,13 @@ const SequenceUI = (function () {
             "Разбор решения: все элементы расставлены верно"
           );
         }
-      } else if (showOneLevelInlineComparison) {
-        comparisonToggle.classList.add("hidden");
-        comparisonToggle.classList.remove("inline-flex");
-        comparisonStatus.textContent = "";
-        const det = state.lastRawResultDetails;
-        if (det && typeof det === "object") {
-          const elOk = det.total_correct_blocks ?? det.correct_blocks_count ?? det.elements_correct ?? det.correct_count;
-          const elTot = det.total_blocks_in_levels ?? det.total_blocks ?? det.elements_total ?? det.total_count;
-          if (elOk != null && elTot != null) {
-            comparisonStatus.textContent = wt("sequenceui.status_score_single_level", "Верно элементов: {elements_correct} из {elements_total}")
-              .replace("{elements_correct}", String(elOk))
-              .replace("{elements_total}", String(elTot));
-          }
-        }
       } else {
         comparisonToggle.classList.remove("hidden");
         comparisonToggle.classList.add("inline-flex");
         userViewBtn.className =
-          "px-3 py-1 rounded-md text-xs font-semibold transition-colors " +
-          (activeView === "user"
-            ? "bg-surface-1 text-text-main shadow-xs border border-border-subtle dark:bg-surface-1 dark:text-text-on-dark"
-            : "bg-transparent text-text-secondary hover:text-text-main dark:text-text-muted dark:hover:text-text-on-dark");
+          "seq-comparison-tab" + (activeView === "user" ? " is-active" : "");
         referenceViewBtn.className =
-          "px-3 py-1 rounded-md text-xs font-semibold transition-colors " +
-          (activeView === "reference"
-            ? "bg-surface-1 text-text-main shadow-xs border border-border-subtle dark:bg-surface-1 dark:text-text-on-dark"
-            : "bg-transparent text-text-secondary hover:text-text-main dark:text-text-muted dark:hover:text-text-on-dark");
+          "seq-comparison-tab" + (activeView === "reference" ? " is-active" : "");
 
         userViewBtn.disabled = activeView === "user";
         referenceViewBtn.disabled = activeView === "reference";
@@ -6123,23 +6429,18 @@ const SequenceUI = (function () {
             const lvlCorrect = Array.isArray(d.correct_levels) ? d.correct_levels.length : (d.correct_levels_count != null ? d.correct_levels_count : null);
             const lvlTotal = d.total_levels != null ? d.total_levels : null;
 
-            if (elCorrect != null && elTotal != null && lvlCorrect != null && lvlTotal != null) {
-              const computedScorePct = Number(elTotal) > 0
-                ? Math.round((Number(elCorrect) / Number(elTotal)) * 100)
-                : 0;
-              const statusTemplate = Number(lvlTotal) > 1
-                ? wt("sequenceui.status_score", "Верно элементов: {elements_correct} из {elements_total} • Верных уровней: {levels_correct} из {levels_total}")
-                : wt("sequenceui.status_score_single_level", "Верно элементов: {elements_correct} из {elements_total}");
-              userStatusText = statusTemplate
-                .replace("{elements_correct}", elCorrect)
-                .replace("{elements_total}", elTotal)
-                .replace("{levels_correct}", lvlCorrect)
-                .replace("{levels_total}", lvlTotal)
-                .replace("{score}", computedScorePct);
+            if (lvlCorrect != null && lvlTotal != null && Number(lvlTotal) > 1) {
+              userStatusText = wt("sequenceui.status_levels_score", "Верных уровней: {levels_correct} из {levels_total}")
+                .replace("{levels_correct}", String(lvlCorrect))
+                .replace("{levels_total}", String(lvlTotal));
+            } else if (elCorrect != null && elTotal != null) {
+              userStatusText = Number(elCorrect) >= Number(elTotal)
+                ? wt("seq.debriefing_all_correct", "Разбор решения: все элементы расставлены верно")
+                : wt("seq.debriefing_errors_only", "Разбор решения: верные шаги и исправления");
+            }
 
-              if (Array.isArray(d.tolerance_matches) && d.tolerance_matches.length > 0) {
-                userStatusText += " • " + wt("s1.tolerance_typo", "Ответ засчитан с учётом опечатки.");
-              }
+            if (Array.isArray(d.tolerance_matches) && d.tolerance_matches.length > 0) {
+              userStatusText += " • " + wt("s1.tolerance_typo", "Ответ засчитан с учётом опечатки.");
             }
           }
         } catch (e) {
