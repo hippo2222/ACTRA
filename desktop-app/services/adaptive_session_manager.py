@@ -3045,6 +3045,7 @@ class AdaptiveSessionManager:
 
         completed_keys: set = set()
         remaining_chunks = list(all_stage_chunks)
+        warmup_tasks: List[QueuedTask] = []
         sprints_done = 0
         if isinstance(active_plan, dict) and int(active_plan.get("stage") or 0) == eff_stage:
             raw_done = set(str(k) for k in (active_plan.get("completed_item_keys") or []) if k)
@@ -3057,6 +3058,9 @@ class AdaptiveSessionManager:
                 completed_keys = raw_done & set(all_item_keys)
                 remaining_chunks = filtered_chunks
                 sprints_done = max(0, int(active_plan.get("sprints_completed") or 0))
+                warmup_tasks = self._select_warmup_tasks(
+                    all_stage_chunks, raw_done, progress_snapshot, datetime.utcnow()
+                )
 
         raw_prefs = override_preferences if override_preferences is not None else saved_prefs
         effective_prefs = self.normalize_sprint_preferences(raw_prefs)
@@ -3152,6 +3156,14 @@ class AdaptiveSessionManager:
             1,
         )
         chunk_counts = [len(part_chunks) for part_chunks in planned_parts]
+        warmup_count = len(warmup_tasks)
+        warmup_minutes = round(
+            sum(
+                float(getattr(t, "estimated_minutes", None) or self._estimate_queued_task_minutes(t))
+                for t in warmup_tasks
+            ),
+            1,
+        )
 
         return {
             "complex_id": complex_obj.id,
@@ -3167,6 +3179,8 @@ class AdaptiveSessionManager:
             "completed_items": len(completed_keys),
             "remaining_items": sum(len(ch) for ch in remaining_chunks),
             "remaining_chunks": len(remaining_chunks),
+            "warmup_count": warmup_count,
+            "warmup_minutes": warmup_minutes,
             "can_split": len(remaining_chunks) > 1,
             "total_minutes": total_stage_minutes,
             "remaining_minutes": round(total_remaining_minutes, 1),

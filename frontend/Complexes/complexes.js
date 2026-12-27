@@ -2532,12 +2532,22 @@ function wt(key, fallback) {
               </div>`;
           }
 
-          function buildLtmPartPickerHtml({ safeComplexId, stageNum, doneParts, totalParts, tasksCount }) {
+          const ltmPartPickerPlanCache = new Map();
+
+          function buildLtmPartPickerHtml({ safeComplexId, stageNum, doneParts, totalParts, tasksCount, completedItems = 0 }) {
             const safeTotal = Math.max(2, Math.min(8, Number(totalParts) || 2));
             const safeDone = Math.max(0, Math.min(safeTotal - 1, Number(doneParts) || 0));
             const nextPart = safeDone + 1;
             const remainingParts = safeTotal - safeDone;
-            const perPartTasks = Math.max(1, Math.round((Number(tasksCount) || safeTotal * 10) / safeTotal));
+            const rawTasks = Math.max(0, Number(tasksCount) || 0);
+            const rawDoneItems = Math.max(0, Number(completedItems) || 0);
+            const fallbackRemainingTasks = rawTasks > 0
+              ? Math.max(1, rawTasks > rawDoneItems ? rawTasks - rawDoneItems : rawTasks)
+              : remainingParts * 10;
+            const perPartTasks = Math.min(
+              fallbackRemainingTasks,
+              Math.max(1, Math.round(fallbackRemainingTasks / remainingParts))
+            );
             const tier = getLtmTierMeta(stageNum);
 
             const segmentsHtml = [];
@@ -2567,6 +2577,7 @@ function wt(key, fallback) {
                 data-picker-done="${safeDone}"
                 data-picker-total="${safeTotal}"
                 data-picker-per-part="${perPartTasks}"
+                data-picker-remaining-tasks="${fallbackRemainingTasks}"
                 data-picker-remaining="${remainingParts}"
                 data-picker-selected-count="1">
                 <div class="ltm-part-picker-head">
@@ -2701,7 +2712,10 @@ function wt(key, fallback) {
               const doneParts = Number(plan.sprints_completed || 0);
               const totalParts = Number(plan.sprint_total_estimate || 2);
               const nextPartNum = Math.min(totalParts, doneParts + 1);
-              const perPartTasks = Math.max(1, Math.round((Number(tasksCount) || totalParts * 10) / totalParts));
+              const completedItemsCount = Array.isArray(plan.completed_item_keys) ? plan.completed_item_keys.length : 0;
+              const remPartsEst = Math.max(1, totalParts - doneParts);
+              const remTasksEst = Math.max(1, (Number(tasksCount) || totalParts * 10) > completedItemsCount ? (Number(tasksCount) || totalParts * 10) - completedItemsCount : (Number(tasksCount) || totalParts * 10));
+              const perPartTasks = Math.max(1, Math.round(remTasksEst / remPartsEst));
 
               if (hasReviewResumable) {
                 tiles.push(buildReviewResumeTile("secondary"));
@@ -2720,6 +2734,7 @@ function wt(key, fallback) {
                 doneParts,
                 totalParts,
                 tasksCount,
+                completedItems: completedItemsCount,
               });
               tiles.push(`
                 <div class="ltm-split-group">
@@ -3386,6 +3401,7 @@ function wt(key, fallback) {
               if (dialog && dialog.open) {
                 dialog.close();
               }
+              ltmPartPickerPlanCache.clear();
               showComplexVoiceToast({
                 severity: "success",
                 what: wt('complexes.parts_plan_saved_what', 'План частей сохранён.'),
@@ -4590,6 +4606,7 @@ function wt(key, fallback) {
             const isInitialLoad = !hasLoadedComplexesOnce;
 
             isComplexesLoading = true;
+            ltmPartPickerPlanCache.clear();
             const workspaceLimitsPromise = fetchComplexWorkspaceLimits();
             if (isInitialLoad) {
               scheduleComplexesSkeleton(listEl);
@@ -5534,6 +5551,10 @@ function wt(key, fallback) {
                   group.classList.remove("is-menu-closing");
                   group.classList.add("is-menu-open");
                   toggleBtn.setAttribute("aria-expanded", "true");
+                  const pickerEl = group.querySelector(".ltm-split-menu--picker");
+                  if (pickerEl && typeof pickerEl._hydrateExactPartsPlan === "function") {
+                    pickerEl._hydrateExactPartsPlan();
+                  }
                 }
               });
             });
@@ -5543,19 +5564,39 @@ function wt(key, fallback) {
                 event.stopPropagation();
               });
 
-              const doneParts = Number(picker.getAttribute("data-picker-done") || 0);
-              const totalParts = Number(picker.getAttribute("data-picker-total") || 2);
+              const cid = picker.getAttribute("data-picker-complex-id") || "";
+              const stageNum = picker.getAttribute("data-picker-stage") || "";
+              let doneParts = Number(picker.getAttribute("data-picker-done") || 0);
+              let totalParts = Number(picker.getAttribute("data-picker-total") || 2);
               const perPartTasks = Number(picker.getAttribute("data-picker-per-part") || 15);
-              const remainingParts = Math.max(1, totalParts - doneParts);
-              const firstAvailable = doneParts + 1;
+              let remainingParts = Math.max(1, totalParts - doneParts);
+              let firstAvailable = doneParts + 1;
+              const fallbackRemainingTasks = Math.max(
+                1,
+                Number(picker.getAttribute("data-picker-remaining-tasks") || remainingParts * perPartTasks)
+              );
+              let currentTargetPart = firstAvailable;
+              let exactPlan = null;
+              let hydrateSeq = 0;
+
               const igniteEl = picker.querySelector("[data-picker-ignite]");
               const summaryEl = picker.querySelector("[data-picker-summary]");
+              const partBarEl = picker.querySelector(".ltm-part-bar");
               const goBtn = picker.querySelector("[data-picker-go]");
               const goLabelEl = picker.querySelector("[data-picker-go-label]");
 
+              const bindSegmentClicks = () => {
+                picker.querySelectorAll(".ltm-part-seg[data-part]").forEach((seg) => {
+                  seg.addEventListener("click", () => {
+                    updatePickerSelection(seg.getAttribute("data-part"));
+                  });
+                });
+              };
+
               const updatePickerSelection = (uptoPart) => {
                 const targetPart = Math.max(firstAvailable, Math.min(totalParts, Number(uptoPart) || firstAvailable));
-                const selectedCount = targetPart - doneParts;
+                currentTargetPart = targetPart;
+                const selectedCount = Math.max(1, targetPart - doneParts);
                 const isAll = selectedCount >= remainingParts && remainingParts > 1;
                 picker.setAttribute("data-picker-selected-count", isAll ? "all" : String(selectedCount));
                 picker.classList.toggle("is-all-ignited", isAll);
@@ -5568,8 +5609,29 @@ function wt(key, fallback) {
                   seg.setAttribute("aria-pressed", String(active));
                 });
 
-                const estTasks = selectedCount * perPartTasks;
-                if (summaryEl) summaryEl.textContent = formatLtmMinutesEstimate(estTasks);
+                let estTasks;
+                let estMinutesLabel;
+                if (exactPlan && Array.isArray(exactPlan.parts) && exactPlan.parts.length > 0) {
+                  const warmupCount = Math.max(0, Number(exactPlan.warmup_count || 0));
+                  const warmupMinutes = Math.max(0, Number(exactPlan.warmup_minutes || 0));
+                  const pickedParts = isAll
+                    ? exactPlan.parts
+                    : exactPlan.parts.slice(0, Math.min(selectedCount, exactPlan.parts.length));
+                  const itemsSum = pickedParts.reduce((acc, part) => acc + Math.max(0, Number(part?.item_count || 0)), 0);
+                  const minutesSum = pickedParts.reduce((acc, part) => acc + Math.max(0, Number(part?.estimated_minutes || 0)), 0);
+                  estTasks = Math.max(1, warmupCount + itemsSum);
+                  estMinutesLabel = formatPartsPlanMinutes(warmupMinutes + minutesSum);
+                } else {
+                  estTasks = isAll
+                    ? fallbackRemainingTasks
+                    : Math.min(
+                        fallbackRemainingTasks,
+                        Math.max(1, Math.round((fallbackRemainingTasks * selectedCount) / remainingParts))
+                      );
+                  estMinutesLabel = formatLtmMinutesEstimate(estTasks);
+                }
+
+                if (summaryEl) summaryEl.textContent = estMinutesLabel;
                 if (goLabelEl) {
                   if (isAll) {
                     goLabelEl.textContent = wt('complexes.ltm_picker_go_all', 'Пройти до конца · {tasks}')
@@ -5587,16 +5649,79 @@ function wt(key, fallback) {
                 }
               };
 
-              picker.querySelectorAll(".ltm-part-seg[data-part]").forEach((seg) => {
-                seg.addEventListener("click", () => {
-                  updatePickerSelection(seg.getAttribute("data-part"));
-                });
-              });
+              const applyExactPartsPlan = (plan) => {
+                if (!plan || !Array.isArray(plan.parts) || plan.parts.length === 0) return;
+                const wasAllSelected = picker.getAttribute("data-picker-selected-count") === "all";
+                exactPlan = plan;
+                const nextDone = Math.max(0, Number(plan.sprints_completed || 0));
+                const upcomingCount = plan.parts.length;
+                const nextTotal = Math.max(nextDone + upcomingCount, Number(plan.sprint_total || 0));
+                const layoutChanged = nextDone !== doneParts || nextTotal !== totalParts;
+
+                doneParts = nextDone;
+                totalParts = nextTotal;
+                remainingParts = Math.max(1, upcomingCount);
+                firstAvailable = doneParts + 1;
+
+                picker.setAttribute("data-picker-done", String(doneParts));
+                picker.setAttribute("data-picker-total", String(totalParts));
+                picker.setAttribute("data-picker-remaining", String(remainingParts));
+
+                if (layoutChanged && partBarEl) {
+                  const segments = [];
+                  for (let p = 1; p <= totalParts; p += 1) {
+                    if (p <= doneParts) {
+                      segments.push(`
+                        <button type="button" class="ltm-part-seg is-done" disabled aria-label="${escapeHtml(wt('complexes.ltm_part_done_aria', 'Часть {n} пройдена').replace('{n}', String(p)))}">
+                          <span class="material-symbols-outlined" aria-hidden="true">check</span>
+                          <span>${p}</span>
+                        </button>`);
+                    } else {
+                      segments.push(`
+                        <button type="button" class="ltm-part-seg" data-part="${p}" aria-pressed="false">${escapeHtml(wt('complexes.ltm_part_n', 'Часть {n}').replace('{n}', String(p)))}</button>`);
+                    }
+                  }
+                  partBarEl.innerHTML = segments.join("");
+                  bindSegmentClicks();
+                }
+
+                // Sync main split tile minute estimate with exact Part 1 duration
+                const splitGroup = picker.closest(".ltm-split-group");
+                const mainMetaEl = splitGroup ? splitGroup.querySelector(".ltm-action-split .ltm-action-tile__meta") : null;
+                if (mainMetaEl && plan.parts[0]) {
+                  const p1Mins = Math.max(0, Number(plan.warmup_minutes || 0)) + Math.max(0, Number(plan.parts[0].estimated_minutes || 0));
+                  mainMetaEl.textContent = formatPartsPlanMinutes(p1Mins);
+                }
+
+                updatePickerSelection(wasAllSelected ? totalParts : Math.max(firstAvailable, Math.min(totalParts, currentTargetPart)));
+              };
+
+              picker._hydrateExactPartsPlan = async () => {
+                if (!cid) return;
+                const cacheKey = `${cid}:${stageNum}`;
+                if (ltmPartPickerPlanCache.has(cacheKey)) {
+                  applyExactPartsPlan(ltmPartPickerPlanCache.get(cacheKey));
+                  return;
+                }
+                const seq = ++hydrateSeq;
+                try {
+                  const qs = stageNum ? `?stage=${encodeURIComponent(stageNum)}` : "";
+                  const resp = await fetch(`/api/complexes/${encodeURIComponent(cid)}/parts-plan${qs}`);
+                  const data = await resp.json().catch(() => ({}));
+                  if (seq !== hydrateSeq || !picker.isConnected) return;
+                  if (resp.ok && data && data.ok && data.plan) {
+                    ltmPartPickerPlanCache.set(cacheKey, data.plan);
+                    applyExactPartsPlan(data.plan);
+                  }
+                } catch (_err) {
+                  // Fallback estimate remains visible if network fails
+                }
+              };
+
+              bindSegmentClicks();
 
               if (goBtn) {
                 goBtn.addEventListener("click", async () => {
-                  const cid = picker.getAttribute("data-picker-complex-id");
-                  const stageNum = picker.getAttribute("data-picker-stage");
                   const selCount = picker.getAttribute("data-picker-selected-count") || "1";
                   if (!cid) return;
                   goBtn.setAttribute("disabled", "true");

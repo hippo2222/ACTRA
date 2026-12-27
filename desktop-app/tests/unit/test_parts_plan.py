@@ -320,3 +320,71 @@ def test_parts_plan_http_routes_get_post_and_validation(tmp_path, monkeypatch):
     ).status_code == 403
     # Unknown complex -> 404
     assert client.get("/api/complexes/nonexistent/parts-plan").status_code == 404
+
+
+def test_parts_plan_warmup_and_part_counts_match_session_queue_exact(tmp_path):
+    """Exact parity: warmup_count + sum(parts[:k].item_count) == len(session.queue) in S1."""
+    complex_obj, asm = _build_large_complex(tmp_path)
+
+    # Initial state (0 done): warmup_count == 0, remaining_items == 12
+    initial_plan = asm.build_stage_parts_plan(
+        complex_obj,
+        stage=1,
+        override_preferences={"mode": "parts", "target_parts": 3},
+    )
+    assert initial_plan["warmup_count"] == 0
+    assert initial_plan["remaining_items"] == 12
+
+    # Simulate Part 1 already completed (first 5 tasks done, 2 with old review to trigger warmup)
+    done_refs = complex_obj.tasks[:5]
+    done_keys = list(done_refs)
+    progress_snapshot = {
+        "unlocked_tier": 0,
+        "current_stage": 1,
+        "active_stage_plan": {
+            "stage": 1,
+            "sprints_completed": 1,
+            "sprint_total_estimate": 3,
+            "last_sprint_at": "2020-01-01T00:00:00Z",
+            "completed_item_keys": done_keys,
+        },
+        "sprint_preferences": {"mode": "parts", "target_parts": 2},
+        "item_states": {
+            done_keys[0]: {"stability": 1.0, "last_reviewed_at": "2020-01-01T00:00:00Z", "last_review": "2020-01-01T00:00:00Z"},
+            done_keys[1]: {"stability": 1.0, "last_reviewed_at": "2020-01-01T00:00:00Z", "last_review": "2020-01-01T00:00:00Z"},
+        },
+    }
+
+    plan = asm.build_stage_parts_plan(
+        complex_obj,
+        stage=1,
+        progress_snapshot=progress_snapshot,
+    )
+    assert plan["remaining_items"] == 7
+    assert plan["warmup_count"] >= 1
+    assert plan["warmup_minutes"] > 0
+    assert len(plan["parts"]) == 2
+
+    # Start S1 session for 1 part -> queue length MUST match warmup_count + parts[0].item_count
+    s_one = asm.start_session(
+        complex_obj.id,
+        "u1",
+        session_mode="stage",
+        target_stage=1,
+        progress_snapshot=progress_snapshot,
+        parts_count=1,
+    )
+    assert len(s_one.queue) == plan["warmup_count"] + plan["parts"][0]["item_count"]
+
+    # Start S1 session for "all" -> queue length MUST match warmup_count + remaining_items
+    s_all = asm.start_session(
+        complex_obj.id,
+        "u1",
+        session_mode="stage",
+        target_stage=1,
+        progress_snapshot=progress_snapshot,
+        parts_count="all",
+    )
+    assert len(s_all.queue) == plan["warmup_count"] + plan["remaining_items"]
+    assert len(s_all.queue) == plan["warmup_count"] + sum(p["item_count"] for p in plan["parts"])
+
