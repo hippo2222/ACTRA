@@ -1516,6 +1516,7 @@ class TestEditor extends BaseEditor {
         window.addEventListener('resize', () => {
             this.positionTestEditorOnboardingBranchMarkers();
             this.syncTestEditorOnboardingInspectorVariant();
+            this.autoResizeAllTextareas();
         }, { passive: true });
 
         window.addEventListener('scroll', () => {
@@ -2040,13 +2041,49 @@ class TestEditor extends BaseEditor {
         this.markUnsaved();
     }
 
-    autoResizeQuestionTextarea() {
-        const textarea = document.querySelector('#question-textarea');
+    autoResizeFieldTextarea(textarea, { minHeight = 36, maxHeight = null } = {}) {
         if (!textarea) return;
         textarea.style.height = 'auto';
-        const minHeight = 72;
-        const newHeight = Math.max(textarea.scrollHeight, minHeight);
+        const scrollH = textarea.scrollHeight || 0;
+        if (maxHeight != null && scrollH > maxHeight) {
+            textarea.style.height = `${maxHeight}px`;
+            textarea.style.overflowY = 'auto';
+            return;
+        }
+        const newHeight = Math.max(scrollH, minHeight);
         textarea.style.height = `${newHeight}px`;
+        textarea.style.overflowY = 'hidden';
+    }
+
+    autoResizeQuestionTextarea() {
+        if (typeof document === 'undefined' || !document) return;
+        const textarea = document.querySelector('#question-textarea');
+        this.autoResizeFieldTextarea(textarea, { minHeight: 72 });
+    }
+
+    autoResizeOptionTextarea(textarea) {
+        this.autoResizeFieldTextarea(textarea, { minHeight: 36, maxHeight: 240 });
+    }
+
+    autoResizeAllOptionTextareas() {
+        if (typeof document === 'undefined' || !document) return;
+        const container = document.querySelector('#options-container');
+        if (!container) return;
+        container.querySelectorAll('.option-row__textarea').forEach((ta) => {
+            this.autoResizeOptionTextarea(ta);
+        });
+    }
+
+    autoResizeExplanationTextarea() {
+        if (typeof document === 'undefined' || !document) return;
+        const textarea = document.querySelector('#explanation-textarea');
+        this.autoResizeFieldTextarea(textarea, { minHeight: 84, maxHeight: 240 });
+    }
+
+    autoResizeAllTextareas() {
+        this.autoResizeQuestionTextarea();
+        this.autoResizeAllOptionTextareas();
+        this.autoResizeExplanationTextarea();
     }
 
     syncQuestionImageBusyState() {
@@ -2381,6 +2418,10 @@ class TestEditor extends BaseEditor {
         const feedback = document.querySelector('#explanation-textarea');
         if (feedback) {
             feedback.value = q.explanation || "";
+            this.autoResizeExplanationTextarea();
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => this.autoResizeExplanationTextarea());
+            }
         }
 
         this.updateAnswerTypeDisplay();
@@ -2470,6 +2511,7 @@ class TestEditor extends BaseEditor {
             txt.value = opt.text || '';
             txt.oninput = (e) => {
                 q.options[index].text = e.target.value;
+                this.autoResizeOptionTextarea(e.target);
                 this.renderQuestionList();
                 this.markUnsavedChanges();
             };
@@ -2528,6 +2570,10 @@ class TestEditor extends BaseEditor {
             container.appendChild(div);
         });
 
+        this.autoResizeAllOptionTextareas();
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => this.autoResizeAllOptionTextareas());
+        }
         this.syncOptionImageBusyState();
         this.updateAnswerTypeDisplay();
         this.syncActiveImagePasteTargetUI();
@@ -2639,6 +2685,7 @@ class TestEditor extends BaseEditor {
             if (e.target.id === 'explanation-textarea') {
                 q.explanation = e.target.value;
                 this.markUnsavedChanges();
+                this.autoResizeExplanationTextarea();
             }
             if (e.target.id === 'question-textarea') {
                 q.text = e.target.value;
