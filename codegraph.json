@@ -1,0 +1,15 @@
+{
+  "exclude": [
+    "frontend/assets/three.min.js",
+    "frontend/heart_anatomy_fixture.js",
+    "exports/",
+    "docs/",
+    "misc/",
+    "SMM_Other/"
+  ],
+  "deprioritize": [
+    "tests/",
+    "scripts/",
+    "tools/"
+  ]
+}
