@@ -5625,6 +5625,9 @@ class ClickEditor extends BaseEditor {
     }
 
     handleKeyDown(event) {
+        if (this._imageReplaceDialogOpen) {
+            return;
+        }
         const tagName = event.target?.tagName?.toLowerCase();
         if (tagName === "input" || tagName === "textarea" || tagName === "select" || event.target?.isContentEditable) {
             return;
@@ -6164,14 +6167,17 @@ class ClickEditor extends BaseEditor {
         };
 
         // Render larger polygons underneath smaller nested polygons (selected contour stays on top)
+        const hasActiveHighlight = this.annotationHighlights && this.annotationHighlights.size > 0;
         const orderedAnnotations = this.annotations
             .map((annotation, index) => ({
                 annotation,
                 index,
                 isSelected: index === this.selectedAnnotationIndex,
+                isHighlighted: this.annotationHighlights.has(annotation),
                 area: computeArea(annotation),
             }))
             .sort((a, b) => {
+                if (a.isHighlighted !== b.isHighlighted) return a.isHighlighted ? 1 : -1;
                 if (a.isSelected !== b.isSelected) return a.isSelected ? 1 : -1;
                 return b.area !== a.area ? b.area - a.area : a.index - b.index;
             });
@@ -6188,6 +6194,7 @@ class ClickEditor extends BaseEditor {
 
             const isSelected = index === this.selectedAnnotationIndex;
             const isHighlighted = this.annotationHighlights.has(annotation);
+            const isDimmedByHighlight = hasActiveHighlight && !isHighlighted;
             const isFreehand = annotation.type === "freehand";
             const points = annotation.points || [];
             const displayPoints = this.getDisplayPoints(points);
@@ -6198,6 +6205,9 @@ class ClickEditor extends BaseEditor {
             }
             if (isHighlighted) {
                 shapeClass.push("is-highlighted");
+            }
+            if (isDimmedByHighlight) {
+                shapeClass.push("is-dimmed");
             }
 
             if (annotation.type === "polygon" && displayPoints.length >= 2) {
@@ -6232,8 +6242,11 @@ class ClickEditor extends BaseEditor {
                         const pCentroid = this.getCentroid(partPts);
                         const pDisp = Array.isArray(pCentroid) ? this.naturalToDisplay(pCentroid) : partDisplay[0];
                         if (pDisp) {
+                            const badgeClasses = ["annotation-part-badge"];
+                            if (isHighlighted) badgeClasses.push("is-highlighted");
+                            if (isDimmedByHighlight) badgeClasses.push("is-dimmed");
                             const badgeG = this.createSvgElement("g", {
-                                class: "annotation-part-badge",
+                                class: badgeClasses.join(" "),
                                 "data-annotation-index": index,
                                 "data-part-index": partIdx
                             });
@@ -6276,7 +6289,7 @@ class ClickEditor extends BaseEditor {
                             fill: "#ffffff",
                             stroke: color,
                             "stroke-width": this.getAdaptiveStrokeWidth(isVertexSelected ? 3 : 2),
-                            class: `vertex-handle${isVertexSelected ? " is-active" : ""}`,
+                            class: `vertex-handle${isVertexSelected ? " is-active" : ""}${isDimmedByHighlight ? " is-dimmed" : ""}`,
                             "data-annotation-index": index,
                             "data-vertex-index": vertexIndex
                         });
@@ -6327,7 +6340,7 @@ class ClickEditor extends BaseEditor {
                             fill: "#ffffff",
                             stroke: color,
                             "stroke-width": this.getAdaptiveStrokeWidth(2),
-                            class: "vertex-handle vertex-handle--endpoint",
+                            class: `vertex-handle vertex-handle--endpoint${isDimmedByHighlight ? " is-dimmed" : ""}`,
                             "data-annotation-index": index,
                             "data-vertex-index": vertexIndex === 0 ? 0 : displayPoints.length - 1
                         });
@@ -6425,8 +6438,17 @@ class ClickEditor extends BaseEditor {
             layers.labels.style.display = "none";
             layers.labels.style.pointerEvents = "none";
         } else if (contourMode === "dim") {
-            layers.shapes.style.opacity = "0.2";
-            layers.handles.style.opacity = "0.2";
+            if (hasActiveHighlight) {
+                layers.shapes.querySelectorAll(".annotation-shape:not(.is-highlighted)").forEach((el) => {
+                    el.style.opacity = "0.2";
+                });
+                layers.handles.querySelectorAll(".vertex-handle.is-dimmed").forEach((el) => {
+                    el.style.opacity = "0.2";
+                });
+            } else {
+                layers.shapes.style.opacity = "0.2";
+                layers.handles.style.opacity = "0.2";
+            }
         }
 
         this.overlay.appendChild(layers.draft);
@@ -6566,6 +6588,12 @@ class ClickEditor extends BaseEditor {
         const groupClasses = ["annotation-label"];
         if (variant === "compact" || layout.lines.length >= 3) {
             groupClasses.push("annotation-label--compact");
+        }
+        const labelHighlighted = this.annotationHighlights && this.annotationHighlights.has(annotation);
+        if (labelHighlighted) {
+            groupClasses.push("is-highlighted");
+        } else if (this.annotationHighlights && this.annotationHighlights.size > 0) {
+            groupClasses.push("is-dimmed");
         }
 
         const group = this.createSvgElement("g", {
@@ -7085,6 +7113,9 @@ class ClickEditor extends BaseEditor {
         if (this.annotationHighlights.has(annotation)) {
             return;
         }
+
+        // Single spotlight focus: clear any previous highlight before highlighting the requested contour
+        this.resetHighlightState({ silent: true });
 
         this.annotationHighlights.set(annotation, true);
         this.renderAnnotations();
@@ -7665,16 +7696,347 @@ class ClickEditor extends BaseEditor {
         return `${source.slice(0, Math.max(3, maxLength - 1)).trimEnd()}…`;
     }
 
-    async handleMainImageUpload(event) {
-        const file = event.target.files?.[0];
-        if (!file || !this.task) return;
+    hasMainImage() {
+        const imageRef = this.task?.task_data?.content?.image;
+        if (!imageRef) return false;
+        const resolved = this.resolveEditorImagePreviewSrc(imageRef);
+        return Boolean(String(resolved || "").trim());
+    }
 
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("module", this.task.task_data?.meta?.module);
-        formData.append("topic", this.task.task_data?.meta?.topic);
-        formData.append("task", this.task.metadata?.id);
+    getCurrentMainImageSize() {
+        const w = Number(this.img?.naturalWidth || 0);
+        const h = Number(this.img?.naturalHeight || 0);
+        if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+            return { width: w, height: h };
+        }
+        return null;
+    }
+
+    async readImageFileDimensions(file) {
+        if (!file) return null;
+        if (typeof createImageBitmap === "function") {
+            try {
+                const bitmap = await createImageBitmap(file);
+                const width = Number(bitmap?.width || 0);
+                const height = Number(bitmap?.height || 0);
+                if (typeof bitmap?.close === "function") {
+                    bitmap.close();
+                }
+                if (width > 0 && height > 0) {
+                    return { width, height };
+                }
+            } catch (_) {
+                // Fallback to Image + objectURL below
+            }
+        }
+        if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function" || typeof Image === "undefined") {
+            return null;
+        }
+        let objectUrl = "";
         try {
+            objectUrl = URL.createObjectURL(file);
+            return await new Promise((resolve) => {
+                const probe = new Image();
+                let settled = false;
+                const finish = (dims) => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(dims);
+                };
+                const timer = setTimeout(() => finish(null), 2000);
+                probe.onload = () => {
+                    clearTimeout(timer);
+                    const width = Number(probe.naturalWidth || 0);
+                    const height = Number(probe.naturalHeight || 0);
+                    finish(width > 0 && height > 0 ? { width, height } : null);
+                };
+                probe.onerror = () => {
+                    clearTimeout(timer);
+                    finish(null);
+                };
+                probe.src = objectUrl;
+            });
+        } catch (_) {
+            return null;
+        } finally {
+            if (objectUrl && typeof URL.revokeObjectURL === "function") {
+                try {
+                    URL.revokeObjectURL(objectUrl);
+                } catch (_) {}
+            }
+        }
+    }
+
+    ensureUndoSnapshotBeforeMutation() {
+        if (!this.undoManager || typeof this.saveStateToHistory !== "function") {
+            return;
+        }
+        const currentState = this.captureState();
+        const hasHistory = typeof this.undoManager.getHistorySize === "function"
+            ? this.undoManager.getHistorySize() > 0
+            : Array.isArray(this.undoManager.history) && this.undoManager.history.length > 0;
+        if (!hasHistory) {
+            this.undoManager.pushState(currentState);
+            this.updateUndoRedoButtons?.();
+            return;
+        }
+        const lastState = this.undoManager.history?.[this.undoManager.currentIndex];
+        if (!lastState || JSON.stringify(lastState) !== JSON.stringify(currentState)) {
+            this.undoManager.pushState(currentState);
+            this.updateUndoRedoButtons?.();
+        }
+    }
+
+    async confirmMainImageReplace({ source = "button", annotationsCount = 0, hasDraftContour = false, dimInfo = null } = {}) {
+        const info = dimInfo || {
+            kind: "unknown",
+            sameSize: false,
+            sameAspect: false,
+            defaultPreserveAnnotations: false,
+            oldSize: null,
+            newSize: null
+        };
+        const title = source === "paste"
+            ? wt("ce.replace_img_paste_title", "Заменить изображение из буфера обмена?")
+            : wt("ce.replace_img_title", "Заменить текущее изображение?");
+        let description = source === "paste"
+            ? wt("ce.replace_img_paste_desc", "На рабочей области уже загружено изображение. Вставка из буфера (Ctrl+V) заменит его.")
+            : wt("ce.replace_img_desc", "Текущее изображение на рабочей области будет заменено новым файлом.");
+        if (hasDraftContour && annotationsCount === 0) {
+            description += ` ${wt("ce.replace_img_draft_contour_note", "Незавершённый контур будет сброшен.")}`;
+        }
+
+        const formatSize = (s) => (s && s.width > 0 && s.height > 0 ? `${Math.round(s.width)}×${Math.round(s.height)}` : "");
+        const oldText = formatSize(info.oldSize);
+        const newText = formatSize(info.newSize);
+        let dimsText = "";
+        if (oldText && newText) {
+            dimsText = info.sameSize
+                ? wt("ce.replace_img_dims_same", "Размер совпадает: {size}").replace("{size}", newText)
+                : wt("ce.replace_img_dims_diff", "Размер: {old} → {new}").replace("{old}", oldText).replace("{new}", newText);
+        }
+
+        const resolveNoteState = (preserveChecked) => {
+            if (!preserveChecked) {
+                return {
+                    text: wt("ce.replace_img_clear_note", "Созданные аннотации ({n}) будут удалены. Замену можно отменить через Ctrl+Z.")
+                        .replace("{n}", String(annotationsCount)),
+                    isWarning: false,
+                    showModes: false
+                };
+            }
+            if (info.kind === "exact") {
+                return {
+                    text: wt("ce.replace_img_exact_note", "Размеры совпадают — аннотации перенесутся на новое изображение без изменений."),
+                    isWarning: false,
+                    showModes: false
+                };
+            }
+            if (info.kind === "proportional") {
+                return {
+                    text: wt("ce.replace_img_proportional_note", "Разрешение изменилось ({old} → {new}), но пропорции совпадают — аннотации будут пропорционально масштабированы.")
+                        .replace("{old}", oldText)
+                        .replace("{new}", newText),
+                    isWarning: false,
+                    showModes: false
+                };
+            }
+            if (info.kind === "aspect_mismatch") {
+                return {
+                    text: wt("ce.replace_img_mismatch_note", "Соотношение сторон изменилось ({old} → {new}). Выберите способ переноса и проверьте точность контуров после замены:")
+                        .replace("{old}", oldText)
+                        .replace("{new}", newText),
+                    isWarning: true,
+                    showModes: true
+                };
+            }
+            return {
+                text: wt("ce.replace_img_unknown_note", "Исходный размер изображения недоступен — координаты аннотаций останутся без масштабирования, проверьте их положение."),
+                isWarning: true,
+                showModes: false
+            };
+        };
+
+        return new Promise((resolve) => {
+            this._imageReplaceDialogOpen = true;
+            const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+            const overlay = document.createElement("div");
+            overlay.id = "click-image-replace-modal";
+            overlay.className = "click-image-replace-overlay";
+            overlay.setAttribute("role", "dialog");
+            overlay.setAttribute("aria-modal", "true");
+            overlay.setAttribute("aria-labelledby", "click-image-replace-title");
+
+            const defaultPreserve = annotationsCount > 0 ? Boolean(info.defaultPreserveAnnotations) : false;
+            const initialNote = annotationsCount > 0 ? resolveNoteState(defaultPreserve) : null;
+
+            const checkboxLabel = wt("ce.replace_img_preserve_checkbox", "Сохранить созданные аннотации ({n})")
+                .replace("{n}", String(annotationsCount));
+            const stretchTitle = wt("ce.replace_img_mode_stretch_title", "Подогнать по размеру (растянуть по X и Y)");
+            const stretchDesc = wt("ce.replace_img_mode_stretch_desc", "Контуры заполнят новую область пропорционально ширине и высоте");
+            const containTitle = wt("ce.replace_img_mode_contain_title", "Сохранить пропорции контуров (вписать по центру)");
+            const containDesc = wt("ce.replace_img_mode_contain_desc", "Форма контуров не исказится, при необходимости их можно подправить вручную");
+            const cancelLabel = wt("ce.k033", "Отмена");
+            const confirmLabel = wt("ce.replace_img_confirm_btn", "Заменить");
+
+            overlay.innerHTML = `
+                <div class="click-image-replace-card" data-role="image-replace-card">
+                    <div class="click-image-replace-head">
+                        <span class="click-image-replace-icon" aria-hidden="true">
+                            <span class="material-symbols-outlined">swap_horiz</span>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <h3 id="click-image-replace-title" class="click-image-replace-title">${this.escapeHtml(title)}</h3>
+                            <p class="click-image-replace-desc">${this.escapeHtml(description)}</p>
+                        </div>
+                    </div>
+                    ${dimsText ? `
+                        <div class="click-image-replace-dims" data-role="image-replace-dims">
+                            <span class="material-symbols-outlined" aria-hidden="true">aspect_ratio</span>
+                            <span>${this.escapeHtml(dimsText)}</span>
+                        </div>
+                    ` : ""}
+                    ${annotationsCount > 0 ? `
+                        <div class="click-image-replace-option-box">
+                            <label class="click-image-replace-checkbox-row">
+                                <input type="checkbox" id="click-replace-preserve-annotations" ${defaultPreserve ? "checked" : ""} />
+                                <span class="click-image-replace-checkbox-label">${this.escapeHtml(checkboxLabel)}</span>
+                            </label>
+                            <p id="click-replace-annotations-note" class="click-image-replace-note ${initialNote?.isWarning ? "click-image-replace-note--warning" : ""}">
+                                ${this.escapeHtml(initialNote?.text || "")}
+                            </p>
+                            <div id="click-replace-resize-modes" class="click-image-replace-modes ${initialNote?.showModes ? "" : "hidden"}">
+                                <label class="click-image-replace-mode-item">
+                                    <input type="radio" name="click-replace-resize-mode" value="stretch" checked />
+                                    <span class="min-w-0 flex-1">
+                                        <span class="click-image-replace-mode-title">${this.escapeHtml(stretchTitle)}</span>
+                                        <span class="click-image-replace-mode-desc">${this.escapeHtml(stretchDesc)}</span>
+                                    </span>
+                                </label>
+                                <label class="click-image-replace-mode-item">
+                                    <input type="radio" name="click-replace-resize-mode" value="contain" />
+                                    <span class="min-w-0 flex-1">
+                                        <span class="click-image-replace-mode-title">${this.escapeHtml(containTitle)}</span>
+                                        <span class="click-image-replace-mode-desc">${this.escapeHtml(containDesc)}</span>
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+                    ` : ""}
+                    <div class="click-image-replace-actions">
+                        <button type="button" data-role="cancel" class="click-image-replace-btn-cancel">${this.escapeHtml(cancelLabel)}</button>
+                        <button type="button" data-role="confirm" class="click-image-replace-btn-confirm">${this.escapeHtml(confirmLabel)}</button>
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(overlay);
+
+            const checkboxEl = overlay.querySelector("#click-replace-preserve-annotations");
+            const noteEl = overlay.querySelector("#click-replace-annotations-note");
+            const modesEl = overlay.querySelector("#click-replace-resize-modes");
+            const cancelBtn = overlay.querySelector('[data-role="cancel"]');
+            const confirmBtn = overlay.querySelector('[data-role="confirm"]');
+
+            if (checkboxEl && noteEl && modesEl) {
+                checkboxEl.addEventListener("change", () => {
+                    const nextState = resolveNoteState(Boolean(checkboxEl.checked));
+                    noteEl.textContent = nextState.text;
+                    noteEl.classList.toggle("click-image-replace-note--warning", Boolean(nextState.isWarning));
+                    modesEl.classList.toggle("hidden", !nextState.showModes);
+                });
+            }
+
+            let settled = false;
+            const finish = (confirmed) => {
+                if (settled) return;
+                settled = true;
+                this._imageReplaceDialogOpen = false;
+                document.removeEventListener("keydown", onKeyDown, true);
+                const preserveAnnotations = checkboxEl ? Boolean(checkboxEl.checked) : false;
+                const checkedModeEl = overlay.querySelector('input[name="click-replace-resize-mode"]:checked');
+                const resizeMode = checkedModeEl?.value === "contain" ? "contain" : "stretch";
+                overlay.remove();
+                if (prevActive && typeof prevActive.focus === "function") {
+                    try {
+                        prevActive.focus({ preventScroll: true });
+                    } catch (_) {}
+                }
+                resolve({ confirmed: Boolean(confirmed), preserveAnnotations, resizeMode });
+            };
+
+            const onKeyDown = (ev) => {
+                if (ev.key === "Escape") {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    finish(false);
+                }
+            };
+
+            document.addEventListener("keydown", onKeyDown, true);
+            cancelBtn?.addEventListener("click", () => finish(false));
+            confirmBtn?.addEventListener("click", () => finish(true));
+            overlay.addEventListener("click", (ev) => {
+                if (ev.target === overlay) finish(false);
+            });
+            confirmBtn?.focus({ preventScroll: true });
+        });
+    }
+
+    async handleMainImageUpload(event, options = {}) {
+        const file = event?.target?.files?.[0];
+        if (!file || !this.task) return;
+        if (this._imageReplaceDialogOpen) {
+            if (event?.target) event.target.value = "";
+            return;
+        }
+
+        const source = options?.source || (event?.source === "paste" ? "paste" : "button");
+        const hasExistingImage = this.hasMainImage();
+        const annotationsCount = Array.isArray(this.annotations) ? this.annotations.length : 0;
+        const hasDraftContour =
+            (Array.isArray(this.currentPolygonPoints) && this.currentPolygonPoints.length > 0) ||
+            (Array.isArray(this.freehandPoints) && this.freehandPoints.length > 0);
+
+        let oldSize = null;
+        let newSize = null;
+        let dimInfo = null;
+        let decision = {
+            confirmed: true,
+            preserveAnnotations: annotationsCount > 0,
+            resizeMode: "stretch"
+        };
+
+        try {
+            if (hasExistingImage) {
+                oldSize = this.getCurrentMainImageSize();
+                newSize = await this.readImageFileDimensions(file);
+                const helpers = (typeof window !== "undefined" && window.ClickEditorHelpers) || {};
+                dimInfo = typeof helpers.classifyImageDimensionChange === "function"
+                    ? helpers.classifyImageDimensionChange(oldSize, newSize)
+                    : { kind: "unknown", sameSize: false, sameAspect: false, defaultPreserveAnnotations: false, oldSize, newSize };
+
+                const needsConfirm = source === "paste" || annotationsCount > 0 || hasDraftContour;
+                if (needsConfirm) {
+                    decision = await this.confirmMainImageReplace({
+                        source,
+                        annotationsCount,
+                        hasDraftContour,
+                        dimInfo
+                    });
+                    if (!decision.confirmed) {
+                        return;
+                    }
+                }
+            }
+
+            const formData = new FormData();
+            formData.append("file", file);
+            formData.append("module", this.task.task_data?.meta?.module);
+            formData.append("topic", this.task.task_data?.meta?.topic);
+            formData.append("task", this.task.metadata?.id);
+
             const response = await fetch("/api/editor/upload-image", {
                 method: "POST",
                 body: formData
@@ -7698,10 +8060,46 @@ class ClickEditor extends BaseEditor {
             if (!this.task.task_data.content || typeof this.task.task_data.content !== "object") {
                 this.task.task_data.content = {};
             }
-            
-            // Capture live UI state (e.g. prompt, additional info) before re-rendering
+
+            if (hasExistingImage) {
+                this.ensureUndoSnapshotBeforeMutation();
+            }
+
+            // Always reset transient drawing state on image replacement
+            this.currentPolygonPoints = [];
+            this.freehandPoints = [];
+            this.drawingPolygon = false;
+            this.drawingFreehand = false;
+            this.selectedAnnotationIndex = -1;
+            this.addingPartForAnnotationIndex = null;
+            this.mergingSourceAnnotationIndex = null;
+            this.resetVertexEditingState?.();
+            this.syncDrawingActiveState?.();
+
+            let annotationsWereCleared = false;
+            let annotationsWereScaled = false;
+            if (hasExistingImage && annotationsCount > 0) {
+                if (!decision.preserveAnnotations) {
+                    this.annotations = [];
+                    annotationsWereCleared = true;
+                    this.syncRequiredCorrectThreshold({ clampToMax: true });
+                } else {
+                    const helpers = (typeof window !== "undefined" && window.ClickEditorHelpers) || {};
+                    if (typeof helpers.transformAnnotationsForImageResize === "function" && dimInfo && !dimInfo.sameSize && newSize) {
+                        this.annotations = helpers.transformAnnotationsForImageResize(
+                            this.annotations,
+                            oldSize,
+                            newSize,
+                            { mode: decision.resizeMode }
+                        );
+                        annotationsWereScaled = Boolean(oldSize);
+                    }
+                }
+            }
+
+            // Capture live UI state (e.g. prompt, additional info, updated annotations) before re-rendering
             const snapshot = this.buildLiveContentSnapshot();
-            
+
             // Merge: preserve everything in current content, then overwrite with live snapshot, then set new image
             this.task.task_data.content = {
                 ...(this.task.task_data.content || {}),
@@ -7712,14 +8110,34 @@ class ClickEditor extends BaseEditor {
                     asset_url: data.asset_url,
                 }) || data.path
             };
-            
+
             this.renderUI();
             this.markUnsaved();
+            if (typeof this.saveStateToHistory === "function") {
+                this.saveStateToHistory();
+            }
+
+            if (annotationsWereScaled) {
+                this.showToast(
+                    wt("ce.replace_img_scaled_toast", "Изображение заменено. Аннотации масштабированы под новый размер — проверьте точность контуров."),
+                    "warning",
+                    5200
+                );
+            } else if (annotationsWereCleared) {
+                this.showToast(
+                    wt("ce.replace_img_cleared_toast", "Изображение заменено, прежние аннотации удалены. Отменить можно через Ctrl+Z."),
+                    "info"
+                );
+            } else if (hasExistingImage) {
+                this.updateStatusBadge(wt("ce.replace_img_done", "Изображение заменено."), { tone: "success" });
+            }
         } catch (error) {
             console.error("Ошибка загрузки изображения:", error);
             this.showToast(wt("ce.k106", "Ошибка при загрузке изображения. Подробности в консоли."), "error");
         } finally {
-            event.target.value = "";
+            if (event?.target) {
+                event.target.value = "";
+            }
         }
     }
 
@@ -7734,6 +8152,9 @@ class ClickEditor extends BaseEditor {
     }
 
     async handleClipboardPaste(event) {
+        if (this._imageReplaceDialogOpen) {
+            return;
+        }
         const eventTarget = event?.target?.nodeType === 1 ? event.target : document.activeElement;
         if (this.shouldSuppressImagePasteForElement(eventTarget)) {
             return;
@@ -7742,13 +8163,17 @@ class ClickEditor extends BaseEditor {
         const imageFile = await this.extractImageFileFromClipboardEvent(event);
         if (!imageFile) return;
 
-        event.preventDefault();
-
         const isAdditionalTarget = eventTarget && (
             eventTarget.id === 'additional-textarea' ||
             eventTarget.closest('#additional-info-content') ||
             eventTarget.closest('#additional-images-group')
         );
+
+        if (!isAdditionalTarget && this.isErrorDetectionTask()) {
+            return;
+        }
+
+        event.preventDefault();
 
         if (isAdditionalTarget) {
             await this.handleAdditionalImageUpload({
@@ -7762,8 +8187,9 @@ class ClickEditor extends BaseEditor {
                 target: {
                     files: [imageFile],
                     value: ''
-                }
-            });
+                },
+                source: 'paste'
+            }, { source: 'paste' });
         }
     }
 

@@ -9,7 +9,9 @@ const {
     getLabelMaxWidth,
     shouldRenderLabelWithContext,
     getAdaptiveHandleRadius,
-    getAdaptiveStrokeWidth
+    getAdaptiveStrokeWidth,
+    classifyImageDimensionChange,
+    transformAnnotationsForImageResize
 } = helpers;
 
 describe("computeLabelLayout", () => {
@@ -189,5 +191,126 @@ describe("getAdaptiveStrokeWidth", () => {
     it("respects minWidth and maxWidth bounds", () => {
         expect(getAdaptiveStrokeWidth(2, 5, { minWidth: 0.8 })).toBe(0.8);
         expect(getAdaptiveStrokeWidth(2, 0.2, { maxWidth: 5 })).toBe(5);
+    });
+});
+
+describe("classifyImageDimensionChange", () => {
+    it("detects exact match with preserve default = true", () => {
+        const res = classifyImageDimensionChange({ width: 1000, height: 800 }, { width: 1000, height: 800 });
+        expect(res.kind).toBe("exact");
+        expect(res.sameSize).toBe(true);
+        expect(res.sameAspect).toBe(true);
+        expect(res.defaultPreserveAnnotations).toBe(true);
+    });
+
+    it("detects proportional resize with preserve default = true", () => {
+        const res = classifyImageDimensionChange({ width: 800, height: 600 }, { width: 1600, height: 1200 });
+        expect(res.kind).toBe("proportional");
+        expect(res.sameSize).toBe(false);
+        expect(res.sameAspect).toBe(true);
+        expect(res.defaultPreserveAnnotations).toBe(true);
+        expect(res.scaleX).toBe(2);
+        expect(res.scaleY).toBe(2);
+    });
+
+    it("detects aspect mismatch with preserve default = false", () => {
+        const res = classifyImageDimensionChange({ width: 1600, height: 900 }, { width: 800, height: 800 });
+        expect(res.kind).toBe("aspect_mismatch");
+        expect(res.sameSize).toBe(false);
+        expect(res.sameAspect).toBe(false);
+        expect(res.defaultPreserveAnnotations).toBe(false);
+    });
+
+    it("handles missing or zero dimensions safely as unknown", () => {
+        const res = classifyImageDimensionChange(null, { width: 800, height: 600 });
+        expect(res.kind).toBe("unknown");
+        expect(res.defaultPreserveAnnotations).toBe(false);
+    });
+});
+
+describe("transformAnnotationsForImageResize", () => {
+    it("scales single polygon, freehand, and multi-polygon proportionally without mutating input", () => {
+        const original = [
+            {
+                type: "polygon",
+                label: "Орган",
+                points: [[100, 50], [200, 50], [200, 150]],
+                polygons: [
+                    [[100, 50], [200, 50], [200, 150]],
+                    [[300, 100], [400, 100], [350, 200]]
+                ]
+            },
+            {
+                type: "freehand",
+                label: "Линия",
+                points: [[50, 100], [150, 200]]
+            }
+        ];
+
+        const resized = transformAnnotationsForImageResize(
+            original,
+            { width: 400, height: 200 },
+            { width: 800, height: 400 },
+            { mode: "stretch" }
+        );
+
+        // Input untouched
+        expect(original[0].points[0]).toEqual([100, 50]);
+        // Multi-polygon parts + synced primary points scaled 2x
+        expect(resized[0].polygons[0]).toEqual([[200, 100], [400, 100], [400, 300]]);
+        expect(resized[0].polygons[1]).toEqual([[600, 200], [800, 200], [700, 400]]);
+        expect(resized[0].points).toEqual([[200, 100], [400, 100], [400, 300]]);
+        // Freehand scaled 2x
+        expect(resized[1].points).toEqual([[100, 200], [300, 400]]);
+    });
+
+    it("preserves contour aspect ratio centered in 'contain' mode on aspect mismatch", () => {
+        // 1000x500 -> 500x500: uniform scale = 0.5, rendered height = 250, offsetY = 125
+        const original = [
+            { type: "polygon", label: "Квадрат", points: [[200, 100], [400, 100], [400, 300], [200, 300]] }
+        ];
+        const contained = transformAnnotationsForImageResize(
+            original,
+            { width: 1000, height: 500 },
+            { width: 500, height: 500 },
+            { mode: "contain" }
+        );
+        expect(contained[0].points).toEqual([
+            [100, 175],
+            [200, 175],
+            [200, 275],
+            [100, 275]
+        ]);
+        // Width and height remain equal (100x100 square, no distortion)
+        const w = contained[0].points[1][0] - contained[0].points[0][0];
+        const h = contained[0].points[2][1] - contained[0].points[1][1];
+        expect(w).toBe(100);
+        expect(h).toBe(100);
+    });
+
+    it("stretches independently along X/Y in 'stretch' mode on aspect mismatch", () => {
+        const original = [
+            { type: "polygon", label: "Квадрат", points: [[200, 100], [400, 100], [400, 300], [200, 300]] }
+        ];
+        const stretched = transformAnnotationsForImageResize(
+            original,
+            { width: 1000, height: 500 },
+            { width: 500, height: 500 },
+            { mode: "stretch" }
+        );
+        expect(stretched[0].points).toEqual([
+            [100, 100],
+            [200, 100],
+            [200, 300],
+            [100, 300]
+        ]);
+    });
+
+    it("clamps coordinates into new image bounds when oldSize is unknown", () => {
+        const original = [
+            { type: "polygon", label: "A", points: [[100, 50], [950, 50], [950, 700]] }
+        ];
+        const clamped = transformAnnotationsForImageResize(original, null, { width: 500, height: 400 });
+        expect(clamped[0].points).toEqual([[100, 50], [500, 50], [500, 400]]);
     });
 });

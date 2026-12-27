@@ -3050,10 +3050,14 @@
       haloPath.setAttribute("fill", "none");
       haloPath.setAttribute("stroke", opts.outerHaloStroke);
       haloPath.setAttribute("stroke-width", String(baseStrokeW + 3));
+      haloPath.setAttribute("data-base-stroke", String(baseStrokeW + 3));
       haloPath.setAttribute("stroke-opacity", "0.9");
       haloPath.setAttribute("stroke-linecap", "round");
       haloPath.setAttribute("stroke-linejoin", "round");
-      if (opts.strokeDasharray) haloPath.setAttribute("stroke-dasharray", opts.strokeDasharray);
+      if (opts.strokeDasharray) {
+        haloPath.setAttribute("stroke-dasharray", opts.strokeDasharray);
+        haloPath.setAttribute("data-base-dasharray", String(opts.strokeDasharray));
+      }
       haloPath.style.pointerEvents = "none";
       if (opts.targetIndex != null) haloPath.setAttribute("data-halo-target-index", String(opts.targetIndex));
       svg.appendChild(haloPath);
@@ -3883,7 +3887,12 @@
     if (state.labelsContainer) {
       panelElements.push(...state.labelsContainer.querySelectorAll("[data-clickui-action-key], [data-target-index]"));
     }
+    const haloElements = [];
+    if (state.refLayer) {
+      haloElements.push(...state.refLayer.querySelectorAll(".clickui-halo-underlay[data-halo-target-index]"));
+    }
     if (state.reviewComparisonEl) {
+      haloElements.push(...state.reviewComparisonEl.querySelectorAll(".clickui-halo-underlay[data-halo-target-index]"));
       const reviewHoverables = Array.from(state.reviewComparisonEl.querySelectorAll("[data-target-index], [data-clickui-action-key]"));
       reviewHoverables.forEach((el) => {
         const isSvg = el instanceof SVGElement || (typeof el.closest === "function" && !!el.closest("svg"));
@@ -3896,6 +3905,10 @@
     }
 
     if (!hoverInfo) {
+      haloElements.forEach(halo => {
+        halo.style.removeProperty("opacity");
+        halo.style.removeProperty("transition");
+      });
       svgElements.forEach(el => {
         el.style.removeProperty("opacity");
         if (el._contrastHaloFilter) {
@@ -3979,6 +3992,15 @@
       return false;
     }
 
+    // White contrast halo underlays must dim alongside non-highlighted contours so they never glow over the dark scrim
+    haloElements.forEach(halo => {
+      halo.style.transition = "opacity 0.15s ease-in-out";
+      const hTidAttr = halo.getAttribute("data-halo-target-index");
+      const hTid = (hTidAttr !== null && hTidAttr !== "") ? Number(hTidAttr) : null;
+      const isHaloMatch = effectiveTargetIndex != null && hTid === effectiveTargetIndex;
+      halo.style.opacity = isHaloMatch ? "1" : (state.locked ? "0.08" : "0.25");
+    });
+
     // SVG / canvas elements: opacity dim + active contour/marker highlight
     svgElements.forEach(el => {
       el.style.transition = "opacity 0.15s ease-in-out, filter 0.15s ease-in-out, transform 0.15s ease-in-out";
@@ -4022,7 +4044,7 @@
       } else {
         // Unified Paradigm P2: before check keep non-focused outlines/pins clearly visible (0.72, never 0.08)
         el.style.opacity = state.locked ? "0.22" : "0.72";
-        el.style.filter = el._contrastHaloFilter || "";
+        el.style.filter = state.locked ? "none" : (el._contrastHaloFilter || "");
         if (el._origStrokeWidth != null) {
           el.setAttribute("stroke-width", el._origStrokeWidth);
           delete el._origStrokeWidth;

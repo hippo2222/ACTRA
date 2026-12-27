@@ -318,6 +318,143 @@
         return Number(clamped.toFixed(2));
     }
 
+    function normalizeImageSize(size) {
+        if (!size || typeof size !== "object") return null;
+        const width = Number(size.width ?? size.naturalWidth);
+        const height = Number(size.height ?? size.naturalHeight);
+        if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+            return null;
+        }
+        return { width, height };
+    }
+
+    function classifyImageDimensionChange(oldSizeRaw, newSizeRaw, options = {}) {
+        const oldSize = normalizeImageSize(oldSizeRaw);
+        const newSize = normalizeImageSize(newSizeRaw);
+        const aspectTolerance = Number.isFinite(Number(options.aspectTolerance))
+            ? Math.max(0, Number(options.aspectTolerance))
+            : 0.01;
+
+        if (!oldSize || !newSize) {
+            return {
+                kind: "unknown",
+                sameSize: false,
+                sameAspect: false,
+                defaultPreserveAnnotations: false,
+                scaleX: 1,
+                scaleY: 1,
+                oldSize,
+                newSize
+            };
+        }
+
+        const scaleX = newSize.width / oldSize.width;
+        const scaleY = newSize.height / oldSize.height;
+        const sameSize =
+            Math.round(oldSize.width) === Math.round(newSize.width) &&
+            Math.round(oldSize.height) === Math.round(newSize.height);
+
+        if (sameSize) {
+            return {
+                kind: "exact",
+                sameSize: true,
+                sameAspect: true,
+                defaultPreserveAnnotations: true,
+                scaleX: 1,
+                scaleY: 1,
+                oldSize,
+                newSize
+            };
+        }
+
+        const oldAspect = oldSize.width / oldSize.height;
+        const newAspect = newSize.width / newSize.height;
+        const aspectDiff = Math.abs(oldAspect - newAspect) / Math.max(oldAspect, newAspect);
+        const sameAspect = aspectDiff <= aspectTolerance;
+
+        return {
+            kind: sameAspect ? "proportional" : "aspect_mismatch",
+            sameSize: false,
+            sameAspect,
+            defaultPreserveAnnotations: sameAspect,
+            scaleX,
+            scaleY,
+            oldSize,
+            newSize
+        };
+    }
+
+    function transformAnnotationsForImageResize(annotations, oldSizeRaw, newSizeRaw, options = {}) {
+        if (!Array.isArray(annotations) || annotations.length === 0) {
+            return [];
+        }
+
+        const cloned = JSON.parse(JSON.stringify(annotations));
+        const oldSize = normalizeImageSize(oldSizeRaw);
+        const newSize = normalizeImageSize(newSizeRaw);
+        const mode = options.mode === "contain" ? "contain" : "stretch";
+
+        if (!newSize) {
+            return cloned;
+        }
+
+        const clampCoord = (value, maxVal) => {
+            const num = Number(value);
+            if (!Number.isFinite(num)) return 0;
+            const clamped = Math.max(0, Math.min(maxVal, num));
+            return Number(clamped.toFixed(2));
+        };
+
+        const dimInfo = classifyImageDimensionChange(oldSize, newSize, options);
+
+        const mapPoint = (point) => {
+            const rawX = Array.isArray(point) ? point[0] : point?.x;
+            const rawY = Array.isArray(point) ? point[1] : point?.y;
+            const x = Number(rawX);
+            const y = Number(rawY);
+            if (!Number.isFinite(x) || !Number.isFinite(y)) {
+                return null;
+            }
+            if (!oldSize || dimInfo.sameSize) {
+                return [clampCoord(x, newSize.width), clampCoord(y, newSize.height)];
+            }
+            if (mode === "contain" && !dimInfo.sameAspect) {
+                const uniformScale = Math.min(newSize.width / oldSize.width, newSize.height / oldSize.height);
+                const offsetX = (newSize.width - oldSize.width * uniformScale) / 2;
+                const offsetY = (newSize.height - oldSize.height * uniformScale) / 2;
+                return [
+                    clampCoord(x * uniformScale + offsetX, newSize.width),
+                    clampCoord(y * uniformScale + offsetY, newSize.height)
+                ];
+            }
+            return [
+                clampCoord(x * (newSize.width / oldSize.width), newSize.width),
+                clampCoord(y * (newSize.height / oldSize.height), newSize.height)
+            ];
+        };
+
+        const mapPointList = (pts) => {
+            if (!Array.isArray(pts)) return [];
+            return pts.map(mapPoint).filter(Boolean);
+        };
+
+        return cloned.map((ann) => {
+            if (!ann || typeof ann !== "object") return ann;
+            if (Array.isArray(ann.polygons) && ann.polygons.length > 0) {
+                const nextPolygons = ann.polygons.map(mapPointList).filter((poly) => poly.length >= 3);
+                ann.polygons = nextPolygons;
+                if (nextPolygons.length > 0) {
+                    ann.points = nextPolygons[0].map(([px, py]) => [px, py]);
+                } else if (Array.isArray(ann.points)) {
+                    ann.points = mapPointList(ann.points);
+                }
+            } else if (Array.isArray(ann.points)) {
+                ann.points = mapPointList(ann.points);
+            }
+            return ann;
+        });
+    }
+
     return {
         computeLabelLayout,
         clampRequiredCorrectValue,
@@ -326,6 +463,8 @@
         getLabelMaxWidth,
         shouldRenderLabelWithContext,
         getAdaptiveHandleRadius,
-        getAdaptiveStrokeWidth
+        getAdaptiveStrokeWidth,
+        classifyImageDimensionChange,
+        transformAnnotationsForImageResize
     };
 });
