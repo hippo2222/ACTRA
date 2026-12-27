@@ -140,7 +140,7 @@ describe("EditorDashboard workspace import history", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders import history shortcuts and opens import modal on click", () => {
+  it("renders import history shortcuts and navigates to Import Center on click", () => {
     const host = document.getElementById("editor-workspace-shortcuts");
     expect(host).toBeTruthy();
     expect(host.classList.contains("hidden")).toBe(false);
@@ -150,8 +150,7 @@ describe("EditorDashboard workspace import history", () => {
     expect(firstEntryBtn).toBeTruthy();
     firstEntryBtn.click();
 
-    const importModal = document.getElementById("import-modal");
-    expect(importModal.classList.contains("hidden")).toBe(false);
+    expect(window.navigateWithTransition).toHaveBeenCalledWith("/import?flow=text&module=m1&topic=t1");
   });
 
   it("dismisses import history shortcut and removes it from storage", () => {

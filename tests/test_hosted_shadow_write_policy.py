@@ -477,12 +477,18 @@ def test_hosted_theory_upload_returns_asset_only_payload(monkeypatch, tmp_path):
         "TheoryStub",
         (),
         {
+            "get_theory": staticmethod(
+                lambda theory_id, include_delta=False: {
+                    "id": theory_id,
+                    "created_by_user_id": "author_theory",
+                }
+            ),
             "add_image": staticmethod(
                 lambda theory_id, file_obj: {
                     "path": "complexes/theories/th_hosted/images/diagram.png",
                     "version": "2026-04-19T12:00:00",
                 }
-            )
+            ),
         },
     )()
     asset_service = _DummyHostedAssetService(asset_id="asset_theory_1", asset_url="/api/assets/asset_theory_1/content")
@@ -527,12 +533,18 @@ def test_hosted_theory_upload_returns_degraded_when_asset_contract_missing(monke
         "TheoryStub",
         (),
         {
+            "get_theory": staticmethod(
+                lambda theory_id, include_delta=False: {
+                    "id": theory_id,
+                    "created_by_user_id": "author_theory",
+                }
+            ),
             "add_image": staticmethod(
                 lambda theory_id, file_obj: {
                     "path": "complexes/theories/th_hosted/images/diagram.png",
                     "version": "2026-04-19T12:00:00",
                 }
-            )
+            ),
         },
     )()
     app_ctx = type(

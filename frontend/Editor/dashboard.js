@@ -944,14 +944,10 @@ class EditorDashboard {
     }
 
     openImportHistoryEntry(entry) {
-        this.showImportModal();
-        if (!this.importManager || !entry) return;
-
-        this.importManager.selectedModule = entry.moduleId || null;
-        this.importManager.selectedTopic = entry.topicId || null;
-        this.importManager.selectedModuleName = entry.module || '';
-        this.importManager.selectedTopicName = entry.topic || '';
-        this.importManager.goToStep(1);
+        this.showImportModal({
+            moduleId: entry?.moduleId || entry?.module_id || null,
+            topicId: entry?.topicId || entry?.topic_id || null,
+        });
     }
 
     buildWorkspaceImportPreviewRequestFromComplex(complexLike = {}) {
@@ -7808,11 +7804,11 @@ class EditorDashboard {
         });
     }
 
-    showImportModal() {
+    showImportModal(options = {}) {
         const query = new URLSearchParams();
         query.set('flow', 'text');
-        const moduleId = this.activeModuleId || this.currentModuleId;
-        const topicId = this.activeTopicId || this.currentTopicId;
+        const moduleId = options?.moduleId || this.activeModuleId || this.currentModuleId;
+        const topicId = options?.topicId || this.activeTopicId || this.currentTopicId;
         if (moduleId) query.set('module', moduleId);
         if (topicId) query.set('topic', topicId);
         const targetUrl = '/import?' + query.toString();
